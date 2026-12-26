@@ -1,0 +1,10 @@
+land-niagara-falls.png 0.36
+land-uluru.png 0.38
+land-machu-picchu.png 0.36
+land-moraine-lake.png 0.37
+land-kirkjufell.png 0.40
+land-kilimanjaro.png 0.37
+land-ha-long-bay.png 0.36
+land-yosemite.png 0.36
+land-matterhorn.png 0.37
+land-grand-canyon.png 0.36

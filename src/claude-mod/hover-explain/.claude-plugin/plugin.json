@@ -1,0 +1,1 @@
+{ "name": "hover-explain", "version": "0.2.0", "description": "Point at a prompt, a file, a highlighted word or a tool line to see what it is and why it matters. Click for a panel with the file, folder or prompt, and suggested next steps.", "types": "./types/index.d.ts" }

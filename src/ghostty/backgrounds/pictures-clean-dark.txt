@@ -1,0 +1,10 @@
+clean-dark-midnight.jpg 0.42
+clean-dark-aurora.jpg 0.42
+clean-dark-dusk.jpg 0.42
+clean-dark-ember.jpg 0.42
+clean-dark-graphite.jpg 0.42
+clean-dark-moon.jpg 0.42
+clean-dark-lagoon.jpg 0.42
+clean-dark-orchid.jpg 0.42
+clean-dark-silk-night.jpg 0.42
+clean-dark-silk-tide.jpg 0.42

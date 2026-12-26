@@ -1,0 +1,1051 @@
+#!/usr/bin/python3
+"""Wave Terminal's widget bar and blocks, for Ghostty on macOS (Ghostty's own
+splits) and on Linux (tmux panes inside one Ghostty window).
+
+  wave              open or close the widget bar in this tab
+  wave files|web|sysinfo|processes|ai|usage|terminal|resume|computers|notes
+  wave attach|math|git|settings
+                    open that block beside the current one
+  wave web ADDRESS  open that page
+  wave browser      choose the browser for web pages
+  wave start on|off open the widget bar with every new window, or not
+  wave agents       the AI agents at work: what they do, tell them something
+  wave agents-panel the same in a small panel over every window; again to close it
+  wave theme [pixel|clean|leet] [dark|light|auto]
+                    how everything looks; auto follows the Mac
+  wave theme save NAME, wave theme NAME, wave theme forget NAME
+                    keep the look you have now, with its wallpaper
+  wave context on|off
+                    the cards in Claude that explain prompts, files and words
+                    (ai-on|ai-off: the part a small Claude model writes;
+                    buttons-on|buttons-off: Stop, Steer, Edit under your last prompt)
+  wave tabs on|off  the buttons and the right-click menu on Ghostty's title bar
+  wave recent on|off|5..10
+                    your last chats at the top of a new terminal, and how many
+  wave layout       choose where each block opens, how big, and which stay locked in place
+  wave reset        put the buttons on the bar back in their first order
+  wave background next|previous
+                    change the background picture
+"""
+import fcntl, math, os, re, select, shlex, shutil, signal, struct, subprocess, sys, termios, time, tty, urllib.parse
+
+HOME = os.path.expanduser("~")
+CONF = HOME + "/.config/ghostty/btop/"
+SELF = os.path.realpath(__file__)
+BAR_TITLE = "widgets"
+BAR_COLS = 13
+WIDGETS = [  # name, Nerd Font icon
+    ("terminal", "\uf120"), ("files", "\uf07b"), ("web", "\uf0ac"),
+    ("sysinfo", "\uf201"), ("ai", "\uf0d0"), ("attach", "\uf0c6"),
+    ("usage", "\uf0e4"), ("agents", "\uf0c0"),
+    ("resume", "\uf1da"), ("computers", "\uf109"), ("notes", "\uf249"),
+    ("more", "\uf141"),
+]
+MORE = [  # what "more" shows in place of the buttons above
+    ("processes", "\uf0ca"), ("git", "\uf126"), ("picture", "\uf03e"),
+    ("settings", "\uf013"), ("back", "\uf053"),
+]
+
+def hidden():
+    """Buttons that are not on the bar. Choose them in settings."""
+    return settings().get("bar-hidden", "picture").split()
+
+def bar_pages():
+    """The pages of the bar, as you arranged them by dragging: [[name, ...], ...]"""
+    off = hidden()
+    first = [[n for n, _ in WIDGETS if n != "more" and n not in off], [n for n, _ in MORE if n != "back" and n not in off]]
+    known, seen, pages = {n for p in first for n in p}, set(), []
+    for part in settings().get("bar", "").split("|"):
+        page = [n for n in part.split() if n in known and not (n in seen or seen.add(n))]
+        if page:
+            pages.append(page)
+    if not pages:
+        return first
+    new = [n for p in first for n in p if n not in seen]   # buttons added since you arranged it
+    pages[-1] += new
+    return pages
+
+def run_in_shell(cmd, title):
+    # A login shell, so Homebrew and ~/.local/bin are on the PATH.
+    return "/bin/zsh -lic " + shlex.quote(f"printf '\\e]2;{title}\\a'; {cmd}")
+
+BREW = next((d for d in ("/opt/homebrew/bin/", "/usr/local/bin/") if os.path.exists(d + "brew")), "/usr/bin/")
+COMMANDS = {
+    "files": run_in_shell("YAZI_CONFIG_HOME=~/.config/ghostty/yazi yazi", "files"),
+    "sysinfo": BREW + "btop -c " + CONF + "sysinfo.conf",
+    "processes": BREW + "btop -c " + CONF + "processes.conf",
+    "ai": run_in_shell("claude", "ai"),
+    "usage": "/usr/bin/python3 " + shlex.quote(HOME + "/.local/bin/ai-usage"),
+    "notes": "/usr/bin/python3 " + shlex.quote(HOME + "/.local/bin/notes"),
+    **{n: "/usr/bin/python3 " + shlex.quote(HOME + "/.local/share/wave-blocks/blocks.py") + " " + n
+       for n in ("attach", "resume", "computers", "git", "settings", "layout", "agents")},
+    "web": BREW + "node " + shlex.quote(HOME + "/.config/ghostty/web.mjs"),
+    "bar": "/usr/bin/python3 " + shlex.quote(SELF) + " _bar",
+}
+
+# btop draws nothing but an error in a block smaller than this (columns, rows).
+NEEDS = {"sysinfo": (62, 25), "processes": (46, 17)}
+
+def osa(script, *args):
+    for _ in range(3):
+        r = subprocess.run(["/usr/bin/osascript", "-", *args], input=script,
+                           capture_output=True, text=True)
+        if "Invalid index" not in r.stderr:   # a block closed while we were looking
+            break
+        time.sleep(0.3)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip())
+    return r.stdout.strip()
+
+def tab_terminals(my_tty):
+    """[(id, tty, title, folder)] for every block in the tab that holds my_tty."""
+    out = osa('''on run argv
+      set sep to character id 9 -- "tab" means a Ghostty tab in here
+      tell application "Ghostty"
+        repeat with w in windows
+          repeat with t in tabs of w
+            if (tty of terminals of t) contains (item 1 of argv) then
+              set out to ""
+              repeat with x in terminals of t
+                set out to out & (id of x) & sep & (tty of x) & sep & (name of x) & sep & (working directory of x) & linefeed
+              end repeat
+              return out
+            end if
+          end repeat
+        end repeat
+      end tell
+      return ""
+    end run''', my_tty)
+    return [(l.split("\t") + [""] * 4)[:4] for l in out.splitlines() if l]
+
+def winsize(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            return struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))
+        finally:
+            os.close(fd)
+    except OSError:
+        return (0, 0, 0, 0)
+
+# ---------------------------------------------------------------- the shape of a tab
+
+PLACES = ["auto", "left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"]
+OPEN = HOME + "/.cache/wave-blocks/open/"                 # which block is which: a file for each, named by its id
+
+def layout(name):
+    """(place, percent, locked) that you chose for a block."""
+    part = (settings().get("place-" + name, "") + " auto 50 -").split()
+    place = part[0] if part[0] in PLACES else "auto"
+    size = int(part[1]) if part[1].isdigit() else 50
+    return place, max(20, min(80, size)), "locked" in part[2:3] and place != "auto"
+
+def save_layout(name, place, size, locked):
+    save_setting("place-" + name, f"{place} {max(20, min(80, size))} {'locked' if locked and place != 'auto' else 'free'}")
+
+def locked_blocks():
+    """Locked blocks, halves first and corners after them, so that a corner is cut from what is left."""
+    names = [n for n, _ in WIDGETS + MORE if n in COMMANDS and layout(n)[2]]
+    return sorted(names, key=lambda n: "-" in layout(n)[0])
+
+def side(place, box, area):
+    """Which way to divide a block so that the new one ends up at this place."""
+    if "-" not in place:
+        return place
+    up, across = place.split("-")
+    return up if box[3] / area[3] >= box[2] / area[2] * 0.75 else across
+
+def pick(place, boxes, area):
+    """The id of the block to divide. boxes: {id: (x, y, width, height)}, area: around all of them."""
+    x, y, w, h = area
+    px = x if "left" in place else x + w if "right" in place else None
+    py = y if "top" in place else y + h if "bottom" in place else None
+    def misses(b):                                          # how far it is from that edge or corner
+        return (min(abs(b[0] - px), abs(b[0] + b[2] - px)) if px is not None else 0) + (min(abs(b[1] - py), abs(b[1] + b[3] - py)) if py is not None else 0)
+    near = [i for i, b in boxes.items() if misses(b) < max(w, h) * 0.05 + 40]
+    return max(near or boxes, key=lambda i: boxes[i][2] * boxes[i][3])
+
+def around(boxes):
+    x, y = min(b[0] for b in boxes.values()), min(b[1] for b in boxes.values())
+    return x, y, max(b[0] + b[2] for b in boxes.values()) - x, max(b[1] + b[3] for b in boxes.values()) - y
+
+def places(terms):
+    """{id: (x, y, width, height)}. Ghostty lists the blocks in order but not where they are;
+    their sizes fit together in only one way."""
+    import functools
+    sizes = [winsize(t[1])[2:4] for t in terms]
+    near = lambda a, b: abs(a - b) <= 120
+    @functools.lru_cache(None)
+    def fits(i, j):
+        """Every shape blocks i to j can make together: (width, height, where cut, way, first part, second part)"""
+        if j - i == 1:
+            return [(*sizes[i], 0, "", None, None)]
+        found = []
+        for k in range(i + 1, j):
+            for a in fits(i, k):
+                for b in fits(k, j):
+                    if near(a[1], b[1]):
+                        found.append((a[0] + b[0], max(a[1], b[1]), k, "right", a, b))
+                    if near(a[0], b[0]):
+                        found.append((max(a[0], b[0]), a[1] + b[1], k, "down", a, b))
+        return found[:40]
+    out = {}
+    def walk(shape, i, x, y):
+        w, h, k, way, a, b = shape
+        if not a:
+            out[terms[i][0]] = (x, y, w, h)
+            return
+        walk(a, i, x, y)
+        walk(b, k, x + a[0] * (way == "right"), y + a[1] * (way == "down"))
+    whole = fits(0, len(terms)) if 0 < len(terms) <= 12 else []
+    if whole:                                              # if two fit, a window is wider than it is high
+        walk(min(whole, key=lambda s: abs(math.log(max(1, s[0]) / max(1, s[1]) / 1.6))), 0, 0, 0)
+    return out
+
+def remember(ident, name):
+    try:
+        os.makedirs(OPEN, exist_ok=True)
+        for old in os.scandir(OPEN):
+            if time.time() - old.stat().st_mtime > 14 * 86400:
+                os.remove(old.path)
+        with open(OPEN + ident.replace("/", "_"), "w") as f:
+            f.write(name)
+    except OSError:
+        pass
+
+def opened_as(ident):
+    try:
+        return open(OPEN + ident.replace("/", "_")).read()
+    except OSError:
+        return ""
+
+def room_left(cols, rows):
+    """What the first block of a new tab will measure once the bar and the locked blocks are open."""
+    if settings().get("start", "on") == "on":
+        cols -= BAR_COLS + 1
+    boxes = {"main": (0, 0, cols, rows)}
+    for name in locked_blocks():
+        place, size, _ = layout(name)
+        area = around(boxes)
+        way = side(place, boxes["main"], area)
+        x, y, w, h = boxes["main"]
+        if way in ("left", "right"):
+            new = min(int(area[2] * size / 100), int(w * 0.8))
+            boxes[name] = (x if way == "left" else x + w - new, y, new, h)
+            boxes["main"] = (x + new * (way == "left"), y, w - new - 1, h)
+        else:
+            new = min(int(area[3] * size / 100), int(h * 0.8))
+            boxes[name] = (x, y if way == "top" else y + h - new, w, new)
+            boxes["main"] = (x, y + new * (way == "top"), w, h - new - 1)
+    return boxes["main"][2], boxes["main"][3]
+
+def resize(ident, tty_, way, want):
+    """Move the edge of a new block until it measures this many pixels."""
+    k = 2 if way in ("left", "right") else 3
+    grow = {"right": "left", "left": "right", "top": "down", "bottom": "up"}[way]
+    less = {"left": "right", "right": "left", "up": "down", "down": "up"}[grow]
+    for _ in range(9):
+        now = winsize(tty_)[k]
+        if not now or abs(now - want) < 24:
+            return
+        act(ident, f"resize_split:{grow if want > now else less},{max(4, int(abs(want - now) / 2))}")
+        time.sleep(0.12)
+
+def split(target, direction, command="", folder="", font=0):
+    return osa('''on run argv
+      tell application "Ghostty"
+        set cfg to new surface configuration
+        if item 3 of argv is not "" then set command of cfg to item 3 of argv
+        if item 4 of argv is not "" then set initial working directory of cfg to item 4 of argv
+        if item 5 of argv is not "0" then set font size of cfg to (item 5 of argv) as real
+        repeat with x in terminals
+          if (id of x) is (item 1 of argv) then
+            if item 2 of argv is "right" then
+              set n to split x direction right with configuration cfg
+            else if item 2 of argv is "left" then
+              set n to split x direction left with configuration cfg
+            else if item 2 of argv is "top" then
+              set n to split x direction up with configuration cfg
+            else
+              set n to split x direction down with configuration cfg
+            end if
+            return id of n
+          end if
+        end repeat
+      end tell
+    end run''', target, direction, command, folder, str(font))
+
+def act(target, action):
+    osa('''on run argv
+      tell application "Ghostty"
+        repeat with x in terminals
+          if (id of x) is (item 1 of argv) then
+            perform action (item 2 of argv) on x
+            return
+          end if
+        end repeat
+      end tell
+    end run''', target, action)
+
+def close(target):
+    # Not close_surface: that asks for confirmation while a program runs.
+    osa('''on run argv
+      tell application "Ghostty"
+        repeat with x in terminals
+          if (id of x) is (item 1 of argv) then
+            close x
+            return
+          end if
+        end repeat
+      end tell
+    end run''', target)
+
+def run_block():
+    """Run a block's program, then close the block. Ghostty would otherwise
+    leave it open, waiting for a key."""
+    name, args = sys.argv[2], sys.argv[3:]
+    me, start = os.ttyname(0), time.time()
+    signal.signal(signal.SIGINT, lambda *_: None)   # Ctrl C is for the program
+    try:
+        code = subprocess.call(shlex.split(COMMANDS[name]) + args)
+    except FileNotFoundError as e:
+        print(f"\n  {e.filename} is not installed.")
+        code = 127
+    if sys.platform != "darwin":                           # an interactive shell keeps the terminal: take it back
+        signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+        os.tcsetpgrp(0, os.getpgrp())
+    if code and time.time() - start < 5:
+        print(f"\n  {name} stopped with an error ({code}). Press Return to close.")
+        sys.stdin.readline()
+    for t in tab_terminals(me):
+        if t[1] == me:
+            close(t[0])
+
+SETTINGS = HOME + "/.config/ghostty/wave-settings"     # "browser NAME" and "start on|off"; web.mjs reads it too
+IN_BLOCK = ("Google Chrome", "Brave Browser", "Microsoft Edge", "Chromium")   # these can draw a page inside a block
+OWN_WINDOW = ("Safari", "Firefox", "Arc", "Vivaldi", "Opera", "Zen", "DuckDuckGo", "Orion")
+
+def settings():
+    try:
+        return dict(l.strip().split(" ", 1) for l in open(SETTINGS) if " " in l.strip() and l[0] != "#")
+    except FileNotFoundError:
+        return {}
+
+def save_setting(name, value):
+    new = {**settings(), name: value}
+    with open(SETTINGS + ".new", "w") as f:
+        f.write("# Wave's settings. Change them with: wave browser, wave start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items()))
+    os.replace(SETTINGS + ".new", SETTINGS)
+
+def choose_browser(want=""):
+    have = [b for b in IN_BLOCK + OWN_WINDOW if os.path.isdir(f"/Applications/{b}.app")]
+    now = settings().get("browser", "Google Chrome")
+    if not want:
+        print("\n  Which browser should Wave use?\n")
+        for i, b in enumerate(have, 1):
+            print(f"  \x1b[32m{i}\x1b[0m  {b:<16}{'pages open inside a block' if b in IN_BLOCK else 'pages open in its own window'}{'   (now)' if b == now else ''}")
+        want = input("\n  Number, or Return to keep it: ").strip()
+        if not want:
+            return
+    pick = have[int(want) - 1] if want.isdigit() and 1 <= int(want) <= len(have) else next((b for b in have if want.lower() in b.lower()), None)
+    if not pick:
+        sys.exit(f"wave: no installed browser matches {want}. Installed: {', '.join(have)}")
+    save_setting("browser", pick)
+    print(f"  Wave now uses {pick}. " + ("New web blocks will use it." if pick in IN_BLOCK else "The web button opens its own window."))
+
+def solo(my_tty):
+    """Is this a new window or tab that should get the widget bar?"""
+    return (settings().get("start", "on") == "on" or bool(locked_blocks())) and len(tab_terminals(my_tty)) == 1
+
+def settle(my_tty):
+    """Wait until the bar has opened and this block has stopped changing size."""
+    begin = since = time.time(); full = size = winsize(my_tty)[1]
+    while time.time() - begin < 6 and (time.time() - since < 0.7 or (size == full and time.time() - begin < 3)):
+        time.sleep(0.05)
+        if winsize(my_tty)[1] != size:
+            size, since = winsize(my_tty)[1], time.time()
+
+def open_block(name, my_tty, arg=""):
+    if name == "picture":
+        background(1)
+        return
+    name = {"connect": "computers"}.get(name, name)
+    browser = settings().get("browser", "Google Chrome")
+    if name == "web" and sys.platform == "darwin" and browser not in IN_BLOCK:
+        if arg and "://" not in arg:
+            arg = "https://" + arg if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", arg) else "https://www.google.com/search?q=" + urllib.parse.quote(arg)
+        subprocess.run(["/usr/bin/open", "-a", browser] + [arg] * bool(arg), check=False)
+        return
+    keep_closer()
+    terms = tab_terminals(my_tty)
+    blocks = [t for t in terms if t[2] != BAR_TITLE]
+    here = [t for t in blocks if t[1] == my_tty]
+    if name == "attach":                                   # it goes to the block you were typing in
+        here = [t for t in blocks if t[0] == arg] or here
+    place, size, locked = layout(name)
+    mine = {t[0]: opened_as(t[0]) for t in blocks}
+    if locked and name in mine.values():                   # it has its fixed place already: go there
+        focus(next(i for i, n in mine.items() if n == name))
+        return
+    free = [t for t in blocks if not (mine[t[0]] and layout(mine[t[0]])[2])]   # locked blocks are never divided
+    if here and here[0] not in free and free:
+        here = []
+    # From the bar: divide the biggest block, as Wave's tiling does.
+    def area(t):
+        _, _, x, y = winsize(t[1])
+        return x * y
+    target = here[0] if here else max(free or blocks, key=area) if blocks else terms[0]
+    boxes = places(terms) if place != "auto" else {}
+    boxes = {i: b for i, b in boxes.items() if i in mine}
+    way = whole = None
+    if boxes:
+        whole = around(boxes)
+        may = {t[0]: boxes[t[0]] for t in free if t[0] in boxes} or boxes
+        spot = pick(place, may, whole)
+        target = next(t for t in blocks if t[0] == spot)
+        way = side(place, boxes[spot], whole)
+    if name == "attach":
+        arg = target[0]
+    rows, cols, x, y = winsize(target[1])
+    right = x >= y if not way else way in ("left", "right")
+    share = min(0.8, (whole[2] if right else whole[3]) * size / 100 / max(1, x if right else y)) if way else 0.5
+    font = 0
+    if name in NEEDS and cols and sys.platform == "linux":
+        # tmux has one text size, so choose the side that fits, or show less.
+        w, h = NEEDS[name]
+        fits = {True: cols // 2 - 1 >= w and rows >= h, False: cols >= w and rows // 2 - 1 >= h}
+        if not way and not fits[right] and fits[not right]:
+            right = not right
+        elif not fits[right] and name == "sysinfo":
+            right, arg = cols // 2 - 1 >= 62, "-p 3"        # processor and network only
+    elif name in NEEDS and cols:
+        # Shrink the text just enough for btop to fit the half it will get.
+        c, r = (cols * share - 1, rows) if right else (cols, rows * share - 1)
+        scale = min(1, c / NEEDS[name][0], r / NEEDS[name][1])
+        if scale < 1:
+            font = max(6, int(font_size() * scale))
+    command = ""
+    if name in COMMANDS:
+        command = " ".join(map(shlex.quote, ["/usr/bin/python3", SELF, "_run", name] + (arg.split() if name in NEEDS else [arg] * bool(arg))))
+    new = split(target[0], way or ("right" if right else "down"), command,
+                target[3] or next((t[3] for t in blocks if t[3]), HOME), font)
+    if new:
+        remember(new, name)
+    if way and new:
+        for _ in range(20):                                # until the new block has a size
+            t = next((t for t in tab_terminals(my_tty) if t[0] == new), None)
+            if t and winsize(t[1])[2]:
+                resize(new, t[1], way, int((whole[2] if right else whole[3]) * size / 100))
+                break
+            time.sleep(0.1)
+    return new
+
+def focus(target):
+    osa('''on run argv
+      tell application "Ghostty"
+        repeat with x in terminals
+          if (id of x) is (item 1 of argv) then
+            focus x
+            return
+          end if
+        end repeat
+      end tell
+    end run''', target)
+
+def start(my_tty):
+    """A new tab: the widget bar, then the blocks you locked in place."""
+    first = next((t[0] for t in tab_terminals(my_tty) if t[1] == my_tty), None)
+    if settings().get("start", "on") == "on":
+        toggle_bar(my_tty)
+        settle(my_tty)
+    for name in locked_blocks():
+        open_block(name, my_tty)
+    if first and locked_blocks():
+        focus(first)
+
+def font_size():
+    r = subprocess.run(["/Applications/Ghostty.app/Contents/MacOS/ghostty", "+show-config"],
+                       capture_output=True, text=True)
+    m = re.search(r"^font-size = ([\d.]+)", r.stdout, re.M)
+    return float(m[1]) if m else 13
+
+def keep_closer():
+    """Start the helper that draws the x on each block, if it has stopped."""
+    try:
+        if subprocess.run(["/usr/bin/pgrep", "-x", "wave-closer"], stdout=subprocess.DEVNULL).returncode:
+            subprocess.Popen([HOME + "/.local/bin/wave-closer"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+if sys.platform == "linux":
+    TMUX = ["/usr/bin/tmux", "-L", "wave"]
+    for k, v in COMMANDS.items():
+        COMMANDS[k] = v.replace("/opt/homebrew/bin/", "/usr/bin/").replace("/bin/zsh -lic", "/bin/bash -lic")
+    COMMANDS["web"] = "node " + shlex.quote(HOME + "/.config/ghostty/web.mjs")
+    for k in ("sysinfo", "processes"):                     # some btop versions have no -c: give it a folder of its own
+        COMMANDS[k] = "/bin/sh -c " + shlex.quote(f'd=$HOME/.cache/wave-blocks/btop-{k}; mkdir -p "$d/btop"; cp {shlex.quote(CONF + k + ".conf")} "$d/btop/btop.conf"; exec env XDG_CONFIG_HOME="$d" btop "$@"') + " btop"
+
+    def tmux(*args):
+        r = subprocess.run(TMUX + list(args), capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip())
+        return r.stdout.rstrip("\n")
+
+    def tab_terminals(my_tty):
+        f = "#{window_id}\t#{pane_id}\t#{pane_tty}\t#{pane_title}\t#{pane_current_path}"
+        all_ = [l.split("\t") for l in tmux("list-panes", "-a", "-F", f).splitlines()]
+        mine = {p[0] for p in all_ if p[2] == my_tty}
+        return [p[1:5] for p in all_ if p[0] in mine]
+
+    _winsize = winsize
+    def winsize(path):
+        r, c, x, y = _winsize(path)
+        return (r, c, x or c * 10, y or r * 21)          # tmux may not know the pixels
+
+    def focus(target):
+        tmux("select-pane", "-t", target)
+
+    def places(terms):
+        rows = [l.split() for l in tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height}").splitlines()]
+        ids = {t[0] for t in terms}
+        return {i: (int(a) * 10, int(b) * 21, int(c) * 10, int(d) * 21) for i, a, b, c, d in rows if i in ids}
+
+    def resize(ident, tty_, way, want):
+        tmux("resize-pane", "-t", ident, "-x" if way in ("left", "right") else "-y", str(want // (10 if way in ("left", "right") else 21)))
+
+    def split(target, direction, command="", folder="", font=0):
+        return tmux("split-window", "-h" if direction in ("left", "right") else "-v", *(["-b"] if direction in ("left", "top") else []), "-t", target,
+                    *(["-c", folder] if folder else []), "-P", "-F", "#{pane_id}", *([command] if command else []))
+
+    def act(target, action):
+        if action.startswith("resize_split"):
+            tmux("resize-pane", "-t", target, "-x", str(BAR_COLS))
+        elif action == "goto_split:left":
+            tmux("select-pane", "-L", "-t", target)
+
+    def close(target):
+        tmux("kill-pane", "-t", target)
+
+    def keep_closer():                                    # tmux itself draws the x
+        pass
+
+def toggle_bar(my_tty):
+    terms = tab_terminals(my_tty)
+    bars = [t for t in terms if t[2] == BAR_TITLE]
+    if bars:
+        close(bars[0][0])
+        return
+    if sys.platform == "linux":                            # tmux can put it beside all the blocks
+        tmux("split-window", "-h", "-f", "-l", str(BAR_COLS), "-t", terms[0][0], COMMANDS["bar"])
+        return
+    # Ghostty can only divide one block: take the tallest, and of equals the current one.
+    best = max(terms, key=lambda t: (winsize(t[1])[3] // 40, t[1] == my_tty))
+    split(best[0], "right", COMMANDS["bar"])
+    # The bar shrinks itself, then hands the focus back.
+
+# ---------------------------------------------------------------- the bar
+
+FRAME = ((110, 214, 88), (64, 224, 190), (92, 150, 255), (190, 120, 255), (64, 224, 190))   # colours round a button's frame
+
+def mix(a, b, k):
+    k = max(0, min(1, k))
+    return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+
+FOCUSED = '''on run argv
+  tell application "Ghostty"
+    repeat with w in windows
+      set t to selected tab of w
+      if (tty of terminals of t) contains (item 1 of argv) then
+        set f to focused terminal of t
+        return (id of f) & character id 9 & (tty of f)
+      end if
+    end repeat
+  end tell
+end run'''
+
+def bar():
+    me = os.ttyname(0)
+    look = themes()
+    out = lambda s: (sys.stdout.write(look.recolor(s)), sys.stdout.flush())
+    out(f"\x1b]2;{BAR_TITLE}\x07")  # toggle_bar finds the bar by this
+    old = termios.tcgetattr(0)
+    tty.setraw(0)
+    # Ghostty can tell the place in pixels (1016), also left of the bar while a button is held.
+    pixels = sys.platform == "darwin"
+    out("\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1006h" + "\x1b[?1016h" * pixels)
+    hover, note, checked = None, "", 0
+    typing, spy, spied = "", None, 0                         # the block in use before the mouse came to the bar
+    dirty, pressed = [True], [0]
+    icons = dict(WIDGETS + MORE)
+    pages, at, stamp = bar_pages(), [0], [0]
+    grab = None                                              # the button that was pressed, before it moves
+    held, before, slot = None, None, 0                       # the button being dragged, the pages before that, its place
+    nav_since, nav_armed, off_since = 0, True, 0
+
+    def shown():
+        """The buttons on this page: yours, then the ones that turn the page."""
+        names = list(pages[at[0]])
+        if held:
+            names.insert(min(slot, len(names)), held)
+        nav = ["back"] * (at[0] > 0)
+        if at[0] < len(pages) - 1:
+            nav.append("more")
+        elif held and pages[at[0]]:
+            nav.append("new page")
+        return [(n, icons.get(n, "\uf067")) for n in names + nav]
+
+    def turn(step):
+        """Another page, while dragging or not."""
+        nonlocal slot
+        if at[0] + step == len(pages):
+            pages.append([])
+        at[0] = max(0, at[0] + step)
+        slot = min(slot, len(pages[at[0]]))
+        dirty[0] = True
+
+    def drop(keep):
+        """Let go of the button: here, or back where it came from."""
+        nonlocal pages, held, before
+        if keep:
+            pages[at[0]].insert(min(slot, len(pages[at[0]])), held)
+            here = pages[at[0]]
+            pages = [p for p in pages if p]
+            at[0] = next(i for i, p in enumerate(pages) if p is here)
+            if pages != before[0]:
+                save_setting("bar", " | ".join(" ".join(p) for p in pages))
+        else:
+            pages, at[0] = before
+        held = before = None
+        dirty[0] = True
+    look_at = [time.time() + 2]                              # when to check whether this bar still has a use
+    def resized(*_):
+        dirty[0], look_at[0] = True, time.time() + 0.6
+    signal.signal(signal.SIGWINCH, resized)
+
+    def needless():
+        """The last block closed, or another bar opened in this tab at the same moment."""
+        try:
+            terms = tab_terminals(me)
+        except Exception:
+            return False
+        bars = [t[1] for t in terms if t[2] == BAR_TITLE or t[1] == me]
+        return bool(terms) and (len(bars) == len(terms) or min(bars) != me)
+
+    def pitch():
+        rows = winsize(me)[0]                                # short block: smaller buttons
+        return 4 if rows >= 4 * len(shown()) + 1 else 3 if rows >= 3 * len(shown()) else 2 if rows >= 2 * len(shown()) else 1
+
+    last = [None]
+    def draw(whole=False):
+        """The buttons, with a band of light rolling down across them."""
+        rows, cols, _, _ = winsize(me)
+        p, now = pitch(), time.time()
+        wide = max(3, min(cols, 24))
+        left = (cols - wide) // 2 + 1
+        span = wide + p * len(shown())
+        light = (now * 13) % (span * 1.0 + 26) - 8            # the slow wave over everything
+        quick = (now * 20) % (wide + 16) - 4                    # a faster one on the button under the mouse
+        s = "\x1b[0m\x1b[2J" if whole else ""
+        for i, (name, icon) in enumerate(shown()):
+            on, top = i == hover, 1 + i * p
+            down = on and now - pressed[0] < 0.15
+            lifted = name == held
+            nav = name in ("back", "more", "new page")
+            lit = on and (not held or nav)
+            def tile(x):                                        # the glass inside the frame
+                if lifted:                                      # the one you are moving
+                    return mix((120, 82, 18), (240, 190, 90), math.exp(-((x - quick) / 2.6) ** 2) * 0.4)
+                if not lit:
+                    return mix((22, 29, 26), (30, 40, 36), x / wide)
+                k = math.exp(-((x - quick) / 2.6) ** 2) * 0.5
+                return mix((40, 92, 40) if down else (34, 84, 44), (170, 240, 140), k + 0.12 * (1 - x / wide))
+            if p > 2:                                           # the frame: its colours turn slowly and a spark runs round it
+                around = 2 * (wide + p) - 4
+                def frame(x, y):
+                    place = x if y == 0 else wide - 1 + y if x == wide - 1 else 2 * wide + p - 3 - x if y == p - 1 else around - y
+                    if lifted:
+                        base = mix((255, 176, 46), (255, 232, 150), 0.5 + 0.5 * math.sin(6.2832 * place / around + now * 5))
+                    else:
+                        ring = look.FRAMES.get(look.now().split("-")[0], FRAME)
+                        turn_ = (place / around + now * 0.05 + i * 0.09) % 1 * len(ring)
+                        base = mix(ring[int(turn_)], ring[(int(turn_) + 1) % len(ring)], turn_ % 1)
+                        base = mix((16, 22, 20), base, 1 if lit else 0.35 if nav else 0.6)
+                    behind = ((now * (1.1 if lit else 0.28) + i * 0.37) % 1 * around - place) % around   # how long ago the spark was here
+                    return ";".join(map(str, mix(base, (240, 255, 235), 0.95 * math.exp(-behind / (3.5 if lit else 2.2)))))
+                side = "┃" if lit or lifted else "│"
+                edge = "┏━┓┗━┛" if down else "╭━╮╰━╯" if lit or lifted else "╭─╮╰─╯"
+                for y in (0, p - 1):
+                    a, mid, b = edge[:3] if y == 0 else edge[3:]
+                    s += f"\x1b[{top + y};{left}H\x1b[0m" + "".join(f"\x1b[38;2;{frame(x, y)}m{a if x == 0 else b if x == wide - 1 else mid}" for x in range(wide))
+            for k, text in enumerate((icon, name) if p > 3 else (f"{icon} {name}",)):
+                y, start = top + (p > 2) + k, (wide - len(text)) // 2 if p > 2 else 0
+                s += f"\x1b[{y};{left}H\x1b[0m"
+                for x in range(wide):
+                    if p > 2 and x in (0, wide - 1):
+                        s += f"\x1b[0;38;2;{frame(x, 1 + k)}m{side}"
+                        continue
+                    ch = text[x - start] if 0 <= x - start < len(text) else " "
+                    if p > 2 or lit or lifted:
+                        s += f"\x1b[48;2;{';'.join(map(str, tile(x)))}m"
+                    if ch != " ":
+                        base = (255, 250, 235) if lifted else (245, 255, 240) if lit else (110, 214, 88) if k == 0 and x == start else (196, 212, 194)
+                        d = x + (y - 1) * 1.0
+                        glow = math.exp(-((d - light) / 2.4) ** 2)
+                        s += f"\x1b[1;38;2;{';'.join(map(str, mix(base, (255, 255, 225), glow)))}m"
+                    s += ch
+                s += "\x1b[0m"
+        if len(pages) > 1 and rows > len(shown()) * p + 1:       # which page this is
+            dots = " ".join("●" if i == at[0] else "○" for i in range(len(pages)))
+            s += f"\x1b[{len(shown()) * p + 1};1H\x1b[0;38;2;120;140;120m{dots.center(cols)[:cols]}"
+        if note:
+            s += f"\x1b[{len(shown()) * p + 2};1H\x1b[0;31m{note[:cols * 3]}"
+        if s != last[0]:
+            last[0] = s
+            out("\x1b[?2026h" + s + "\x1b[?2026l")
+
+    def shrink():
+        ident = next(t[0] for t in tab_terminals(me) if t[1] == me)
+        for _ in range(6):
+            _, cols, x, _ = winsize(me)
+            if cols <= BAR_COLS + 1 or not cols:
+                break
+            # resize_split counts screen points or pixels; halve to be safe, then repeat.
+            act(ident, f"resize_split:right,{max(4, int((cols - BAR_COLS) * x / cols / 2))}")
+            time.sleep(0.15)
+        act(ident, "goto_split:left")
+
+    try:
+        try:
+            time.sleep(0.3)
+            shrink()
+        except Exception as e:
+            note = str(e)
+        while True:
+            if look_at[0] and time.time() > look_at[0] and not held:
+                look_at[0] = 0
+                if needless():                                 # through Ghostty, or it keeps an empty window open
+                    close(next(t[0] for t in tab_terminals(me) if t[1] == me))
+                    break
+            if dirty[0]:
+                dirty[0] = False
+                draw(True)
+            else:
+                draw()
+            now = time.time()
+            if held and nav_since and now - nav_since > 0.45:   # resting on back or more turns the page
+                name = shown()[hover][0] if hover is not None and hover < len(shown()) else ""
+                nav_since, nav_armed = 0, False                 # once, until the pointer has left the button
+                if name in ("back", "more", "new page"):
+                    turn(-1 if name == "back" else 1)
+            if held and off_since and now - off_since > 0.35:   # over the terminal: one page back
+                off_since = now + 1.0                           # and another, if you stay there
+                if at[0]:
+                    turn(-1)
+            if now - checked > 5:
+                checked = now
+                keep_closer()
+                try:                                            # arranged in another window?
+                    changed = os.path.getmtime(SETTINGS)
+                except OSError:
+                    changed = 0
+                if changed != stamp[0] and not held and not grab:
+                    stamp[0] = changed
+                    if bar_pages() != pages:
+                        pages, at[0], hover = bar_pages(), 0, None
+                        dirty[0] = True
+            if not select.select([0], [], [], 0.07)[0]:   # 14 pictures a second
+                continue
+            data = os.read(0, 4096).decode("utf-8", "ignore")
+            if held and data == "\x1b":                        # Esc: put it back
+                drop(False)
+                grab = None
+                continue
+            if data in ("q", "\x03"):
+                return
+            if spy and spy.poll() is not None:
+                seen = spy.communicate()[0].decode().split("\t")
+                typing, spy = seen[0] if seen[-1].strip() != me else typing, None
+            if sys.platform == "darwin" and not spy and not held and time.time() - spied > 1 and "\x1b[<35" in data:
+                spied = time.time()
+                spy = subprocess.Popen(["/usr/bin/osascript", "-e", FOCUSED, me], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            for b, col, row, kind in re.findall(r"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])", data):
+                b, col, row = int(b), int(col), int(row)
+                if pixels:
+                    high, wide_, px, py = winsize(me)
+                    col, row = math.floor(col * wide_ / max(1, px)) + 1, math.floor(row * high / max(1, py)) + 1
+                off = col < 1 if pixels else col <= 1               # left of the bar: over the terminal
+                spot = (row - 1) // pitch()
+                i = spot if 0 <= spot < len(shown()) and not off else None
+                if i != hover:
+                    hover = i
+                if b == 0 and kind == "M":
+                    grab = shown()[i][0] if i is not None else None
+                if b == 35 and (held or grab):                      # the release happened where we could not see it
+                    if held:
+                        drop(False)
+                    grab = None
+                if b == 32 and grab in icons and grab not in ("back", "more") and not held and (off or i is None or shown()[i][0] != grab):
+                    before = ([list(p) for p in pages], at[0])
+                    slot = pages[at[0]].index(grab)
+                    pages[at[0]].remove(grab)
+                    held, nav_since, nav_armed, off_since = grab, 0, True, 0
+                    dirty[0] = True
+                if held and b == 32:
+                    off_since = (off_since or time.time()) if off else 0
+                    name = shown()[i][0] if i is not None else ""
+                    if name in ("back", "more", "new page"):
+                        nav_since = (nav_since or time.time()) if nav_armed else 0
+                    else:
+                        nav_since, nav_armed = 0, True
+                        if not off:
+                            new = max(0, min(spot, len(pages[at[0]])))
+                            if new != slot:
+                                slot, dirty[0] = new, True
+                    continue
+                if held and b == 0 and kind == "m":
+                    drop(not off)
+                    grab = None
+                    continue
+                if b == 0 and kind == "M":
+                    pressed[0] = time.time()
+                    draw()
+                same, grab = i is not None and grab == shown()[i][0], None if kind == "m" else grab
+                if b == 0 and kind == "m" and same:
+                    try:
+                        name = shown()[i][0]
+                        if name in ("more", "back"):
+                            turn(1 if name == "more" else -1)
+                            hover = None
+                        else:
+                            if name == "attach" and spy:
+                                seen = spy.communicate(timeout=5)[0].decode().split("\t")
+                                typing, spy = seen[0] if seen[-1].strip() != me else typing, None
+                            open_block(name, me, typing if name == "attach" else "")
+                        note = ""
+                    except Exception as e:
+                        note = str(e)
+                    dirty[0] = True
+    finally:
+        out("\x1b[?1016l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[?1049l")
+        termios.tcsetattr(0, termios.TCSADRAIN, old)
+
+# ------------------------------------------------------------ small blocks
+
+def connect():                                            # older form of the computers block
+    hosts = []
+    try:
+        for line in open(HOME + "/.ssh/config"):
+            m = re.match(r"\s*Host\s+(.+)", line, re.I)
+            if m:
+                hosts += [h for h in m[1].split() if not re.search(r"[*?!]", h)]
+    except FileNotFoundError:
+        pass
+    print("\n  Connect to\n")
+    for i, h in enumerate(hosts, 1):
+        print(f"  \x1b[32m{i}\x1b[0m  {h}")
+    a = input("\n  Number, or user@host: ").strip()
+    if a.isdigit() and 1 <= int(a) <= len(hosts):
+        a = hosts[int(a) - 1]
+    if a and not a.startswith("-"):
+        os.execvp("/usr/bin/ssh", ["ssh", a])
+
+BG_DIR = HOME + "/.config/ghostty/backgrounds/"
+BG_NOW = BG_DIR + "now.txt"          # read by wave-closer, which shows the picture
+# pictures.txt lists the rotation: a file name, and how strongly it shows (0 to 1).
+BG_SECONDS = 30 * 60
+
+STRENGTH = {"off": 0, "faint": .5, "normal": 1, "strong": 1.5}
+
+def shuffled(p, n):
+    """Which of n pictures comes at step p: a new random order each time through,
+    so none returns before all were shown. background.js, wave and art.py must agree."""
+    def order(r):
+        x, a = r % 2147483646 + 1, list(range(n))
+        for _ in range(20):
+            x = x * 16807 % 2147483647
+        for i in range(n - 1, 0, -1):
+            x = x * 16807 % 2147483647
+            j = x % (i + 1)
+            a[i], a[j] = a[j], a[i]
+        return a
+    a = order(p // n)
+    if n > 2 and a[0] == order(p // n - 1)[-1]:              # not twice in a row
+        a[0], a[1] = a[1], a[0]
+    return a[p % n]
+
+def themes():
+    if HOME + "/.local/share/wave-blocks" not in sys.path:
+        sys.path.insert(0, HOME + "/.local/share/wave-blocks")
+    sys.dont_write_bytecode = True
+    import themes as t
+    return t
+
+def themed():
+    """The theme in use: which pictures, how strong, and the colour behind them."""
+    try:
+        t = themes()
+        L = t.LOOKS[t.now()]
+        if os.path.exists(BG_DIR + L["pictures"]):
+            return L
+    except ImportError:
+        pass
+    return {"pictures": "pictures.txt", "k": 1, "base": "111111"}
+
+def theme(want):
+    """wave theme [pixel|clean|leet] [dark|light|auto]; "again" works it out anew, as when the Mac turns dark."""
+    t = themes()
+    s = settings()
+    saved = {k[6:]: v.split() for k, v in s.items() if k.startswith("saved-") and v != "-"}
+    if want[:1] in (["save"], ["forget"]):
+        name = re.sub(r"[^\w-]+", "-", " ".join(want[1:])).strip("-").lower()
+        if want[0] == "save" and not name:                  # no name given: my-look-1, my-look-2 ...
+            name = next(f"my-look-{i}" for i in range(1, 999) if f"my-look-{i}" not in saved)
+        if name in t.MODES or name in ("dark", "light", "auto", "again", "save", "forget", ""):
+            sys.exit("wave: choose another name for it")
+        if want[0] == "forget":
+            if name not in saved:
+                sys.exit(f"wave: nothing is saved as {name}")
+            save_setting("saved-" + name, "-")
+            return print(f"{name} is no longer saved.")
+        save_setting("saved-" + name, " ".join((s.get("theme", "pixel"), s.get("theme-mode", "dark"), s.get("wallpaper", "normal"), background())))
+        return print(f"Saved the theme, light or dark, and this wallpaper as {name}. Go back to it with:  wave theme {name}")
+    if want and want[0] in saved:
+        for k, v in zip(("theme", "theme-mode", "wallpaper", "pin"), saved[want[0]]):
+            save_setting(k, v)
+        want = ["again"]
+    for w in want:
+        if w != "again" and s.get("pin", "-") != "-":
+            save_setting("pin", "-")                        # another theme: its own pictures, changing as usual
+        if w in t.MODES:
+            save_setting("theme", w)
+        elif w in ("dark", "light", "auto"):
+            save_setting("theme-mode", w)
+        elif w != "again":
+            sys.exit("wave: the themes are " + ", ".join(t.MODES) + "; add dark, light or auto")
+    if want:
+        t.apply(save_setting)
+        background()
+    s = settings()
+    name, mode = s.get("theme", "pixel"), s.get("theme-mode", "dark")
+    print(f"Theme: {name}, {mode}" + (" (leet is always dark)" if name == "leet" and mode != "dark" else "") + ("" if want else "\nChange it:   wave theme pixel | clean | leet     and:  wave theme dark | light | auto\nKeep it:     wave theme save NAME, later: wave theme NAME, or: wave theme forget NAME" + ("\nSaved:       " + ", ".join(sorted(saved)) if saved else "")))
+
+def background(skip=0):
+    """Choose the picture for this half hour. Every caller works out the same one
+    from the clock, so only how many were skipped needs remembering."""
+    try:
+        old = open(BG_NOW).read()
+    except FileNotFoundError:
+        old = ""
+    pictures = [l.split() for l in open(BG_DIR + themed()["pictures"]) if l.strip() and l[0] != "#"]
+    m = re.search(r"^skipped (-?\d+)", old, re.M)
+    skipped = (int(m[1]) if m else 0) + skip
+    name, strength = pictures[shuffled(int(time.time() // BG_SECONDS) + skipped, len(pictures))]
+    pin = settings().get("pin", "-")                       # a saved look keeps its picture, until the next one is asked for
+    if skip and pin != "-":
+        save_setting("pin", "-")
+    elif pin != "-" and os.path.exists(BG_DIR + pin):
+        name, strength = pin, dict(pictures).get(pin, strength)
+    k = STRENGTH.get(settings().get("wallpaper", "normal"), 1)
+    k *= themed()["k"]
+    if k != 1:
+        strength = f"{min(.5, float(strength) * k):.2f}"
+    new = f"{name} {strength}\nskipped {skipped}\nbase {themed()['base']}\n"
+    if new != old:
+        with open(BG_NOW + ".new", "w") as f:
+            f.write(new)
+        os.replace(BG_NOW + ".new", BG_NOW)
+        if sys.platform == "linux":                       # Ghostty itself shows it
+            shader = BG_DIR + f"shader/{name[:-4]}.glsl"      # moves the picture; see animate.py
+            moves = os.path.exists(shader)
+            with open(HOME + "/.config/ghostty/background.conf", "w") as f:
+                f.write(f"# Written by wave every 30 minutes.\nbackground-image = {BG_DIR}{name}\n"
+                        f"background-image-opacity = {strength}\nbackground-image-fit = cover\n"
+                        f"custom-shader = {shader if moves else HOME + '/.config/ghostty/halo-linux.glsl'}\n"
+                        f"custom-shader-animation = {str(moves).lower()}\n")
+            if shutil.which("pkill"):
+                subprocess.run(["pkill", "-USR2", "-x", "ghostty"])
+    return name
+
+def my_tty():
+    return os.environ.get("WAVE_TTY") or os.ttyname(0)      # tmux keys have no terminal
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "bar"
+    inner = {"_bar": bar, "_connect": connect, "_run": run_block}
+    try:
+        if cmd in inner:
+            sys.stdout.write(f"\x1b]2;{sys.argv[2] if cmd == '_run' else cmd[1:]}\x07")
+            sys.stdout.flush()
+            inner[cmd]()
+        elif cmd == "bar":
+            toggle_bar(my_tty())
+        elif cmd == "chat":                                # inside Claude: ! wave chat
+            os.execv(sys.executable, [sys.executable, HOME + "/.local/share/wave-blocks/blocks.py", "chat"] + sys.argv[2:])
+        elif cmd == "browser":
+            choose_browser(" ".join(sys.argv[2:]))
+        elif cmd == "start" and sys.argv[2:3] in (["on"], ["off"]):
+            save_setting("start", sys.argv[2])
+            print(f"New windows open {'with' if sys.argv[2] == 'on' else 'without'} the widget bar.")
+        elif cmd == "recent":
+            want = "".join(sys.argv[2:3])
+            if want == "pin":                              # the star on one of them
+                sys.path.insert(0, HOME + "/.local/share/wave-blocks")
+                sys.dont_write_bytecode = True
+                import recent
+                print("Pinned." if recent.toggle(" ".join(sys.argv[3:4])) else "Not pinned.")
+                return
+            if want == "hide":                             # the x on one of them; no name: show all again
+                sys.path.insert(0, HOME + "/.local/share/wave-blocks")
+                sys.dont_write_bytecode = True
+                import recent
+                recent.hide(" ".join(sys.argv[3:4]))
+                return
+            if want in ("on", "off"):
+                save_setting("recent", want)
+            elif want.isdigit() and 5 <= int(want) <= 10:
+                save_setting("recent-count", want)
+                save_setting("recent", "on")
+            elif want:
+                sys.exit("wave: say on, off, or how many chats, from 5 to 10")
+            now = settings()
+            print(f"New terminals show your last {now.get('recent-count', '8')} chats." if now.get("recent", "on") == "on" else "New terminals don't show your last chats.")
+        elif cmd == "tabs" and sys.argv[2:3] and sys.argv[2] in ("on", "off", "buttons-on", "buttons-off"):
+            name, on = ("tab-buttons", sys.argv[2][8:]) if sys.argv[2].startswith("buttons") else ("tabs", sys.argv[2])
+            save_setting(name, on)
+            print(f"The {'buttons' if name != 'tabs' else 'buttons and menu'} on the title bar are {on}.")
+        elif cmd == "agents-panel":                        # the floating one; again to close it
+            name = HOME + "/.local/bin/wave-agents"
+            if subprocess.run(["/usr/bin/pkill", "-x", "wave-agents"]).returncode:
+                subprocess.Popen([name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        elif cmd == "theme":
+            theme(sys.argv[2:])
+        elif cmd == "context" and sys.argv[2:3] and sys.argv[2] in ("on", "off", "ai-on", "ai-off", "buttons-on", "buttons-off"):
+            name, on = ("context-ai", sys.argv[2][3:]) if sys.argv[2].startswith("ai-") else ("prompt-buttons", sys.argv[2][8:]) if sys.argv[2].startswith("buttons-") else ("context", sys.argv[2])
+            save_setting(name, on)
+            print(f"{dict(context='The explaining cards in Claude').get(name) or ('Explanations by AI' if name == 'context-ai' else 'The buttons under your last prompt')} are {on}.")
+        elif cmd == "reset":
+            save_setting("bar", "")
+            print("The bar is back in its first order.")
+        elif cmd == "_solo":
+            if not solo(my_tty()):
+                sys.exit(1)
+            if len(sys.argv) > 3:
+                print(*room_left(int(sys.argv[2]), int(sys.argv[3])))
+        elif cmd == "_start":
+            start(my_tty())
+        elif cmd == "_settle":
+            settle(my_tty())
+        elif cmd == "background":
+            print(background({"next": 1, "previous": -1}.get("".join(sys.argv[2:3]), 0)))
+        elif cmd in COMMANDS or cmd in ("terminal", "connect", "picture"):
+            open_block(cmd, my_tty(), " ".join(sys.argv[2:]))
+        else:
+            print(__doc__.strip())
+    except (KeyboardInterrupt, EOFError):
+        pass
+    except (RuntimeError, OSError) as e:
+        sys.exit(f"wave: {e}")
+
+if __name__ == "__main__":
+    main()

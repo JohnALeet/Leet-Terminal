@@ -1,0 +1,310 @@
+#!/usr/bin/python3
+"""Claude usage meter.
+
+  ai-usage             live meter (the "usage" block of the widget bar)
+  ai-usage once        print it once
+  ai-usage statusline  the meter under every Claude Code prompt (settings.json)
+
+The limit percentages are the ones Claude Code itself reports to its status line.
+Token counts are added up from Claude Code's transcripts on this Mac; nothing is
+sent anywhere, and only counts are kept, never text.
+"""
+import glob, json, os, re, select, shutil, signal, sqlite3, sys, termios, time, tty
+
+HOME = os.path.expanduser("~")
+STORE = HOME + "/.cache/ai-usage"
+PROJECTS = HOME + "/.claude/projects"
+KEEP = 8 * 86400
+WINDOWS = {"five_hour": ("Session", 5 * 3600), "seven_day": ("Week", 7 * 86400)}
+
+def store():
+    os.makedirs(STORE, mode=0o700, exist_ok=True)
+    db = sqlite3.connect(STORE + "/usage.db", timeout=8)
+    db.execute("pragma journal_mode=wal")
+    db.executescript("""
+      create table if not exists msg(id text primary key, t real, chat text, model text, fresh int, wrote int, kept int, cached int);
+      create index if not exists msg_t on msg(t); create index if not exists msg_chat on msg(chat);
+      create table if not exists file(path text primary key, pos int);
+      create table if not exists seen(name text, t real, pct real, resets real);
+      create table if not exists now(name text primary key, t real, pct real, resets real);""")
+    return db
+
+def read_transcripts(db, paths):
+    """Add what is new in these files. A reply is written on several lines with
+    the same id, so the id decides what counts as one."""
+    for path in paths:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            continue
+        row = db.execute("select pos from file where path=?", (path,)).fetchone()
+        pos = row[0] if row and row[0] <= size else 0
+        if pos == size:
+            continue
+        rel = path.split("/projects/", 1)[-1].split("/")
+        chat = re.sub(r"\.jsonl$", "", rel[1] if len(rel) > 1 else rel[0])
+        with open(path, "rb") as f:
+            f.seek(pos)
+            for line in f:
+                if not line.endswith(b"\n"):
+                    break                                   # still being written
+                pos += len(line)
+                if b'"usage"' not in line or b'"assistant"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                    m, u = d["message"], d["message"]["usage"]
+                    t = time.mktime(time.strptime(d["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+                    if d.get("type") != "assistant" or t < time.time() - KEEP or m.get("model") == "<synthetic>":
+                        continue
+                    db.execute("""insert into msg values(?,?,?,?,?,?,?,?) on conflict(id) do update set
+                        fresh=max(fresh,excluded.fresh), wrote=max(wrote,excluded.wrote), kept=max(kept,excluded.kept), cached=max(cached,excluded.cached)""",
+                        (m["id"], t, chat, m.get("model", ""), u.get("input_tokens") or 0, u.get("output_tokens") or 0,
+                         u.get("cache_creation_input_tokens") or 0, u.get("cache_read_input_tokens") or 0))
+                except (ValueError, KeyError, TypeError):
+                    continue
+        db.execute("insert or replace into file values(?,?)", (path, pos))
+        db.commit()
+
+def recent_files():
+    old = time.time() - KEEP
+    out = []
+    for p in glob.iglob(PROJECTS + "/**/*.jsonl", recursive=True):
+        try:
+            if os.path.getmtime(p) > old:
+                out.append(p)
+        except OSError:
+            pass
+    return out
+
+def save_limits(db, limits):
+    now = time.time()
+    for name in WINDOWS:
+        w = limits.get(name) or {}
+        pct, resets = w.get("used_percentage"), w.get("resets_at")
+        if pct is None or not resets:
+            continue
+        old = db.execute("select pct, resets from now where name=?", (name,)).fetchone()
+        # An idle chat can report an older, lower figure for the same window.
+        if old and (old[1] > resets + 60 or (abs(old[1] - resets) <= 60 and old[0] > pct)):
+            continue
+        db.execute("insert or replace into now values(?,?,?,?)", (name, now, pct, resets))
+        last = db.execute("select t, pct from seen where name=? order by t desc limit 1", (name,)).fetchone()
+        if not last or last[1] != pct or now - last[0] > 300:
+            db.execute("insert into seen values(?,?,?,?)", (name, now, pct, resets))
+    db.execute("delete from seen where t<?", (now - KEEP,))
+    db.execute("delete from msg where t<?", (now - KEEP,))
+    db.commit()
+
+def limit(db, name):
+    """(percent, resets at, when reported, seconds until the cap, percent expected at the reset).
+    The last two are None while it is too early to tell; seconds may be infinite."""
+    row = db.execute("select pct, resets, t from now where name=?", (name,)).fetchone()
+    if not row:
+        return None
+    pct, resets, t = row
+    now = time.time()
+    if resets <= now:
+        return 0, None, t, None, None
+    if pct >= 100:
+        return pct, resets, t, 0, 100
+    # The recent pace if enough of it was seen, otherwise the average since the window began.
+    back, enough = (2700, 900) if name == "five_hour" else (2 * 86400, 86400)
+    first = db.execute("select t, pct from seen where name=? and t>? and abs(resets-?)<=60 order by t limit 1", (name, now - back, resets)).fetchone()
+    begun = now - (resets - WINDOWS[name][1])
+    if first and now - first[0] >= enough:
+        pace = max(0, pct - first[1]) / (now - first[0])
+    elif begun >= enough:
+        pace = pct / begun
+    else:
+        return pct, resets, t, None, None
+    return pct, resets, t, (100 - pct) / pace if pace else float("inf"), pct + pace * (resets - now)
+
+def total(db, where="1", args=()):
+    r = db.execute("select coalesce(sum(fresh),0), coalesce(sum(wrote),0), coalesce(sum(kept),0), coalesce(sum(cached),0) from msg where " + where, args).fetchone()
+    return {"all": sum(r), "read": r[0] + r[2], "wrote": r[1], "cached": r[3]}
+
+def short(n):
+    for size, unit in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        if n >= size:
+            v = n / size
+            return (f"{v:.0f}" if v >= 100 else f"{v:.1f}") + unit
+    return str(int(n))
+
+def span(s):
+    m = max(0, int(s // 60))
+    return f"{m // 1440}d {m % 1440 // 60}h" if m >= 1440 else f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m}m"
+
+rgb = lambda c, s: f"\x1b[38;2;{c[0]};{c[1]};{c[2]}m{s}\x1b[39m"
+GREEN, AMBER, RED, SOFT, WHITE = (110, 214, 88), (245, 196, 70), (255, 104, 92), (118, 128, 119), (240, 245, 238)   # SOFT: words that explain
+colour = lambda p: RED if p >= 85 else AMBER if p >= 60 else GREEN
+
+def meter(p, width):
+    full = p / 100 * width
+    n = min(width, int(full))
+    part = "▏▎▍▌▋▊▉"[int((full - n) * 8) - 1] if n < width and int((full - n) * 8) else ""
+    c = colour(p)
+    return f"\x1b[48;2;52;60;54m" + rgb(c, "█" * n + part) + " " * (width - n - len(part)) + "\x1b[49m"
+
+def clock(t):
+    s = time.strftime("%-I:%M %p", time.localtime(t))
+    return s if t - time.time() < 86400 else time.strftime("%a ", time.localtime(t)) + s
+
+def forecast(resets, cap, end, brief=False):
+    """Will the limit be reached before it resets?"""
+    left = resets - time.time()
+    if cap is None:
+        return rgb(SOFT, "too early to predict the cap")
+    if cap == 0:
+        return rgb(RED, "LIMIT REACHED")
+    if cap < left:
+        return rgb(RED if cap < 3600 or cap < left / 4 else AMBER, f"likely cap in {span(cap)}" + ("" if brief else f", {clock(time.time() + cap)}"))
+    if end >= 90:
+        return rgb(AMBER, "cap possible" + ("" if brief else f", about {min(99, end):.0f}% by then"))
+    return rgb(SOFT, "cap unlikely" + ("" if brief else f", about {end:.0f}% by then"))
+
+def compacts(d):
+    """Does Claude shorten the chat by itself when the context is full?"""
+    if os.environ.get("DISABLE_AUTO_COMPACT", "") in ("1", "true") or os.environ.get("DISABLE_COMPACT", "") in ("1", "true"):
+        return False
+    where = (d.get("workspace") or {}).get("project_dir") or d.get("cwd") or ""
+    on = True
+    for p in (HOME + "/.claude.json", HOME + "/.claude/settings.json", where + "/.claude/settings.json", where + "/.claude/settings.local.json"):
+        try:
+            with open(p) as f:
+                on = json.load(f).get("autoCompactEnabled", on)
+        except (OSError, ValueError, AttributeError):
+            pass
+    return on is not False
+
+plain = lambda s: re.sub(r"\x1b\[[0-9;]*m", "", s)
+
+def thin(p, width):
+    """A thin line, filled as far as the percentage."""
+    n = min(width, max(1 if p > 0 else 0, round(p / 100 * width)))
+    return rgb(colour(p), "━" * n) + rgb((62, 71, 64), "━" * (width - n))
+
+def head(label, p, width):
+    return rgb(WHITE, label) + " " + thin(p, width) + " \x1b[1m" + rgb(colour(p), f"{p:.0f}%") + "\x1b[22m"
+
+def prospect(resets, cap, end):
+    """(words, colour): when it resets, and whether the cap comes first."""
+    if not resets:
+        return "starts at your next message", SOFT
+    left = resets - time.time()
+    until = f"resets {span(left)}"
+    if cap == 0:
+        return f"cap reached, {until}", RED
+    if cap is None:
+        return f"{until}, cap unclear", SOFT
+    if cap < left:
+        return f"cap likely {clock(time.time() + cap)} ({span(cap)})", RED if cap < 3600 or cap < left / 4 else AMBER
+    return (f"{until}, cap possible", AMBER) if end >= 90 else (f"{until}, cap unlikely", SOFT)
+
+def statusline():
+    d = json.load(sys.stdin)
+    db = store()
+    save_limits(db, d.get("rate_limits") or {})
+    path = d.get("transcript_path") or ""
+    if re.match(r"[A-Za-z]:\\", path):                       # Claude on Windows, read from its Ubuntu
+        path = "/mnt/" + path[0].lower() + path[2:].replace("\\", "/")
+    if path:                                               # counted for the usage block
+        read_transcripts(db, [path] + glob.glob(re.sub(r"\.jsonl$", "", path) + "/**/*.jsonl", recursive=True))
+    try:
+        cols = int(os.environ["COLUMNS"]) - 6
+    except (KeyError, ValueError):
+        cols = 94
+    cells = []                                             # (name, percent, words under it, their colour)
+    for name, (label, _) in WINDOWS.items():
+        w = limit(db, name)
+        if w:
+            cells.append((label, w[0]) + prospect(w[1], w[3], w[4]))
+    if not cells:
+        print(rgb(SOFT, "Limits appear after Claude's first reply"))
+    p = (d.get("context_window") or {}).get("used_percentage")
+    if p is not None:
+        cells.append(("Context", p, "at 100%, chat is summarized" if compacts(d) else "at 100%, type /compact", SOFT))
+    wide = [max(27, len(words)) for _, _, words, _ in cells]
+    if cells and sum(wide) + 3 * (len(cells) - 1) <= cols:    # side by side: a line of bars, a line of words
+        bars = [head(n, p, w - len(n) - len(f"{p:.0f}%") - 2) for (n, p, _, _), w in zip(cells, wide)]
+        print("   ".join(bars))
+        print("   ".join(rgb(c, t) + " " * (w - len(t)) for (_, _, t, c), w in zip(cells, wide)))
+    else:                                                  # narrow: a line for each
+        for n, p, t, c in cells:
+            if len(t) > cols - 19:
+                t = t.replace("resets ", "").replace("chat is ", "").split(" (")[0]
+            bar = max(3, min(10, cols - 14 - len(t) - 1))
+            print(head(f"{n:<7}", p, bar) + " " * (5 - len(f"{p:.0f}%")) + rgb(c, t[:max(0, cols - 14 - bar)]))
+
+def page(db, cols):
+    now, out = time.time(), []
+    w = max(10, min(cols - 4, 64))
+    b = lambda s: "\x1b[1m" + s + "\x1b[22m"
+    out += [b(rgb(WHITE, "Claude usage")), ""]
+    newest = 0
+    for name, (label, length) in WINDOWS.items():
+        got = limit(db, name)
+        title = {"five_hour": "Session limit (5 hours)", "seven_day": "Weekly limit"}[name]
+        if not got:
+            out += [b(title), rgb(SOFT, "Waiting for Claude's next reply"), ""]
+            continue
+        p, resets, t, cap, end = got
+        newest = max(newest, t)
+        out += [b(title), meter(p, w), b(rgb(colour(p), f"{p:.0f}%")) + rgb(SOFT, f" used, {100 - min(100, p):.0f}% left")]
+        if resets:
+            out.append(rgb(SOFT, f"Resets in {span(resets - now)}, {clock(resets)}"))
+            words = forecast(resets, cap, end)
+            out.append(re.sub(r"(m)([a-z])", lambda m: m[1] + m[2].upper(), words, count=1))
+        else:
+            out.append(rgb(SOFT, "A new window starts with the next message"))
+        since = (resets or now) - length
+        out += [short(total(db, 't>=?', (since,))['all']) + rgb(SOFT, " tokens on this computer in this window"), ""]
+    lt = time.localtime()
+    day = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    t = total(db, "t>=?", (day,))
+    out += [b(f"Today: {short(t['all'])} tokens"), rgb(SOFT, f"{short(t['wrote'])} written, {short(t['read'])} read"), rgb(SOFT, f"{short(t['cached'])} re-read from cache"), ""]
+    rows = db.execute("select model, sum(fresh+wrote+kept+cached) s from msg where t>=? group by model order by s desc limit 4", (day,)).fetchall()
+    for m, s in rows:
+        out.append(f"{short(s):>7}  " + rgb(SOFT, m.replace("claude-", "")))
+    if newest:
+        out += ["", rgb(SOFT, f"Limits as of {span(now - newest)} ago" if now - newest > 90 else "Limits up to date")]
+    return out
+
+def live(once=False):
+    db = store()
+    if not db.execute("select 1 from file limit 1").fetchone():
+        print("\n  Adding up the last 8 days...", flush=True)
+    read_transcripts(db, recent_files())
+    if once:
+        print("\n".join(page(db, shutil.get_terminal_size().columns)) + "\x1b[0m")
+        return
+    old = termios.tcgetattr(0)
+    tty.setcbreak(0)
+    sys.stdout.write("\x1b[?1049h\x1b[?25l")
+    signal.signal(signal.SIGWINCH, lambda *_: None)
+    looked = time.time()
+    try:
+        while True:
+            size = shutil.get_terminal_size()
+            lines = page(db, size.columns)[: size.lines - 1]
+            sys.stdout.write("\x1b[?2026h\x1b[?7l\x1b[H" + "".join(f"\r\x1b[2K  {l}\x1b[0m\n" for l in [""] * (size.lines > len(lines) + 2) + lines) + "\x1b[J\x1b[?2026l")
+            sys.stdout.flush()
+            if select.select([0], [], [], 3)[0] and os.read(0, 64) in (b"q", b"\x1b"):
+                return
+            if time.time() - looked > 10:
+                looked = time.time()
+                read_transcripts(db, recent_files())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sys.stdout.write("\x1b[?7h\x1b[?25h\x1b[?1049l")
+        termios.tcsetattr(0, termios.TCSADRAIN, old)
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) > 1 else "live"
+    if mode == "statusline":
+        statusline()
+    elif mode in ("live", "once"):
+        live(mode == "once")
+    else:
+        print(__doc__.strip())

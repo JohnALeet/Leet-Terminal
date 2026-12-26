@@ -1,0 +1,63 @@
+# Leet Terminal in Ghostty on Linux.
+font-size = 16
+adjust-cell-height = 15%
+minimum-contrast = 1.1
+window-padding-x = 10
+window-padding-y = 8
+window-padding-balance = true
+cursor-style = block
+cursor-style-blink = false
+mouse-hide-while-typing = true
+shell-integration-features = no-cursor,ssh-env,ssh-terminfo
+theme = Wave Dark
+font-family = Hack Nerd Font Mono
+copy-on-select = clipboard
+clipboard-write = allow
+foreground = #e4e4e4
+palette = 8=#a0a0a0
+window-theme = ghostty
+maximize = true
+confirm-close-surface = false
+gtk-single-instance = true
+quit-after-last-window-closed = true
+
+# Blocks live in tmux, so that one picture lies behind all of them.
+command = ~/.local/bin/wave-shell
+
+# --- Wave's keys. Windows keeps the Windows key for itself, so Alt stands in for Cmd. ---
+keybind = alt+n=csi:9010~
+keybind = alt+d=csi:9011~
+keybind = alt+shift+d=csi:9012~
+keybind = alt+m=csi:9013~
+keybind = alt+w=csi:9014~
+keybind = alt+shift+a=csi:9001~
+keybind = alt+g=csi:9002~
+keybind = alt+j=csi:9004~
+keybind = alt+u=csi:9006~
+keybind = alt+a=csi:9005~
+keybind = ctrl+shift+a=csi:9005~
+keybind = alt+b=csi:9003~
+keybind = alt+shift+n=new_window
+keybind = alt+t=new_tab
+keybind = alt+shift+w=close_tab:this
+keybind = alt+[=previous_tab
+keybind = alt+]=next_tab
+keybind = ctrl+alt+]=csi:9030~
+keybind = ctrl+alt+[=csi:9031~
+keybind = f2=prompt_tab_title
+keybind = ctrl+shift+arrow_left=csi:9020~
+keybind = ctrl+shift+arrow_right=csi:9021~
+keybind = ctrl+shift+arrow_up=csi:9022~
+keybind = ctrl+shift+arrow_down=csi:9023~
+keybind = ctrl+shift+h=csi:9020~
+keybind = ctrl+shift+l=csi:9021~
+keybind = ctrl+shift+k=csi:9022~
+keybind = ctrl+shift+j=csi:9023~
+keybind = ctrl+shift+c=copy_to_clipboard:mixed
+keybind = ctrl+shift+v=paste_from_clipboard
+
+# --- Background picture and the dark halo behind letters ---
+background-opacity = 0.5
+# background.conf also sets the shader that moves the picture (custom-shader).
+config-file = ?theme-now.conf
+config-file = ?background.conf
