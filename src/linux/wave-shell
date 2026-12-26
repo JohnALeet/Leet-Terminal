@@ -110,6 +110,8 @@ def write_all(f, d):
     while d:
         d = d[os.write(f, d):]
 
+# Windows Terminal sends Alt B as Esc b; Ghostty's settings give each of these keys a code of its own.
+ALT = {b"n": 9010, b"d": 9011, b"D": 9012, b"m": 9013, b"w": 9014, b"A": 9001, b"g": 9002, b"j": 9004, b"u": 9006, b"a": 9005, b"b": 9003} if os.environ.get("WT_SESSION") else {}
 held = b""
 sys.path.insert(0, HOME + "/.local/share/wave-blocks")
 from textbox import InTmux
@@ -130,6 +132,8 @@ try:
             d = os.read(0, 65536)
             if not d:
                 break
+            if d[:1] == b"\x1b" and d[1:] in ALT:
+                d = b"\x1b[%d~" % ALT[d[1:]]
             d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)
             part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
             held = part[0] if part else b""

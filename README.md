@@ -71,6 +71,8 @@ Say yes: the close buttons, the Tools button and the tab menu need it.
 
 You should now see the page in the picture above. If you don't, go to [Problems](#problems).
 
+**To make it your Mac's default terminal:** in Ghostty's menu, choose **Make Ghostty the Default Terminal**.
+
 ## Install on Linux
 
 **1.** Install [Ghostty](https://ghostty.org/docs/install/binary) for your system.
@@ -117,6 +119,10 @@ cd Leet-Terminal
 ```
 
 **4.** Close that window, open **Ubuntu** again, and type `wave-shell`.
+
+**5. To make it what Windows opens:** in Windows Terminal press `Ctrl ,`, choose **Add a new profile**, and name it
+Leet Terminal. As its command line put `wsl.exe -d Ubuntu --cd ~ -- bash -lc "~/.local/bin/wave-shell"`. Save, then under
+**Startup** choose it as the default profile. PowerShell stays in the menu beside the tabs.
 
 If icons show as squares, install a font from [nerdfonts.com](https://www.nerdfonts.com) (Hack) in Windows and choose it in the terminal's settings.
 
