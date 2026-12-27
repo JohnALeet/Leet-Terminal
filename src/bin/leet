@@ -414,7 +414,26 @@ def put(target, *paths):
       end tell
     end run""", target, written(list(paths)))
 
+@contextlib.contextmanager
+def turn(seconds=6):
+    """One page is opened at a time: a click may be noticed twice. Let go as soon as it is open, for the bar never
+    ends; and never wait for long, so that nothing that hangs can take every button with it."""
+    os.makedirs(OPEN, exist_ok=True)
+    with open(OPEN + ".turn", "w") as lock:
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.05)
+        yield
+
 def open_block(name, my_tty, arg=""):
+    with turn() if name in ("attach",) + PAGES else contextlib.nullcontext():
+        return open_now(name, my_tty, arg)
+
+def open_now(name, my_tty, arg=""):
     if name == "picture":
         background(1)
         return
@@ -427,10 +446,6 @@ def open_block(name, my_tty, arg=""):
         return
     keep_closer()
     if name in ("attach",) + PAGES:                        # one at a time: a click may be noticed twice
-        os.makedirs(OPEN, exist_ok=True)
-        lock = open(OPEN + ".lock", "w")                   # held until this command has ended
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        globals()["_lock"] = lock
         there = next((t[0] for t in tab_terminals(my_tty) if opened_as(t[0]) == name), None)
         if there:
             focus(there)
