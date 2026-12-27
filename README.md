@@ -22,12 +22,13 @@ No account, no tracking.
 
 217 effects. Each terminal gets its own, matched to its wallpaper. Too much? `leet textbox effect none`.
 
-### A tool bar that tells you things
+### A tool bar with a life of its own
 
 <img src="docs/bar.gif" alt="The tool bar in six looks, moving" width="700">
 
-Buttons are grouped by what you want to do: **Continue, Open, Add, Check**. The line under each one is live: how many agents
-wait for you, how much of your limit is used, how many files changed. 59 effects, 25 borders and 18 colour sets, or let it follow the wallpaper.
+One click opens a chat, your files, the web, your notes or your day. Drag the buttons into the order you like. The agents
+button turns amber when one needs you. 59 effects, 25 borders and 18 colour sets, or let it follow the wallpaper.
+Prefer it calm? `leet widgets effect none`.
 
 ### Why people would want it
 
@@ -216,7 +217,7 @@ You can click everything. These are the quick ways:
 | Quieter or brighter text box | `Cmd Opt -` or `Cmd Opt =` |
 | Choose the text box effect | `leet textbox effect tsunami`, or `surprise`, or `none` |
 | Change the bar's buttons | `leet widgets effect Space`, `leet widgets border comet`, `leet widgets colour ocean`, or `auto` |
-| Move a button on the bar | Drag it, also into another group |
+| Move a button on the bar | Drag it |
 | One kind of wallpaper | `leet kind mining` |
 | Change the look | `leet theme clean light`, `leet theme leet`, `leet theme auto` |
 | Save your look | `leet theme save NAME`, later `leet theme NAME` |

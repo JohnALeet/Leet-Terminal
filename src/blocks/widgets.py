@@ -198,61 +198,48 @@ def ramp(c, m):
     return mix(c[0], c[1], m) if m < 1 else mix(c[1], c[2], m - 1)
 
 AMBER = (255, 190, 60)
-def bar(S, groups, wide, tall, framed, t):
-    """All rows of the bar. groups: [title, [dict(i, icon, name, tells, lit, down, lifted, alert)]]; tall: rows of a button."""
-    out, W = [], wide - 2 if framed else wide
-    shape, edge = BORDERS[S["border"]]; let = LETTERS[S["letters"]]; H = tall * 2
+def button(S, i, text, wide, tall, t, lit=False, down=False, alert=False, lifted=False):
+    """The rows of one button, as text with colours. text: its lines (icon first)."""
+    out = []; W, inner = wide - 2, tall - 2; H = inner * 2
+    f = ALL[S["fills"][i % len(S["fills"])]] if S["fills"] else None
+    shape, edge = BORDERS[S["border"]]; let = LETTERS[S["letters"]]
+    if lit and shape in (ROUND, SQUARE, DASH, DOTS): shape = HEAVY if down else "╭━╮┃╰╯"
+    n = 2 * (wide + tall) - 4
     col = lambda c: "%d;%d;%d" % tuple(max(0, min(255, int(v))) for v in c)
-    for g, (title, buttons) in enumerate(groups):
-        high = len(buttons) * tall + 2; n = 2 * (wide + high) - 4
-        busy = any(b["lit"] or b["lifted"] for b in buttons); calls = any(b["alert"] for b in buttons)
-        sh = "╭━╮┃╰╯" if busy and shape in (ROUND, DASH, DOTS) else shape
-        def rim(x, y):
-            at = x if y == 0 else wide - 1 + y if x == wide - 1 else 2 * wide + high - 3 - x if y == high - 1 else n - y
-            v, m, w = edge(at / n, t, g * 3)
-            c = mix(S["dim"], ramp(S["line"], m), min(1, max(0, v) * (1.3 if busy else 1)))
-            if calls:                                          # something waits for you: the frame says so too
-                c = mix(c, (190, 110, 0) if S["light"] else AMBER, .45 + .35 * sin(t * 3))
-            return col(mix(c, S["white"], min(1, max(0, w))))
-        if framed:
-            name = f" {title} " if title else ""
-            row = "\x1b[0m"
-            for x in range(wide):
-                if 2 <= x < 2 + len(name):
-                    row += f"\x1b[1;38;2;{col(S['icon'])}m{name[x - 2]}\x1b[22m"
-                else:
-                    row += f"\x1b[38;2;{rim(x, 0)}m{sh[0] if x == 0 else sh[2] if x == wide - 1 else sh[1]}"
-            out.append(row)
-        for k, b in enumerate(buttons):
-            i = b["i"]; f = ALL[S["fills"][i % len(S["fills"])]] if S["fills"] else None
-            speed = t * (1.9 if b["lit"] else 1)
-            words = [f"{b['icon']} {b['name']}"[:W]] + [("  " + b["tells"])[:W - 1]] * (tall > 1)
-            def fill(x, y, near):
-                v, m = f(x, y, y + i * H, speed, i, W, H) if f else (.05, .5)
-                v = min(1, max(0, v)) * S["top"] * ((.45 if not S["light"] else .35) if near else 1.2) * (1.15 if b["lit"] else .9) + (.22 if b["lit"] else 0) + (.2 if b["down"] else 0)
-                c = mix(S["base"], mix(S["a"], S["b"], min(1, max(0, m))), min(.85, v))
-                return col(mix(c, AMBER, .5 + .2 * sin(t * 5)) if b["lifted"] else c)
-            for r in range(tall):
-                word = words[r]; s = f"\x1b[0;38;2;{rim(0, 1 + k * tall + r)}m{sh[3]}" if framed else "\x1b[0m"
-                for x in range(W):
-                    at = x - (W > len(word))
-                    ch = word[at] if 0 <= at < len(word) else " "
-                    near = bool(word) and at <= len(word)
-                    up, low = fill(x, 2 * r, near), fill(x, 2 * r + 1, near)
-                    if ch != " ":
-                        white, other = let(x, i, t)
-                        dark = b["lifted"]
-                        if b["alert"]: c = (170, 90, 0) if S["light"] else AMBER
-                        elif dark: c = (30, 20, 0)
-                        elif r: c = mix(S["text"], S["base"], .30)                 # the second line is quieter
-                        else: c = mix(mix(S["icon"] if at == 0 else S["text"], S["other"], .75 * other), S["white"], min(1, white))
-                        s += f"\x1b[{22 if r else 1};38;2;{col(c)};48;2;{up}m{ch}"
-                    else:
-                        s += f"\x1b[22;38;2;{up};48;2;{low}m▀"
-                out.append(s + (f"\x1b[0;38;2;{rim(wide - 1, 1 + k * tall + r)}m" + ("▐" if sh is BLOCK else sh[3]) if framed else "\x1b[0m"))
-        if framed:
-            out.append("\x1b[0m" + "".join(f"\x1b[38;2;{rim(x, high - 1)}m{sh[4] if x == 0 else sh[5] if x == wide - 1 else '▄' if sh is BLOCK else sh[1]}" for x in range(wide)))
-    return out
+    speed = t * (1.9 if lit else 1)
+    def rim(x, y):
+        at = x if y == 0 else wide - 1 + y if x == wide - 1 else 2 * wide + tall - 3 - x if y == tall - 1 else n - y
+        v, m, w = edge(at / n, speed, i)
+        c = mix(S["dim"], ramp(S["line"], m), min(1, max(0, v) * (1.35 if lit else 1) + (.15 if lit else 0)))
+        if lifted or alert:                                    # held by the mouse, or something waits for you
+            c = mix(c, AMBER, .7 if lifted else .35 + .25 * sin(t * 3))
+        return col(mix(c, S["white"], min(1, max(0, w))))
+    def fill(x, y, near):
+        v, m = f(x, y, y + i * (H + 2), speed + i * .01, i, W, H) if f else (.12, .5)
+        v = min(1, max(0, v)) * S["top"] * (.34 if near else 1) + (.34 if lit else 0) + (.18 if down else 0)
+        c = mix(S["base"], mix(S["a"], S["b"], min(1, max(0, m))), min(.85, v))
+        return col(mix(c, (150, 100, 25), .6) if lifted else c)
+    for y in (0, tall - 1):
+        a, mid, b = (shape[0], shape[1], shape[2]) if y == 0 else (shape[4], "▄" if shape is BLOCK else shape[1], shape[5])
+        out.append("\x1b[0m" + "".join(f"\x1b[38;2;{rim(x, y)}m{a if x == 0 else b if x == wide - 1 else mid}" for x in range(wide)))
+    rows = []
+    for k in range(inner):
+        word = text[k] if k < len(text) else ""; start = (W - len(word)) // 2
+        s = f"\x1b[0;38;2;{rim(0, k + 1)}m{shape[3]}"
+        for x in range(W):
+            ch = word[x - start] if 0 <= x - start < len(word) else " "
+            near = start - 1 <= x <= start + len(word) and word                  # quiet round the letters
+            up, low = fill(x, 2 * k, near), fill(x, 2 * k + 1, near)
+            if ch != " ":
+                white, other = let(x, i, t)
+                icon = len(word) == 1 or x == start and not ch.isascii()
+                c = (190, 110, 0) if alert and S["light"] else (255, 190, 60) if alert else mix(mix(S["icon"] if icon else S["text"], S["other"], .75 * other), S["white"], min(1, white))
+                if lifted: c = (255, 250, 235)
+                s += f"\x1b[1;38;2;{col(c)};48;2;{up}m{ch}"
+            else:
+                s += f"\x1b[22;38;2;{up};48;2;{low}m▀"
+        rows.append(s + f"\x1b[0;38;2;{rim(wide - 1, k + 1)}m" + ("▐" if shape is BLOCK else shape[3]))
+    return [out[0]] + rows + [out[1]]
 
 def main(a):
     s = themes.effective(themes.settings())
