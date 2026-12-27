@@ -87,5 +87,7 @@ fi
 touch "$LEET"
 echo "$want" > "$STATE/built"
 log "Leet Terminal is now Ghostty $(version "$GHOSTTY")"
-[ -s "$STATE/told" ] && notify "Updated to Ghostty $($PB -c 'Print :CFBundleShortVersionString' "$GHOSTTY/Contents/Info.plist")."
+# Each new copy has a new signature, so macOS asks again for Accessibility (the wallpaper, tool bar and close buttons need it).
+rm -f "$HOME/.cache/leet-accessibility-asked"             # let leet-closer show macOS's prompt right away
+notify "Updated to Ghostty $($PB -c 'Print :CFBundleShortVersionString' "$GHOSTTY/Contents/Info.plist"). If macOS asks, allow Accessibility again."
 rm -f "$STATE/told"

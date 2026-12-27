@@ -297,7 +297,7 @@ def show(a):
     """Go to its terminal, in whatever window, tab or app it is."""
     done = ""
     if ghostty(a, "focus x"):
-        run("/usr/bin/open", "-a", "Ghostty")
+        run("/usr/bin/osascript", "-e", 'tell application id "com.mitchellh.ghostty" to activate')   # the copy in use (Leet Terminal or Ghostty)
         done = "Opened"
     pane = "" if done else tmux_pane(a)
     if pane:

@@ -69,7 +69,7 @@ The full set is on the Mac. See [what works where](../README.md#what-works-where
 | Pixel, Clean and Leet themes: dark, light, or following the Mac | `leet theme clean light` |
 | Save your own look | `leet theme save NAME` |
 | Wallpapers that change by themselves, many of them moving | `Cmd Opt ]` for the next one |
-| One kind of wallpaper, such as mining | `leet kind mining` |
+| One kind of wallpaper, such as mining, heavy metal, dread, machine war or comedy | `leet kind mining`, `leet kind comedy` |
 | Terminal colours taken from the wallpaper | `leet scheme auto` |
 | 59 effects, 25 borders and 18 colour sets for the tool bar | `leet widgets` |
 

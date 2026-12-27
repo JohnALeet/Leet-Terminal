@@ -4,7 +4,7 @@ on macOS, and with tmux on Linux and Windows.
 
   leet              open or close the widget bar in this tab
   leet files|web|sysinfo|processes|ai|usage|terminal|resume|computers|notes
-  leet attach|math|git|settings
+  leet attach|git|settings
                     open that block beside the current one
   leet web ADDRESS  open that page
   leet browser      choose the browser for web pages
@@ -113,7 +113,34 @@ COMMANDS = {
 # btop draws nothing but an error in a block smaller than this (columns, rows).
 NEEDS = {"sysinfo": (62, 25), "processes": (46, 17)}
 
+def ghostty_app(my_tty=""):
+    """Where AppleScript finds the blocks. Ghostty.app and Leet Terminal.app have one id, and with both running
+    'application id' may ask the one with no windows: then every button fails. Ask the copy that holds this
+    terminal, or the most terminals. Looked up each time, so a copy that has quit is never started again."""
+    try:
+        rows = [l.split(None, 3) for l in subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,tty=,comm="], capture_output=True,
+                                                          text=True, timeout=3).stdout.splitlines()]
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    rows = [r for r in rows if len(r) == 4]
+    apps = {r[0]: r[3][:-len("/Contents/MacOS/ghostty")] for r in rows if r[3].endswith(".app/Contents/MacOS/ghostty")}
+    if len(apps) < 2:
+        return ""
+    if not my_tty:
+        try:
+            my_tty = os.environ.get("LEET_TTY") or os.ttyname(0)
+        except OSError:
+            my_tty = ""
+    held = {p: [r[2] for r in rows if r[1] == p] for p in apps}
+    best = max(apps, key=lambda p: ("/dev/" + my_tty.replace("/dev/", "") in ["/dev/" + t for t in held[p]], len(held[p])))
+    return apps[best] if held[best] else ""
+
+def ghostty(script, my_tty=""):
+    app = ghostty_app(my_tty)
+    return script.replace('application id "com.mitchellh.ghostty"', 'application "' + app.replace('"', '') + '"') if app else script
+
 def osa(script, *args):
+    script = ghostty(script)
     for _ in range(3):
         r = subprocess.run(["/usr/bin/osascript", "-", *args], input=script,
                            capture_output=True, text=True)
@@ -886,7 +913,7 @@ def bar():
                 typing, spy = seen[0] if seen[-1].strip() != me else typing, None
             if sys.platform == "darwin" and not spy and not held and time.time() - spied > 1 and "\x1b[<35" in data:
                 spied = time.time()
-                spy = subprocess.Popen(["/usr/bin/osascript", "-e", FOCUSED, me], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                spy = subprocess.Popen(["/usr/bin/osascript", "-e", ghostty(FOCUSED, me), me], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             for b, col, row, kind in re.findall(r"\x1b\[<(\d+);(-?\d+);(-?\d+)([Mm])", data):
                 b, col, row = int(b), int(col), int(row)
                 if pixels:
@@ -1012,16 +1039,20 @@ def themed():
 
 # Which pictures are of what kind, by the start of their names. A picture may be of two kinds.
 KINDS = {
-    "sci-fi": "escape- scifi- term- saucers monolith corporate the-planet black-hole moon-colony ringed twin-suns neon- tripod noodle giant-robot ring-station derelict rocket desert-leviathan the-thing",
+    "sci-fi": "escape- scifi- term- saucers monolith corporate the-planet black-hole moon-colony ringed twin-suns neon- tripod noodle giant-robot ring-station derelict rocket desert-leviathan the-thing warmachine-",
     "warhammer": "wh- 40k- hive-city crimson-knights cathedral-ship walking-cathedral ork- tomb-legion river-kings griffon-siege realm-of-ruin",
     "fantasy": "vesper- beacons hobbit eagles last-stand castle dragon fellowship fire-demon elven dark-tower lonely-peak golden- tree-herders white-city riders dwarf-hall moonlit riddles barrels tower-in-the-ring",
     "farhallow": "realm-amberwood realm-anvil-gorge realm-bellstone-deep realm-bladewaste realm-blightmoor realm-cinder-steppe realm-cobalt-span realm-crimson-manor realm-dreaming-grove realm-drowned-gardens realm-eagle-stair realm-elderbirch-pass realm-elderbone-waste realm-frosthollow realm-gloamwood realm-glowcap-marsh realm-goldengrass realm-greenvale realm-gullstorm realm-halcyon-heights realm-highmere realm-hollow-crown realm-hollow-sun realm-hourglass-valley realm-ironroot realm-jademist realm-kindlewood realm-lantern-terraces realm-lanternfall-isles realm-long-wall-steppe realm-longcliff-fjord realm-murkfen realm-needle-spires realm-northlight-hills realm-redmire realm-redrock-reach realm-restwater realm-rime-and-ember realm-rosegold-eaves realm-rotgrove realm-saltglass realm-scrapwharf realm-serpent-isle realm-shardbasin realm-shatterdeep realm-silkspire realm-skymeadow realm-starleaf-vale realm-stormglass realm-sunken-dunes realm-sunkings-reach realm-sunstep realm-thornwild realm-thunderhead realm-tollharbour realm-tollwreck-shore realm-underdeep realm-violet-terraces realm-windmere-isles realm-witchfire-vale",
     "mining": "delve- dwarf-hall realm-underdeep realm-anvil-gorge",
-    "horror": "drowned- the-eye cthulhu last-harbour trench-of-eyes angler deep-city city-of-wrong shore-of dust-city beneath- kraken the-thing night-swim",
+    "horror": "drowned- the-eye cthulhu last-harbour trench-of-eyes angler deep-city city-of-wrong shore-of dust-city beneath- kraken the-thing night-swim dread-",
     "old west": "rdr-",
     "neon 80s": "escape- neon-",
     "art": "art- cubist- soft-time nativity crucifixion noahs-ark stilt-elephants",
     "places": "land- pyramids colosseum mount-fuji lighthouse english-winter cathedral.png nordic-forest castle birthday moon-colony",
+    "heavy metal": "metal-",
+    "dread": "dread-",
+    "machine war": "warmachine-",
+    "comedy": "absurd-",
     "silk": "clean-light-silk clean-dark-silk",
     "skies": "clean-light-cloud clean-light-dawn clean-light-sun clean-light-sand clean-light-mint clean-light-paper clean-light-lilac clean-dark-midnight clean-dark-aurora clean-dark-dusk clean-dark-ember clean-dark-graphite clean-dark-moon clean-dark-lagoon clean-dark-orchid",
 }
@@ -1430,7 +1461,7 @@ def main():
                 print(f"  {'●' if p in fast_parts(settings()) else '○'} {p:<10} {words}. {about}")
             print("\n  leet fast on | off | battery     leet fast PART: take a part in, or leave it out. ● is turned down in fast mode.")
         elif cmd in ("glow", "kind", "last"):
-            print(last_chat() if cmd == "last" else glow("".join(sys.argv[2:3])) if cmd == "glow" else only("".join(sys.argv[2:3])) if "".join(sys.argv[2:3]) in KINDS else "The kinds: " + ", ".join(KINDS))
+            print(last_chat() if cmd == "last" else glow("".join(sys.argv[2:3])) if cmd == "glow" else only(" ".join(sys.argv[2:])) if "".join(sys.argv[2:3]) in KINDS else "The kinds: " + ", ".join(KINDS))
         elif cmd == "recover-list":                       # the key: what was cut off, or your last chat
             sys.path.insert(0, HOME + "/.local/share/leet-blocks")
             import recover

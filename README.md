@@ -40,14 +40,13 @@ That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the 
    ```sh
    xcode-select --install
    brew install --cask ghostty font-hack-nerd-font
-   brew install fzf zoxide atuin
-   brew install node btop yazi        # optional: the web, sysinfo and files blocks
+   brew install node btop yazi fzf zoxide atuin   # optional: web, sysinfo and files blocks, and smarter history
    git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
    cd Leet-Terminal
    ./install.sh
    ```
 
-3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 60 MB). Without them the wallpapers stand still.
+3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 80 MB). Without them the wallpapers stand still.
 4. Quit Ghostty if it is open, then open **Leet Terminal** from Applications. Say yes when macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
 
 **The Leet Terminal app** is a copy of Ghostty with its own name and icon, made by the installer; Ghostty.app stays as it is. It keeps itself up to date: once a day Homebrew checks for a newer Ghostty, and when there is one, or when you change the icon, the app is made again. If it's open, that waits until you quit it, and a notification says so. If you installed Ghostty without Homebrew, run `brew install --cask --adopt ghostty` once so it can be updated.

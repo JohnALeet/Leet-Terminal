@@ -6,6 +6,23 @@
 import Cocoa
 
 let bundleID = "com.mitchellh.ghostty"
+/// The running Ghostty to work with. Leet Terminal.app is a renamed copy with the same app ID, and both
+/// may be open: use the one in front, else the one with windows on screen, else Leet Terminal.
+func runningGhostty() -> NSRunningApplication? {
+    let all = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+    if all.count < 2 { return all.first }
+    if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundleID { return front }
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let owners = Set(list.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
+    return all.first { owners.contains($0.processIdentifier) }
+        ?? all.first { $0.bundleURL?.lastPathComponent == "Leet Terminal.app" } ?? all.first
+}
+/// AppleScript sent "by app ID" reaches either copy; send it to the one in use, by its place on disk.
+func aimed(_ script: String) -> String {
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count > 1,
+          let path = runningGhostty()?.bundleURL?.path else { return script }
+    return script.replacingOccurrences(of: "application id \"com.mitchellh.ghostty\"", with: "application \"\(path)\"")
+}
 let kept = URL(fileURLWithPath: NSHomeDirectory() + "/.local/share/leet-blocks/attached", isDirectory: true)
 func attr(_ e: AXUIElement, _ k: String) -> AnyObject? {
     var v: AnyObject?
@@ -54,7 +71,7 @@ func osa(_ script: String, _ args: [String] = []) -> String {
     p.arguments = ["-"] + args
     p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return "" }
-    i.fileHandleForWriting.write(script.data(using: .utf8)!); i.fileHandleForWriting.closeFile()
+    i.fileHandleForWriting.write(aimed(script).data(using: .utf8)!); i.fileHandleForWriting.closeFile()
     let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
     return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -97,7 +114,7 @@ func receive(_ b: NSPasteboard, _ done: @escaping ([URL]) -> Void) {
 
 /// Put the paths into the block at this place (from the top left of the screen).
 func deliver(_ files: [URL], at point: CGPoint) {
-    guard !files.isEmpty, let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { NSSound.beep(); return }
+    guard !files.isEmpty, let app = runningGhostty() else { NSSound.beep(); return }
     let ax = AXUIElementCreateApplication(app.processIdentifier)
     let windows = attr(ax, "AXWindows") as? [AXUIElement] ?? []
     var index = 0, count = 0
@@ -162,7 +179,7 @@ final class Drop: NSObject, NSApplicationDelegate {
     /// A clear sheet just above each Ghostty window, only while a picture is being dragged.
     func show() {
         hide()
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.processIdentifier else { return }
+        guard let pid = runningGhostty()?.processIdentifier else { return }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         for w in list where w[kCGWindowOwnerPID as String] as? pid_t == pid && w[kCGWindowLayer as String] as? Int == 0 {

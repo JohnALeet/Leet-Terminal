@@ -7,8 +7,28 @@ HOME = os.path.expanduser("~")
 BIN = HOME + "/.local/bin/"
 WRAP = "python3 " + HOME + "/.local/share/leet-blocks/wrap.py "
 
+def ghostty_app():
+    """Ghostty.app and Leet Terminal.app have one id, and with both running 'application id' may ask the one with no
+    windows. The copy that holds this terminal, or the most terminals; "" while only one runs. As in leet."""
+    try:
+        rows = [r for r in (l.split(None, 3) for l in subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,tty=,comm="], capture_output=True,
+                text=True, timeout=3).stdout.splitlines()) if len(r) == 4]
+        mine = os.environ.get("LEET_TTY") or (os.ttyname(0) if os.isatty(0) else "")
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    apps = {r[0]: r[3][:-len("/Contents/MacOS/ghostty")] for r in rows if r[3].endswith(".app/Contents/MacOS/ghostty")}
+    if len(apps) < 2:
+        return ""
+    held = {p: ["/dev/" + r[2] for r in rows if r[1] == p] for p in apps}
+    best = max(apps, key=lambda p: (mine in held[p], len(held[p])))
+    return apps[best] if held[best] else ""
+
 def out(*args, cwd=None, wait=20):
     """(worked, what it printed)"""
+    if args and args[0] == "/usr/bin/osascript" and any('application id "com.mitchellh.ghostty"' in a for a in args):
+        app = ghostty_app()
+        if app:
+            args = tuple(a.replace('application id "com.mitchellh.ghostty"', 'application "' + app.replace('"', '') + '"') for a in args)
     try:
         r = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=wait,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})

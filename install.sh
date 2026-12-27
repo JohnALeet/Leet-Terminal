@@ -19,7 +19,7 @@ case "$(uname -s)" in
 esac
 case "$MODE" in all|--tools|--check|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --moving]"; exit 1 ;; esac
 FULL=1; if [ "$OS" = android ] || [ "$MODE" = --tools ]; then FULL=; fi
-MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-1/moving-wallpapers.tar.gz
+MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-2/moving-wallpapers-2.tar.gz
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- what is needed, and what only some blocks use
@@ -88,10 +88,10 @@ if [ -n "$FULL" ]; then
   if [ "$OS" = mac ]; then
     say "The Mac helper (wallpaper, close buttons, tab menu)"
     if have swiftc; then
-      swiftc -O "$SRC/mac/closer.swift" -o "$BIN/leet-closer.new" 2>/dev/null && mv "$BIN/leet-closer.new" "$BIN/leet-closer"
-      swiftc -O "$SRC/mac/drop.swift" -o "$BIN/leet-drop.new" 2>/dev/null && mv "$BIN/leet-drop.new" "$BIN/leet-drop"
+      swiftc -O "$SRC/mac/closer.swift" -o "$BIN/leet-closer.new" 2>/dev/null && mv "$BIN/leet-closer.new" "$BIN/leet-closer" || warn "The wallpaper helper didn't build; the old one stays. Try: swiftc -O src/mac/closer.swift"
+      swiftc -O "$SRC/mac/drop.swift" -o "$BIN/leet-drop.new" 2>/dev/null && mv "$BIN/leet-drop.new" "$BIN/leet-drop" || warn "The drop helper didn't build; the old one stays."
       mkdir -p "$KEEP"; cp "$SRC/mac/agents.swift" "$KEEP/main.swift"
-      swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents"; rm "$KEEP/main.swift"
+      swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents" || warn "The agents panel didn't build; the old one stays."; rm "$KEEP/main.swift"
     else warn "Skipped: install Apple's command line tools, then run this again."; fi
     if [ -d /Applications/Ghostty.app ]; then
       say "The Leet Terminal app (a copy of Ghostty with its own name and icon, kept up to date)"
@@ -118,7 +118,9 @@ if [ -n "$FULL" ]; then
 PLIST
       mv "$agent.new" "$agent"
       launchctl bootout "gui/$(id -u)/local.leet-terminal-update" 2>/dev/null || true
+      for _ in 1 2 3 4 5 6 7 8 9 10; do launchctl print "gui/$(id -u)/local.leet-terminal-update" >/dev/null 2>&1 || break; sleep 1; done
       launchctl bootstrap "gui/$(id -u)" "$agent" || warn "The app's updater didn't start. Run: leet-app-update"
+      "$BIN/leet-app-update" --now || warn "Leet Terminal.app wasn't made. See ~/Library/Logs/leet-app-update.log"
       have brew && ! brew list --cask ghostty >/dev/null 2>&1 && warn "So Ghostty can be kept up to date: brew install --cask --adopt ghostty"
     fi
     main="$HOME/Library/Application Support/com.mitchellh.ghostty/config"
@@ -152,5 +154,5 @@ fi
 rmdir "$KEEP" 2>/dev/null || true
 [ -d "$KEEP" ] && say "What was there before is in $KEEP"
 say "Done. Open a new terminal window."
-[ "$OS" = mac ] && [ -n "$FULL" ] && echo "    Open Leet Terminal from Applications. macOS will ask to let it use Accessibility: say yes, or the close buttons and tab menu stay hidden."
+[ "$OS" = mac ] && [ -n "$FULL" ] && [ -d "/Applications/Leet Terminal.app" ] && echo "    Open Leet Terminal from Applications. macOS will ask to let it use Accessibility: say yes, or the close buttons and tab menu stay hidden."
 exit 0

@@ -72,7 +72,7 @@ func osa(_ script: String, _ args: [String] = []) -> String {
     p.arguments = ["-"] + args
     p.standardInput = i; p.standardOutput = o; p.standardError = FileHandle.nullDevice
     guard (try? p.run()) != nil else { return "" }
-    i.fileHandleForWriting.write(script.data(using: .utf8)!); i.fileHandleForWriting.closeFile()
+    i.fileHandleForWriting.write(aimed(script).data(using: .utf8)!); i.fileHandleForWriting.closeFile()
     let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
     return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -147,7 +147,7 @@ func setting(_ name: String, _ otherwise: String) -> String {
 /// Run a leet command for the block in use in the front window.
 func leet(_ args: [String], then: ((String) -> Void)? = nil) {
     DispatchQueue.global().async {
-        let tty = osa("tell application \"Ghostty\" to return tty of focused terminal of selected tab of front window")
+        let tty = osa("tell application id \"com.mitchellh.ghostty\" to return tty of focused terminal of selected tab of front window")
         guard tty.hasPrefix("/dev/") else { NSSound.beep(); return }
         let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")
         p.arguments = args
@@ -160,7 +160,7 @@ func leet(_ args: [String], then: ((String) -> Void)? = nil) {
         DispatchQueue.main.async { then(text) }
     }
 }
-func newTab() { DispatchQueue.global().async { _ = osa("tell application \"Ghostty\" to new tab in front window") } }
+func newTab() { DispatchQueue.global().async { _ = osa("tell application id \"com.mitchellh.ghostty\" to new tab in front window") } }
 
 /// Two buttons at the right end of the title bar: a new tab, and the widget bar on or off.
 final class TabButtons: NSView {
@@ -257,8 +257,25 @@ final class Grip: NSView {
 
 /// Ghostty's process id, remembered from the last time macOS listed it.
 var ghosttyPID: pid_t = 0
+/// The running Ghostty to work with. Leet Terminal.app is a renamed copy with the same app ID, and both
+/// may be open: use the one in front, else the one with windows on screen, else Leet Terminal.
+func runningGhostty() -> NSRunningApplication? {
+    let all = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+    if all.count < 2 { return all.first }
+    if let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == bundleID { return front }
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let owners = Set(list.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t })
+    return all.first { owners.contains($0.processIdentifier) }
+        ?? all.first { $0.bundleURL?.lastPathComponent == "Leet Terminal.app" } ?? all.first
+}
+/// AppleScript sent "by app ID" reaches either copy; send it to the one in use, by its place on disk.
+func aimed(_ script: String) -> String {
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count > 1,
+          let path = runningGhostty()?.bundleURL?.path else { return script }
+    return script.replacingOccurrences(of: "application id \"com.mitchellh.ghostty\"", with: "application \"\(path)\"")
+}
 func ghosttyApp() -> NSRunningApplication? {
-    let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    let app = runningGhostty()
     if let app = app { ghosttyPID = app.processIdentifier }
     return app
 }
@@ -326,14 +343,15 @@ final class Backdrops {
     func update() {
         if load() { windows.values.forEach { paint($0, fade: true) } }
         _ = ghosttyApp()
-        let pid = ghosttyPID
-        guard pid != 0 else { return }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        // Every running copy: Ghostty.app and Leet Terminal.app share the app ID, and both may be open.
+        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { $0.processIdentifier })
+        guard !pids.isEmpty else { return }
+        let front = pids.contains(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)
         for w in windows.values { if let art = w.contentView?.layer?.sublayers?.first { play(front, art) } }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let numbers = list.map { $0[kCGWindowNumber as String] as? Int ?? 0 }, top = NSScreen.screens.first?.frame.maxY ?? 0
         var seen = Set<Int>()
-        for (i, info) in list.enumerated() where info[kCGWindowOwnerPID as String] as? pid_t == pid {
+        for (i, info) in list.enumerated() where pids.contains(info[kCGWindowOwnerPID as String] as? pid_t ?? -1) {
             guard let b = info[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: b as! CFDictionary),
                   r.width >= 300, r.height >= 150, (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.5 else { continue }
             let id = numbers[i]; seen.insert(id)
@@ -893,7 +911,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         guard let pipes = try? FileManager.default.contentsOfDirectory(atPath: dir), !pipes.isEmpty else { return }
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
-            let tty = osa("tell application \"Ghostty\" to return tty of focused terminal of selected tab of front window")
+            let tty = osa("tell application id \"com.mitchellh.ghostty\" to return tty of focused terminal of selected tab of front window")
             let name = (tty as NSString).lastPathComponent
             guard pipes.contains(name) else { return }
             let fd = open(dir + name, O_WRONLY | O_NONBLOCK)
@@ -969,7 +987,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             func add(_ title: String, _ on: Bool? = nil, _ run: @escaping () -> Void) {
                 let i = Item(title, run); i.state = on == true ? .on : .off; m.addItem(i)
             }
-            func ghostty(_ action: String) { DispatchQueue.global().async { _ = osa("on run argv\ntell application \"Ghostty\" to perform action (item 1 of argv) on focused terminal of selected tab of front window\nend run", [action]) } }
+            func ghostty(_ action: String) { DispatchQueue.global().async { _ = osa("on run argv\ntell application id \"com.mitchellh.ghostty\" to perform action (item 1 of argv) on focused terminal of selected tab of front window\nend run", [action]) } }
             add("Widget bar", self.barIsOpen) { leet(["bar"]) }
             add("Widget bar in every new tab", setting("start", "on") == "on") { leet(["start", setting("start", "on") == "on" ? "off" : "on"]) }
             m.addItem(.separator())
@@ -1044,7 +1062,7 @@ final class Closer: NSObject, NSApplicationDelegate {
     func update() {
         backdrops.update(); leetKeys.update()
         var now: [Pane] = [], edges: [CGRect] = [], window: AXUIElement?
-        let front = testing ? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        let front = testing ? runningGhostty()
                             : NSWorkspace.shared.frontmostApplication
         if let front = front, front.bundleIdentifier == bundleID {
             let app = AXUIElementCreateApplication(front.processIdentifier)
@@ -1155,7 +1173,18 @@ if flock(lock, LOCK_EX | LOCK_NB) != 0 { exit(0) }
 signal(SIGHUP, SIG_IGN)
 let ownSession = setsid() != -1
 note("started by pid \(getppid())\(ownSession ? "" : ", still in its shell's session")")
-guard AXIsProcessTrusted() else { note("stopped: no Accessibility permission"); exit(1) }
+if !AXIsProcessTrusted() {
+    // Ask macOS to show its "allow Accessibility" prompt for the terminal, at most once a day,
+    // since this helper starts again at every prompt. Without it there is no wallpaper, tool bar or close buttons.
+    let asked = NSHomeDirectory() + "/.cache/leet-accessibility-asked"
+    let last = (try? FileManager.default.attributesOfItem(atPath: asked))?[.modificationDate] as? Date
+    if last == nil || Date().timeIntervalSince(last!) > 86400 {
+        try? FileManager.default.createDirectory(atPath: NSHomeDirectory() + "/.cache", withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: asked, contents: nil)
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+    note("stopped: no Accessibility permission"); exit(1)
+}
 // Say who asked it to stop, so a missing x can be explained afterwards.
 var onStop = sigaction()
 onStop.__sigaction_u.__sa_sigaction = { sig, info, _ in
