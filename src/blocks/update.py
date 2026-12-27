@@ -497,7 +497,7 @@ def update(name, host, kind, say, dry=False, ver=""):
         if TEST:
             say("the phone's own installer is not run in a test")
         else:
-            p = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, "bash -s"], input=script, capture_output=True, timeout=300)
+            p = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, "f=~/.leet-installer; cat > $f && bash $f; r=$?; rm -f $f; exit $r"], input=script, capture_output=True, timeout=300)
             if p.returncode:
                 r["bad"].append("the phone's installer stopped: " + p.stderr.decode("utf-8", "replace").strip()[-300:])
     ok = report(r, say)
