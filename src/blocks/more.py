@@ -62,7 +62,30 @@ def folder_now():
     """The folder of the AI in the block this one was opened from, or else this one's."""
     import states
     t = target_tty()
-    return next((d["folder"] for d in states.all_() if d.get("tty") == t and os.path.isdir(d.get("folder", ""))), os.getcwd())
+    known = next((d["folder"] for d in states.all_() if d.get("tty") == t and os.path.isdir(d.get("folder", ""))), "")
+    if not known and len(sys.argv) > 2 and sys.platform == "darwin":
+        ok, at = out("/usr/bin/osascript", "-e", 'on run argv\ntell application "Ghostty"\nrepeat with x in terminals\nif (id of x) is (item 1 of argv) then return working directory of x\nend repeat\nend tell\nreturn ""\nend run', sys.argv[2])
+        known = at.strip() if ok and os.path.isdir(at.strip()) else ""
+    return known or os.getcwd()
+
+def changed_projects(but=""):
+    """[(folder, files not committed, when)] of every project where something changed, the newest first."""
+    import recent
+    from concurrent.futures import ThreadPoolExecutor
+    folders = {os.path.realpath(p) for p in recent.scan()} | {os.path.realpath(r[3]) for r in recent.sessions(60)}
+    tops = {t for t in map(snap.root, folders) if t and t != but}
+    def look(top):
+        p = subprocess.run(["git", "-C", top, "status", "--porcelain", "-z", "--no-renames"], capture_output=True, stdin=subprocess.DEVNULL)
+        names = [os.fsdecode(n[3:]) for n in p.stdout.split(b"\0") if len(n) > 3]
+        when = 0
+        for n in names[:200]:
+            try:
+                when = max(when, os.lstat(os.path.join(top, n)).st_mtime)
+            except OSError:
+                pass
+        return top, len(names), when
+    with ThreadPoolExecutor(8) as pool:
+        return sorted((x for x in pool.map(look, tops) if x[1]), key=lambda x: -x[2])
 
 def short(p):
     return p.replace(HOME, "~", 1)
@@ -70,7 +93,7 @@ def short(p):
 # ------------------------------------------------------------- review and undo
 class Review(Page):
     title, every = "What an AI changed", 3
-    picked, kept, asked, at = None, None, None, 0
+    picked, kept, asked, at, others = None, None, None, 0, None
 
     def load(self):
         if self.asked is None:
@@ -78,15 +101,46 @@ class Review(Page):
         try:
             self.s = snap.Snap(self.asked)
             self.snaps = [x for x in self.s.list()]
-        except OSError as e:
-            self.s, self.snaps, self.files = None, [], []
-            return self.say(str(e))
+            last = self.s.commit()
+            if last:                                       # chats from before this was here: what changed since your last commit
+                self.snaps = sorted(self.snaps + [last], key=lambda x: -x[1])
+        except OSError:                                    # your home folder, for example: choose a project
+            self.s, self.snaps, self.files, self.title = None, [], [], "What an AI changed"
+            self.look_elsewhere()
+            return
         self.title = "What changed in " + os.path.basename(self.s.top)
         if self.at and not any(x[0] == self.at for x in self.snaps):
             self.at = 0
         if not self.at:                                    # the last prompt
-            self.at = next((x[0] for x in self.snaps if x[3] != "undo"), self.snaps[0][0] if self.snaps else 0)
+            try:                                           # the newest prompt after which something is different
+                self.at = self.s.newest_change() or 0
+            except OSError:
+                pass
+            self.at = self.at or next((x[0] for x in self.snaps if x[3] == "commit"), self.snaps[0][0] if self.snaps else 0)
         self.refresh()
+        if not self.files:
+            self.look_elsewhere()
+
+    def look_elsewhere(self):
+        """Other projects with changes, looked up beside the page."""
+        if self.others is None:
+            self.others = []
+            def go():
+                try:
+                    self.others = changed_projects(self.s.top if self.s else "")
+                except Exception:
+                    pass
+                self.looked = True
+            self.looked = False
+            threading.Thread(target=go, daemon=True).start()
+
+    def elsewhere(self, w):
+        if self.others is None:
+            return []
+        if not self.others:
+            return [([], None), ([("Looking in your other projects…" if not self.looked else "None of your other projects has changes either.", DIM)], None)]
+        return [([], None), ([("Changes in your other projects", "1;" + GREEN)], None)] + [
+            ([("▸ ", DIM), (cut(os.path.basename(top), max(12, w - 40)), "1;" + TEXT), (f"   {n} file{'s' * (n != 1)} not committed   {ago(t) if t else ''}", DIM)], ("project", top)) for top, n, t in self.others[:12]]
 
     def refresh(self):
         self.files = []
@@ -106,17 +160,18 @@ class Review(Page):
     def buttons(self):
         if not self.snaps:
             return []
-        return [("Undo all of it", "undo-all", AMBER), ("Keep all", "keep-all")] * bool(self.files) + [("Another prompt…", "since")]
+        more_ = [("Another project…", "projects")]
+        return [("Undo all of it", "undo-all", AMBER), ("Keep all", "keep-all")] * bool(self.files) + [("Another prompt…", "since")] + more_
 
     def lines(self, w):
         if not self.snaps:
-            return [([("Nothing is remembered here yet.", TEXT)], None), ([], None)] + [([(l, DIM)], None) for l in (
-                "Before each prompt you send to an AI, the project's files are remembered.", "Then you see here what it changed, and can put it back.", "It works in chats you start from now on, inside a project folder.")]
+            return [([("This terminal is not in a project. Choose one:" if not self.s else "Nothing is remembered in this project yet.", TEXT)], None)] + self.elsewhere(w)
         x = next(x for x in self.snaps if x[0] == self.at)
-        rows = [([("Since  ", DIM), (cut(x[2].replace("\n", " ") or "you remembered it", w - 22), "1;" + TEXT), (f"   {ago(x[1])}", DIM)], None), ([], None)]
+        rows = [([("Since your last commit  " if x[3] == "commit" else "Since  ", DIM), (cut(x[2].replace("\n", " ") or "you remembered it", w - 40 if x[3] == "commit" else w - 22), "1;" + TEXT), (f"   {ago(x[1])}", DIM)], None), ([], None)]
         if not self.files:
             rows.append(([("No files changed since then." if not self.kept else "Nothing left to look at.", TEXT)], None))
             rows.append(([("Files that the project's git ignores are not followed.", DIM)], None))
+            rows += self.elsewhere(w)
         say = {"A": ("new", GREEN), "M": ("changed", AMBER), "D": ("deleted", RED)}
         for how, f in self.files:
             word, colour = say.get(how, ("changed", AMBER))
@@ -174,7 +229,8 @@ class Review(Page):
 
     def undo(self, files):
         what = f"{len(files)} files" if len(files) > 1 else files[0]
-        if self.ui.choose(f"Put {what} back as before that prompt?\nThis also takes back changes you or another AI made there since. You can undo this too.", [("Put back", 1), ("Leave it", 0)]) != 1:
+        when = "in your last commit" if any(x[0] == self.at and x[3] == "commit" for x in self.snaps) else "before that prompt"
+        if self.ui.choose(f"Put {what} back as it was {when}?\nThis also takes back changes you or another AI made there since. You can undo this too.", [("Put back", 1), ("Leave it", 0)]) != 1:
             return
         try:
             _, did = self.s.restore(self.at, files)
@@ -191,6 +247,16 @@ class Review(Page):
             if w.chosen:
                 self.at, self.picked, self.kept, self.top = w.chosen, None, {}, 0
                 self.refresh()
+        elif a == "projects":
+            self.others = None
+            self.look_elsewhere()
+            w = Elsewhere(self.ui, self)
+            w.run()
+            if w.chosen:
+                self.do(("project", w.chosen))
+        elif a[0] == "project":
+            self.asked, self.at, self.picked, self.kept, self.view, self.top, self.others = a[1], 0, None, {}, {}, 0, None
+            self.load()
         elif a == "undo-all":
             self.undo([f for _, f in self.files])
         elif a == "keep-all":
@@ -204,6 +270,16 @@ class Review(Page):
         elif a[0] == "undo":
             self.undo([a[1]])
 
+class Elsewhere(Page):
+    title, every, chosen = "Choose a project", 1, None
+    def __init__(self, ui, of):
+        self.of = of
+        super().__init__(ui)
+    def lines(self, w):
+        return self.of.elsewhere(w)[1:]
+    def do(self, a):
+        self.chosen, self.after = a[1], ()
+
 class Since(Page):
     title, every, chosen = "See what changed since…", 9999, None
     def __init__(self, ui, snaps):
@@ -212,7 +288,7 @@ class Since(Page):
     def lines(self, w):
         rows = []
         for id_, t, words, kind in self.snaps[:300]:
-            rows += [([("↶ " if kind == "undo" else "❯ " if kind == "prompt" else "• ", AMBER if kind == "undo" else GREEN), (cut(words.replace("\n", " "), w - 20), TEXT), (f"   {ago(t)}", DIM)], ("at", id_))]
+            rows += [([("↶ " if kind == "undo" else "❯ " if kind == "prompt" else "● " if kind == "commit" else "• ", AMBER if kind == "undo" else GREEN), (cut(words.replace("\n", " "), w - 20), TEXT), (f"   {ago(t)}", DIM)], ("at", id_))]
         return rows
     def do(self, a):
         self.chosen, self.after = a[1], ()
@@ -560,7 +636,7 @@ def open_project(p):
 # ------------------------------------------------------------- find anything
 class Find(Attach):
     title, every = "Find anything", 9999
-    at, files, words, stamp, looking = 0, [], "", 0, False
+    at, files, words, stamp, looking, said_for, said_there = 0, [], "", 0, False, None, []
 
     def load(self):
         import recent
@@ -601,6 +677,9 @@ class Find(Attach):
                     seen.add(l)
                     hist.append(("Command", clean(l), "typed before", ("type", l)))
             self.things = self.things + hist[:1500]
+            import chats                                   # everything said in every chat
+            chats.fill()
+            self.said_for = None
         except Exception:
             pass
         self.stamp += 1
@@ -617,6 +696,15 @@ class Find(Attach):
             count[t[0]] = count.get(t[0], 0) + 1
             if count[t[0]] <= 6:
                 few.append(t)
+        if len(self.words.strip()) > 2 and self.said_for != self.words:
+            self.said_for = self.words
+            try:
+                import chats
+                had = {t[3][1] for t in few if t[0] == "Chat"}
+                self.said_there = [("Said", clean(re.sub("[\x01\x02]", "", f["line"])), f"{clean(f['title'])[:40]} · {os.path.basename(f['folder'])} · {f['ai']} · {ago(f['t'])}", ("run", f["command"], f["folder"])) for f in chats.search(self.words, 8) if f["command"] not in had]
+            except Exception:                              # no index yet
+                self.said_there = []
+        few += self.said_there if len(self.words.strip()) > 2 else []
         files = [("File", os.path.basename(p), place, ("file", p)) for _, p, place in self.found[:25]]
         return few + files
 
@@ -643,10 +731,10 @@ class Find(Attach):
         self.shown = self.results()
         self.at = max(0, min(self.at, len(self.shown) - 1))
         rows = [([("❯ ", "1;" + GREEN), (self.words + "▏" if self.words else "type a few letters", "1;" + TEXT if self.words else DIM)], None), ([], None)]
-        colours = {"Do": GREEN, "Project": AMBER, "Chat": BLUE, "Note": AMBER, "Prompt": GREEN, "File": DIM, "Command": DIM}
+        colours = {"Do": GREEN, "Project": AMBER, "Chat": BLUE, "Said": BLUE, "Note": AMBER, "Prompt": GREEN, "File": DIM, "Command": DIM}
         for i, (kind, name, more, action) in enumerate(self.shown):
             on = i == self.at
-            name = cut(name, max(10, w - 34))
+            name = cut(name, max(10, w - 34 - 16 * (kind == "Said")))
             row = [("▸ " if on else "  ", GREEN), (f"{kind:<9}", colours[kind]), (name, "1;" + (GREEN if on else TEXT)), ("   " + cut(more, max(0, w - width(name) - 15)), DIM)]
             if kind == "File":
                 row = row[:3] + [("  ", DIM), ("attach", DIM, ("give", action[1])), (cut(more, max(0, w - width(name) - 25)), DIM)]

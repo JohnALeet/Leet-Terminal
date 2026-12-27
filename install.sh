@@ -94,7 +94,8 @@ if [ -n "$FULL" ]; then
   else
     putpy "$SRC/linux/leet-shell" "$BIN/leet-shell"; putpy "$SRC/linux/tools" "$BIN/tools"
     put "$SRC/linux/tmux.conf" "$CONF/tmux.conf"; put "$SRC/linux/halo-linux.glsl" "$CONF/halo-linux.glsl"; put "$SRC/linux/shader_now.py" "$CONF/shader_now.py"
-    line "$HOME/.bashrc" '[[ $- == *i* && -t 1 && -z "$BASH_EXECUTION_STRING" && "$_TOOLS_SHOWN" != "$(tty)" ]] && { export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools; }'
+    line "$HOME/.bashrc" '[ -f ~/.config/ghostty/leet.bash ] && . ~/.config/ghostty/leet.bash'
+    put "$SRC/linux/leet.bash" "$CONF/leet.bash"
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
     line "$CONF/config" "config-file = leet-linux.conf"
   fi

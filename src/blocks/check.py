@@ -517,7 +517,31 @@ def others(o):
         else:
             yield BAD, f"{name}: {words[-140:]}", "Show Claude this line"
 
-CHECKS = (("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
+def search(o):
+    """Can words said in chats be found again?"""
+    import chats, sqlite3
+    try:
+        sqlite3.connect(":memory:").execute("create virtual table t using fts5(a)")
+    except sqlite3.Error:
+        yield WARN, "This Python can't search chats (its SQLite lacks FTS5)", "Everything else works without it"
+        return
+    if not os.path.exists(chats.DB):
+        yield OK, "Chat search is ready; it reads your chats the first time you use it", ""
+        return
+    n = chats.open_().execute("select count(*) from chat").fetchone()[0]
+    yield (OK, f"Words can be found in {n} chats", "") if os.stat(chats.DB).st_mode & 0o77 == 0 else (BAD, "Other people on this computer could read the chat index", "Run: leet search test")
+
+def tests(o):
+    """The finish check: do the projects you turned it on for still exist?"""
+    import finish
+    d = finish.read(finish.CHOSEN)
+    gone = [p for p in d if not os.path.isdir(p)]
+    if gone:
+        yield WARN, "The finish check is on for a project that isn't there: " + few(map(os.path.basename, gone)), "Harmless. Take it out of ~/.config/ghostty/finish-checks.json"
+    elif d:
+        yield OK, "The finish check is on for " + few(map(os.path.basename, d)), ""
+
+CHECKS = (("Search", search), ("Tests", tests), ("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
           ("Settings", settings), ("Wallpapers", wallpapers), ("AIs", ais), ("Notes", notes), ("Recover", journals), ("Computers", others))
 
 def check(quick=False, fix=False, tell=lambda name: None):

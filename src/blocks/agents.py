@@ -229,6 +229,13 @@ def agents():
     mine = states.names()
     for a in all_:
         a["name"] = mine.get(a["chat"] or a["id"], a["name"])
+        a["tests"] = ""
+        if not a["parent"] and a["folder"]:                # the finish check, where you turned it on
+            try:
+                import finish
+                a["tests"] = finish.says(finish.result(a["folder"]))
+            except Exception:
+                pass
         a["icon"], a["colour"] = LOOK.get(a["ai"], OTHER_LOOK)[:2]
     order = {WAIT: 0, WORK: 1, DONE: 2, SEEN: 3, REST: 3}
     chats = sorted((a for a in all_ if not a["parent"]), key=lambda a: (min([order[a["state"]]] + [order[h["state"]] for h in all_ if h["parent"] == a["id"]]), -a["time"]))
@@ -422,6 +429,12 @@ def options(a, words=None):
     if re.search(r"(?i)\b(error|failed|failing|could ?n.t|cannot|can.t|not able|unable|stuck|did not work|denied)\b", tail):
         out += [("Try again", "say", "Try again. If the same way fails, find the cause first and take another way."), ("Explain what went wrong", "say", "Explain in plain words what went wrong, why, and what my choices are.")]
     out += [("Go on", "say", "Go on.")]
+    try:
+        import finish
+        tests = finish.options(a["folder"]) if a["folder"] and not a["parent"] else []
+    except Exception:
+        tests = []
+    out = [t for t in tests if t[1] == "say"] + out + [t for t in tests if t[1] != "say"]
     if a["files"]:
         out += [("Run the tests", "say", "Run the tests and tell me the result, also what you did not test."), ("Commit it", "say", "Commit what you changed, with a clear message. Do not push.")]
     return out + [("Explain it simply", "say", "Explain in plain words what you did, why it matters, and what is different now."), ("What is next?", "say", "What should come next? Give me three choices, the best one first, and wait for my answer.")]
@@ -459,6 +472,9 @@ def take(a, option):
             return elsewhere(a)
         looked(a, True)
         return "Answered: " + label.split(":")[0]
+    if what == "tests":                                    # your click is the yes that finish.py waits for
+        import finish
+        return finish.do(a["folder"], more)
     return stop(a) if what == "stop" else show(a)
 
 # ---- its answer, set as a page
@@ -680,7 +696,7 @@ def page():
                     continue
                 pad = "   " if r["parent"] else ""
                 out += [(row, ("read", r)) for row in self.head(r, w, pad)]
-                for name, text, style in (("Now: ", r["doing"], TEXT), ("For you: ", r["review"], AMBER), ("Said: ", r["said"], TEXT)):
+                for name, text, style in (("Now: ", r["doing"], TEXT), ("For you: ", r["review"], AMBER), ("", r["tests"], RED if "✗" in r["tests"] else GREEN), ("Said: ", r["said"], TEXT)):
                     if text:
                         got = wrap(spans(name + text, style), w - len(pad) - 2)
                         for k, (row, _) in enumerate(got[:2]):
@@ -722,7 +738,7 @@ def page():
         def inside(self, w):
             a, w = self.chat, min(w, 110)
             out = [(r, None) for r in self.head(a, w)] + [([], None)]
-            for name, text, style in (("Now: ", a["doing"], TEXT), ("For you: ", a["review"], AMBER)):
+            for name, text, style in (("Now: ", a["doing"], TEXT), ("For you: ", a["review"], AMBER), ("", a["tests"], RED if "✗" in a["tests"] else GREEN)):
                 if text:
                     out += [(row, None) for row, _ in wrap(spans(name + text, style), w)]
             if out[-1][0]:

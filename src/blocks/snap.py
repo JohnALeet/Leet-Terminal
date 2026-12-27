@@ -38,9 +38,33 @@ class Snap:
         self.env.update(GIT_DIR=self.dir, GIT_WORK_TREE=self.top, GIT_LITERAL_PATHSPECS="1", GIT_TERMINAL_PROMPT="0",
                         GIT_AUTHOR_NAME="snap", GIT_AUTHOR_EMAIL="snap@localhost", GIT_COMMITTER_NAME="snap", GIT_COMMITTER_EMAIL="snap@localhost")
 
-    def git(self, *a, data=None, ok=False):
+        # To compare with your own commits it may read the project's objects, but never leans on them to remember something.
+        p = subprocess.run(["git", "-C", self.top, "rev-parse", "--git-path", "objects"], capture_output=True, text=True)
+        self.both = {**self.env, **({"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.path.realpath(os.path.join(self.top, p.stdout.strip()))} if p.returncode == 0 else {})}
+
+    def commit(self):
+        """Your last commit in the project itself, as list() gives things, or None."""
+        p = subprocess.run(["git", "-C", self.top, "log", "-1", "--format=%H %ct %s"], capture_output=True, text=True)
+        if p.returncode or not p.stdout.strip():
+            return None
+        id_, t, words = (p.stdout.strip() + " ").split(" ", 2)
+        return id_, float(t), words.strip(), "commit"
+
+    def newest_change(self):
+        """The newest prompt since which something is different now, or None."""
+        if not os.path.exists(self.dir + "/HEAD"):
+            return None
+        with self.alone():
+            now = self.tree()
+        for l in self.git("for-each-ref", "--sort=-refname", "--format=%(objectname) %(tree) %(contents:subject)", "refs/snaps").decode("utf-8", "replace").splitlines():
+            id_, tree, note = (l + "  ").split(" ", 2)
+            if tree != now and '"kind": "undo"' not in note:
+                return id_
+        return None
+
+    def git(self, *a, data=None, ok=False, both=False):
         p = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "gc.auto=0", *a],
-                           cwd=self.top, env=self.env, input=data, capture_output=True)
+                           cwd=self.top, env=self.both if both else self.env, input=data, capture_output=True)
         if p.returncode and not ok:
             raise OSError(p.stderr.decode("utf-8", "replace").strip()[-300:] or "git failed")
         return p.stdout
@@ -122,12 +146,12 @@ class Snap:
         if until is None:
             with self.alone():
                 until = self.tree()
-        p = self.git("diff-tree", "-r", "-z", "--no-renames", "--name-status", id_, until).split(b"\0")
+        p = self.git("diff-tree", "-r", "-z", "--no-renames", "--name-status", id_, until, both=True).split(b"\0")
         return [(a.decode()[0], os.fsdecode(b)) for a, b in zip(p[::2], p[1::2])]
 
     def text(self, id_, file):
         """A file as it was then, or None if there was none."""
-        p = subprocess.run(["git", "cat-file", "blob", f"{id_}:{file}"], cwd=self.top, env=self.env, capture_output=True)
+        p = subprocess.run(["git", "cat-file", "blob", f"{id_}:{file}"], cwd=self.top, env=self.both, capture_output=True)
         return p.stdout if p.returncode == 0 else None
 
     def restore(self, id_, files=None):
@@ -150,7 +174,7 @@ class Snap:
                             os.rmdir(up)
                             up = os.path.dirname(up)
             else:
-                self.git("restore", "--source", id_, "--worktree", "--", file)
+                self.git("restore", "--source", id_, "--worktree", "--", file, both=True)
             did.append(file)
         return now, did
 

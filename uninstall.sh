@@ -4,7 +4,7 @@ set -eu
 for f in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.config/ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"; do
   [ -f "$f" ] || continue
   cp -p "$f" "$f.before-uninstall"
-  grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'config-file = leet-linux.conf' -e 'ghostty/leet.conf' -e 'ghostty/wave.conf' -e 'ghostty/wave.zsh ] && source' "$f.before-uninstall" > "$f" || true
+  grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'ghostty/leet.bash ] && .' -e 'config-file = leet-linux.conf' -e 'ghostty/leet.conf' -e 'ghostty/wave.conf' -e 'ghostty/wave.zsh ] && source' "$f.before-uninstall" > "$f" || true
 done
 echo "Off. Open a new terminal window. To remove the files too:"
 echo "  rm -r ~/.local/share/leet-blocks ~/.claude/skills/hover-explain"

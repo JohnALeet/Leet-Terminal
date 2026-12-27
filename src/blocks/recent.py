@@ -343,6 +343,13 @@ def wrap(text, w, lines):
         out = out[:lines - 1] + [cut(" ".join(out[lines - 1:]), w)]
     return [cut(l, w) for l in out] + [""] * (lines - len(out))
 
+def tested(folder):
+    """ · ✓ tests, for a project where the finish check is on."""
+    if not folder:
+        return ""
+    import finish
+    return {"pass": " · ✓ tests", "fail": " · ✗ tests", "long": " · ✗ tests"}.get(finish.read(finish.file(os.path.realpath(folder))).get("state"), "")
+
 PLACE, TOTAL, FOLDERS = [""], [0], {}
 def draw(cols, room, hot):
     """(text, rows used, [(row, first column, last column, command)]). Each chat is a little window.
@@ -403,7 +410,7 @@ def draw(cols, room, hot):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
                 a, h, v, b, d, e = "┏━┃┓┗┛" if lit else "╭─│╮╰╯"
                 c_ = "\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else c
-                foot = cut("▶ click to open" if lit else (f"{ai} · {blocks.ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") if ai else f"last change {blocks.ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
+                foot = cut("▶ click to open" if lit else (f"{ai} · {blocks.ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {blocks.ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
                     yield f"{c_}{v}{O} {style}{text}{O}{' ' * (w - width(text))} {c_}{v}{O} "

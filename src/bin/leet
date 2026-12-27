@@ -29,6 +29,8 @@ on macOS, and with tmux on Linux and Windows.
 
 Every day
   leet today        everything done today, where each project stands, and what is next
+  leet search WORDS everything said in every chat, with any AI; pick one to go back into it
+  leet tests        run a project's tests each time an AI finishes: leet tests on, off or run
   leet requests     your list of ideas for later; leet ask "words" adds one while an AI works
   leet last         back into the chat you left last
   leet recover      back into a chat that was cut off, with the words you had not sent
@@ -1420,6 +1422,10 @@ def main():
             print(last_chat() if len(lost) < 2 else "Cut off: " + ", ".join(os.path.basename(d["folder"]) for d in lost) + ". Opening the first."); len(lost) > 1 and last_chat()
         elif cmd in ("check", "update") and (sys.argv[2:] or sys.stdout.isatty() or cmd == "update"):
             os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/" + cmd + ".py"] + sys.argv[2:])
+        elif cmd == "tests":
+            os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/finish.py"] + sys.argv[2:])
+        elif cmd == "search":
+            os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/chats.py"] + sys.argv[2:])
         elif cmd == "ask" or cmd == "requests" and sys.argv[2:]:
             os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/wishes.py"] + (["ask"] if cmd == "ask" else []) + sys.argv[2:])
         elif cmd == "today" and (sys.argv[2:] or not (os.environ.get("LEET_TTY") or os.environ.get("TMUX") or os.environ.get("TERM_PROGRAM") == "ghostty")):

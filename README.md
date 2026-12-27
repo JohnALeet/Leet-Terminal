@@ -34,10 +34,11 @@ Prefer it calm? `leet widgets effect none`.
 
 | Without it | With it |
 | --- | --- |
-| Which chat was that in? | Every project on one page, with its newest chat |
+| Which chat was that in? | `leet search login page` finds the words in every chat, with any AI |
 | The window closed and my long prompt is gone | `leet recover` brings back the chat and the unsent words |
 | Is any agent waiting for me? | An amber button, and one page to answer them all |
 | What did the AI just change? | `leet review` shows it, `leet undo` puts it back |
+| It says it's done. Is it? | `leet tests on` runs the project's tests each time an AI finishes, and shows pass or fail on its card |
 | My limit ran out in the middle | `leet handover` passes the chat to another AI |
 | What did I even do today? | The Today page: done, open, and what to do next |
 | Dragging files in, typing paths | Click the paperclip, search by name or by words inside |
@@ -130,7 +131,7 @@ cd Leet-Terminal
 ./install.sh
 ```
 
-**4.** Close Ghostty and open it again. No Ghostty? Any terminal works: type `leet-shell`.
+**4.** Close Ghostty and open it again. No Ghostty? Any terminal works: a new one opens Leet Terminal by itself.
 
 ## Install on Windows
 
@@ -154,7 +155,7 @@ cd Leet-Terminal
 ./install.sh
 ```
 
-**4.** Close that window, open **Ubuntu** again, and type `leet-shell`.
+**4.** Close that window and open **Ubuntu** again. It opens Leet Terminal by itself. For a plain shell, type `LEET_PLAIN=1 bash`.
 
 **5. To make it what Windows opens:** in Windows Terminal press `Ctrl ,`, choose **Add a new profile**, and name it
 Leet Terminal. As its command line put `wsl.exe -d Ubuntu --cd ~ -- bash -lc "~/.local/bin/leet-shell"`. Save, then under
@@ -210,9 +211,11 @@ You can click everything. These are the quick ways:
 | Get a cut off chat back | `leet recover` |
 | Show or hide the tools | The button at the top right, or `Cmd B` |
 | Find anything | `Cmd P` |
+| Find what was said in any chat | `leet search WORDS`, or type the words in `Cmd P` |
 | Attach a file or picture | Click the paperclip in the text box, or `Cmd U` |
 | See every AI agent | `leet agents` |
 | See your day, and what is next | `Cmd Shift Y` |
+| Test when an AI finishes | `leet tests on`, inside the project. `leet tests off` stops it |
 | Keep an idea for later | `leet ask "the idea"` |
 | Quieter or brighter text box | `Cmd Opt -` or `Cmd Opt =` |
 | Choose the text box effect | `leet textbox effect tsunami`, or `surprise`, or `none` |
@@ -249,6 +252,7 @@ Not yet tried: an iPhone connection, and a second person's Mac. If something is 
 
 - Nothing is sent to the makers of Leet Terminal. There is no account and no tracking.
 - Your notes are plain files in `~/Notes`.
+- Chat search keeps its index on your computer, readable only by you.
 - In Claude Code, the cards can ask Claude for short explanations, which uses a little of your own Claude allowance.
   Turn that off with `leet context ai-off`. The start page's short project notes and the Today page use it in the same way.
 
@@ -292,3 +296,7 @@ Files the installer replaces are copied to `~/.leet-terminal-backup` first.
 | `src/mac` | The Mac helper and the floating agents panel, in Swift |
 | `src/linux` | The tmux version |
 | `src/claude-mod` | Cards and buttons for Claude Code |
+
+## License
+
+[MIT](LICENSE), the wallpapers too: use it, change it, share it, and keep John Leet's name on it.

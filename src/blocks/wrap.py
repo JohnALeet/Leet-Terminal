@@ -103,6 +103,8 @@ class Watch:
             says = "needs an answer from you" if state == "waiting" else "has finished" if self.app == "Claude" else "has finished, or asks you something"
             clean = lambda s: re.sub(r"[\x00-\x1f\x7f;]+", " ", s)
             self.w.out(f"\x1b]777;notify;{clean(self.name)};{self.app} {says}{': ' + clean(self.topic) if self.topic else ''}\x07".encode())
+        if state == "done" and self.local:                 # the project's tests, if you turned them on
+            subprocess.Popen(["/usr/bin/python3", os.path.dirname(os.path.abspath(__file__)) + "/finish.py", "_after", self.folder], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if state == "done" and self.on("review-auto", "off") and self.local:
             subprocess.Popen([HOME + "/.local/bin/leet", "review", "--if-changed"], env={**os.environ, "LEET_TTY": self.tty}, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
