@@ -48,7 +48,12 @@ That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the 
    ```
 
 3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 60 MB). Without them the wallpapers stand still.
-4. Quit Ghostty if it is open, then open it. Say yes when macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
+4. Quit Ghostty if it is open, then open **Leet Terminal** from Applications. Say yes when macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
+
+**The Leet Terminal app** is a copy of Ghostty with its own name and icon, made by the installer; Ghostty.app stays as it is. It keeps itself up to date: once a day Homebrew checks for a newer Ghostty, and when there is one, or when you change the icon, the app is made again. If it's open, that waits until you quit it, and a notification says so. If you installed Ghostty without Homebrew, run `brew install --cask --adopt ghostty` once so it can be updated.
+
+- Change the icon: replace `~/.config/ghostty/leet-icon.png` (1024 x 1024). The app picks it up within the hour.
+- Update now: `leet-app-update --now`. What it did is in `~/Library/Logs/leet-app-update.log`.
 
 </details>
 
@@ -147,7 +152,8 @@ The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Wi
 | --- | --- |
 | `command not found: leet` | Open a new terminal |
 | Squares for icons | `brew install --cask font-hack-nerd-font`, then reopen Ghostty |
-| No close buttons or tab menu | System Settings → Privacy & Security → Accessibility → turn on Ghostty, then reopen it |
+| No close buttons or tab menu | System Settings → Privacy & Security → Accessibility → turn on Leet Terminal (or Ghostty), then reopen it |
+| Leet Terminal didn't update | `leet-app-update --now`, then read `~/Library/Logs/leet-app-update.log` |
 | "Skipped: install Apple's command line tools" | `xcode-select --install`, then `./install.sh` again |
 | Slow or warm | `leet fast on` |
 

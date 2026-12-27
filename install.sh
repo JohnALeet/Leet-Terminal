@@ -93,6 +93,34 @@ if [ -n "$FULL" ]; then
       mkdir -p "$KEEP"; cp "$SRC/mac/agents.swift" "$KEEP/main.swift"
       swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents"; rm "$KEEP/main.swift"
     else warn "Skipped: install Apple's command line tools, then run this again."; fi
+    if [ -d /Applications/Ghostty.app ]; then
+      say "The Leet Terminal app (a copy of Ghostty with its own name and icon, kept up to date)"
+      [ -e "$CONF/leet-icon.png" ] || cp "$SRC/mac/leet-icon.png" "$CONF/leet-icon.png"       # an icon you chose stays
+      put "$SRC/mac/leet-app-update" "$BIN/leet-app-update"; chmod +x "$BIN/leet-app-update"
+      agent="$HOME/Library/LaunchAgents/local.leet-terminal-update.plist"; mkdir -p "$(dirname "$agent")"
+      cat > "$agent.new" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>local.leet-terminal-update</string>
+    <key>ProgramArguments</key><array><string>/bin/bash</string><string>$BIN/leet-app-update</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>StartInterval</key><integer>3600</integer>
+    <key>WatchPaths</key><array><string>/Applications/Ghostty.app/Contents/Info.plist</string><string>$CONF/leet-icon.png</string></array>
+    <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+    <key>StandardOutPath</key><string>$HOME/Library/Logs/leet-app-update.log</string>
+    <key>StandardErrorPath</key><string>$HOME/Library/Logs/leet-app-update.log</string>
+    <key>LowPriorityIO</key><true/>
+    <key>Nice</key><integer>10</integer>
+</dict>
+</plist>
+PLIST
+      mv "$agent.new" "$agent"
+      launchctl bootout "gui/$(id -u)/local.leet-terminal-update" 2>/dev/null || true
+      launchctl bootstrap "gui/$(id -u)" "$agent" || warn "The app's updater didn't start. Run: leet-app-update"
+      have brew && ! brew list --cask ghostty >/dev/null 2>&1 && warn "So Ghostty can be kept up to date: brew install --cask --adopt ghostty"
+    fi
     main="$HOME/Library/Application Support/com.mitchellh.ghostty/config"
     [ -e "$main.ghostty" ] && main="$main.ghostty"
     line "$main" "config-file = $CONF/leet.conf"
@@ -124,5 +152,5 @@ fi
 rmdir "$KEEP" 2>/dev/null || true
 [ -d "$KEEP" ] && say "What was there before is in $KEEP"
 say "Done. Open a new terminal window."
-[ "$OS" = mac ] && [ -n "$FULL" ] && echo "    macOS will ask to let Ghostty use Accessibility: say yes, or the close buttons and tab menu stay hidden."
+[ "$OS" = mac ] && [ -n "$FULL" ] && echo "    Open Leet Terminal from Applications. macOS will ask to let it use Accessibility: say yes, or the close buttons and tab menu stay hidden."
 exit 0
