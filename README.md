@@ -17,6 +17,7 @@ No account, no tracking.
 - **Never lose a chat.** Open any recent chat in its own tab, search everything said in every chat, and get back a chat that was cut off, with your unsent words.
 - **See what an AI did, and undo it.** `leet summary`, `leet review` and `leet undo`. `leet tests on` runs your tests each time an AI finishes.
 - **Help when a command fails.** `why` (or `Cmd Shift E`) explains the last error.
+- **Easy on the battery.** A MacBook saves power by itself when the battery is low, and Claude's meter shows how long it will last. [More](#battery)
 - **Your look, if you want it.** Themes, wallpapers, a tool bar with blocks for files, git, notes and web pages, and text box effects. New installs start calm, with the light standing still: `leet toggle motion` turns it on.
 
 That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the full list.
@@ -117,6 +118,23 @@ If icons show as squares, install the Hack font from [nerdfonts.com](https://www
 
 **Update:** `git pull`, then `./install.sh`. **Turn it off:** `./uninstall.sh`. Your notes and files stay, and anything the installer replaces is kept in `~/.leet-terminal-backup`.
 
+## Battery
+
+Moving light looks good and costs power. You choose how much. A MacBook under 20% battery saves by itself, unless you say never. On Linux and Windows, turn it on yourself.
+
+| Mode | What you get | Graphics power | Leet's own programs |
+| --- | --- | --- | --- |
+| Everything moving | The full look | 1.4 W | 14% + 3% |
+| `leet fast on` | The same look, standing still | 0.1 W | 4% + 2% |
+| `leet fast max` | A plain look; everything rests until you use it | 0.07 W | 2% + 0.2% |
+
+<sub>Measured on one MacBook Air (M4) with seven tool bars open. The last column is the share of one processor core for the tool bars and the Mac helper. Your computer, theme and number of windows will give other numbers. Before the shader was rewritten in December 2026, the full look took 3.1 W.</sub>
+
+- On a Mac, `leet fast battery` saves whenever you unplug, `leet fast max battery` does the same with the most saving, and `leet fast never` turns the automatic part off.
+- A small window offers this when you unplug. Tick *Don't show this again*, or use `leet fast ask off`.
+- The battery and the time it will be empty are next to Claude's session, week and context meters.
+- Tool bars in other tabs and windows stand still, and so does everything while you use another app.
+
 ## What works where
 
 | | Mac | Linux | Windows | Android | iPhone |
@@ -150,7 +168,7 @@ The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Wi
 | Squares for icons | `brew install --cask font-hack-nerd-font`, then reopen Ghostty |
 | No close buttons or tab menu | System Settings → Privacy & Security → Accessibility → turn on Ghostty, then reopen it |
 | "Skipped: install Apple's command line tools" | `xcode-select --install`, then `./install.sh` again |
-| Slow or warm | `leet fast on` |
+| Slow, warm, or a short battery life | `leet fast on`, or `leet fast max` |
 
 <details>
 <summary><b>More than one computer</b></summary>

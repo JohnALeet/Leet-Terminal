@@ -45,7 +45,9 @@ Looks
   leet widgets                    how the buttons on the bar look: effect, border, letters, colour
   leet glow up|down|reset         how strong the effect in the text box is
   leet kind NAME                  one kind of wallpaper, such as mining; again for all
-  leet fast on|off|battery        quicker, and saves power
+  leet fast on|off|battery|never  quicker, and saves power; by itself under 20% battery
+  leet fast max|max battery|normal
+                    the longest battery life: a plain look, and everything rests
   leet menu simple|full           a short or a full list of tools and settings
 Looking after it
   leet check [--fix]              test every button, key, page and computer
@@ -728,6 +730,11 @@ def bar():
     def resized(*_):
         dirty[0], look_at[0] = True, time.time() + 0.6
     signal.signal(signal.SIGWINCH, resized)
+    wake, woken = os.pipe()                                  # a new size ends the wait below at once
+    for f in (wake, woken):
+        os.set_blocking(f, False)
+    signal.set_wakeup_fd(woken, warn_on_full_buffer=False)
+    touched, helped, painted = time.time(), 0, 0                         # the last key or mouse movement; when the helper was looked at
 
     def needless():
         """The last block closed, or another bar opened in this tab at the same moment."""
@@ -751,10 +758,21 @@ def bar():
                 need[0] = len(states.waiting())
         return need[0]
 
-    calm = [False, 0]                                        # fast mode: the light stands still
+    unseen = [False, 0, 3.0]                                 # another tab or app is in front; when that was looked at; where the light stopped
+    def resting():
+        """leet-closer lists the terminals of the tab you are using. In all others the light waits, to save power."""
+        if time.time() - unseen[1] > 0.4:
+            unseen[1] = time.time()
+            try:
+                unseen[0] = me not in open(HOME + "/.cache/leet-blocks/in-sight").read().split()
+            except OSError:
+                unseen[0] = False
+        return unseen[0] and time.time() - touched > 0.4
+    calm = [False, 0, False]                                 # fast mode: the light stands still; and maximum saving
     def still():
-        if time.time() - calm[1] > 2:
-            calm[:] = settings().get("motion", "on") == "off", time.time()
+        if time.time() - calm[1] > 1:
+            s = settings()
+            calm[:] = "off" == s.get("motion", "on") or s.get("saver") == "on", time.time(), s.get("saver") == "on"
         return calm[0]
 
     last, dress = [None], [None, 0]
@@ -762,7 +780,7 @@ def bar():
         """The buttons, with a band of light rolling down across them."""
         rows, cols, _, _ = winsize(me)
         p, real = pitch(), time.time()
-        now = 3.0 if still() else real
+        now = unseen[2] = 3.0 if still() else unseen[2] if resting() else real
         wide = max(3, min(cols, 24))
         left = (cols - wide) // 2 + 1
         span = wide + p * len(shown())
@@ -871,8 +889,10 @@ def bar():
             if dirty[0]:
                 dirty[0] = False
                 draw(True)
-            else:
+                painted = time.time()
+            elif time.time() - painted > 3 or not resting():     # nothing moves while it rests; the number of waiting chats may
                 draw()
+                painted = time.time()
             now = time.time()
             if held and nav_since and now - nav_since > 0.45:   # resting on back or more turns the page
                 name = shown()[hover][0] if hover is not None and hover < len(shown()) else ""
@@ -885,7 +905,9 @@ def bar():
                     turn(-1)
             if now - checked > 5:
                 checked = now
-                keep_closer()
+                if now - helped > (60 if calm[2] else 30 if resting() else 5):
+                    helped = now
+                    keep_closer()
                 try:                                            # arranged in another window?
                     changed = os.path.getmtime(SETTINGS)
                 except OSError:
@@ -899,8 +921,15 @@ def bar():
                     if bar_pages() != pages:
                         pages, at[0], hover = bar_pages(), 0, None
                         dirty[0] = True
-            if not select.select([0], [], [], 0.07)[0]:   # 14 pictures a second
+            # 14 pictures a second; when the light stands still, one look now and then, and at once when you use it
+            rest = 0.07 if held or now - touched < 0.4 or not still() and not resting() else 0.5 if not still() else 0.3 if look_at[0] else 5 if calm[2] else 1.5
+            ready = select.select([0, wake], [], [], rest)[0]
+            if wake in ready:
+                with contextlib.suppress(BlockingIOError):
+                    os.read(wake, 512)
+            if 0 not in ready:
                 continue
+            touched = time.time()
             data = os.read(0, 4096).decode("utf-8", "ignore")
             if held and data == "\x1b":                        # Esc: put it back
                 drop(False)
@@ -1149,6 +1178,7 @@ FAST = {  # part: (in words, what it saves, what it sets, on at first?)
     "helper": ("Calmer helper", "The x and the title bar buttons follow the window a little later.", {"helper-speed": ("normal", "slow")}, True),
     "ticker": ("Running line of keys", "The moving line under the usage meter.", {"ticker": ("on", "off")}, True),
     "effects": ("All borders and glow", "No shader at all. The plainest and the lightest.", {"effects": ("on", "off")}, False),
+    "saver": ("Maximum saving", "The longest battery life: a plain look, and everything rests until you use it. Also: leet fast max.", {"saver": ("off", "on")}, False),
     "wallpaper": ("Wallpaper", "A plain background.", {"wallpaper": ("normal", "off")}, False),
     "recent": ("Last chats", "The list of chats in a new terminal.", {"recent": ("on", "off")}, False),
     "context": ("Explaining cards", "The cards in Claude, and the small questions that fill them.", {"context": ("on", "off")}, False),
@@ -1158,24 +1188,50 @@ FAST = {  # part: (in words, what it saves, what it sets, on at first?)
 def fast_parts(s):
     return [p for p in s.get("fast-parts", ",".join(p for p, x in FAST.items() if x[3])).split(",") if p in FAST]
 
-def on_battery():
-    if sys.platform != "darwin":
-        return any(open(p).read().strip() == "Discharging" for p in glob.glob("/sys/class/power_supply/BAT*/status"))
-    return "Battery Power" in subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True).stdout
+LOW = 20                                                    # percent: under this, fast mode turns on by itself
+def battery():
+    """(running on the battery?, percent or None if there is no battery)"""
+    if os.environ.get("LEET_BATTERY"):                     # for tests: "battery 15" or "power 80"
+        how, pct = os.environ["LEET_BATTERY"].split()
+        return how == "battery", int(pct)
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        if sys.platform == "darwin":
+            said = subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+            pct = re.search(r"InternalBattery.*?(\d+)%", said)
+            return bool(pct) and "'Battery Power'" in said, int(pct[1]) if pct else None
+        for p in glob.glob("/sys/class/power_supply/BAT*"):
+            return open(p + "/status").read().strip() == "Discharging", int(open(p + "/capacity").read())
+    return False, None
 
-def fast(want="", part=""):
-    """leet fast [on|off|battery]  |  leet fast PART: leave a part out, or take it in."""
+def fast(want="", ask=""):
+    """leet fast [on|off|battery|low|never]  |  leet fast PART: leave a part out, or take it in.
+    By itself: battery = whenever unplugged, off or low = only under 20%, never = not even then.
+    leet fast max [battery|low]: the same, saving as much as possible; leet fast normal goes back.
+    leet fast ask on|off: the window that asks when you unplug."""
     s = settings()
     mode, active, parts = s.get("fast", "off"), s.get("fast-now", "off") == "on", fast_parts(s)
     new = list(parts)
-    if want in ("on", "off", "battery"):
-        mode = want
+    if want == "ask":
+        if ask not in ("on", "off"):
+            sys.exit("leet: say leet fast ask on, or leet fast ask off")
+        save_setting("fast-ask", ask)
+        return "The question when you unplug: " + ask
+    if want in ("on", "off", "low", "battery", "never"):
+        mode = "off" if want == "low" else want
+    elif want in ("max", "normal"):
+        new = [p for p in FAST if p in parts and p != "saver" or p == "saver" and want == "max"]
+        if want == "max":
+            if ask not in ("", "on", "battery", "low"):
+                sys.exit("leet: say leet fast max, leet fast max battery or leet fast max low")
+            mode = {"": "on", "low": "off"}.get(ask, ask)
     elif want in FAST:
         new = [p for p in FAST if (p in parts) != (p == want)]
     elif want not in ("", "again"):
-        sys.exit("leet: fast can be on, off or battery, or one of its parts: " + ", ".join(FAST))
-    now = mode == "on" or mode == "battery" and on_battery()
-    change = {"fast": mode, "fast-now": "on" if now else "off", "fast-parts": ",".join(new) or "none"}
+        sys.exit("leet: fast can be on, off, battery, low or never, or one of its parts: " + ", ".join(FAST))
+    unplugged, pct = battery()
+    low = unplugged and pct is not None and pct < LOW
+    now = mode == "on" or mode != "never" and low or mode == "battery" and unplugged
+    change = {"fast": mode, **({"fast-auto": mode} if mode != "on" else {}), **({"fast-ask": "off"} if ask == "noask" else {}), "fast-now": "on" if now else "off", "fast-parts": ",".join(new) or "none"}
     if active and (not now or new != parts):               # give back what it changed, but not what you changed since
         for p in parts:
             for key, (first, quick) in FAST[p][2].items():
@@ -1188,10 +1244,13 @@ def fast(want="", part=""):
                 change[key] = quick
     if any(s.get(k) != v for k, v in change.items()):
         save_settings(change)
-        if any(s.get(k) != change[k] for k in ("motion", "effects", "wallpaper") if k in change):
+        if any(s.get(k) != change[k] for k in ("motion", "effects", "wallpaper", "saver") if k in change):
             themes().apply(save_setting)
             background()
-    return "Fast mode: " + {"on": "on", "off": "off", "battery": "on battery only" + (", so on now" if now else ", so off now")}[mode]
+    if mode == "off" and low:
+        return f"Fast mode: on, the battery is under {LOW}%. To stop that: leet fast never"
+    return "Fast mode: " + {"on": "on", "off": f"off, until the battery is under {LOW}%", "never": "off, also when the battery is low",
+                            "battery": "on battery only" + (", so on now" if now else ", so off now")}[mode]
 
 def glow(way):
     """The text box's effect: brighter, dimmer or as it was."""
@@ -1267,7 +1326,7 @@ def toggle(what, tty_=""):
         save_look("pin", open(BG_NOW).read().split()[0])
         return "This wallpaper stays"
     if what == "fast":
-        return fast("off" if s.get("fast-now", "off") == "on" else "on")
+        return fast(s.get("fast-auto", "off") if s.get("fast") == "on" else "off" if s.get("fast-now", "off") == "on" else "on")   # back to when it turns on by itself
     if what == "light":
         if s.get("theme", "pixel") == "leet":
             return "Leet is always dark"
@@ -1351,6 +1410,13 @@ def background(skip=0):
         old = open(BG_NOW).read()
     except FileNotFoundError:
         old = ""
+    if settings().get("saver") == "on" and old and not skip and sys.platform == "darwin":
+        new = re.sub(r"\A(\S+) \S+", r"\1 0.00", old)       # the same picture, unseen, until maximum saving ends
+        if new != old:
+            with open(BG_NOW + ".new", "w") as f:
+                f.write(new)
+            os.replace(BG_NOW + ".new", BG_NOW)
+        return old.split()[0]
     L, rows = themed(), pictures()
     s = L["s"]
     m = re.search(r"^skipped (-?\d+)", old, re.M)
@@ -1361,7 +1427,7 @@ def background(skip=0):
         save_look("pin", "-")
     elif pin != "-" and os.path.exists(BG_DIR + pin):
         name, strength = pin, dict(rows).get(pin, strength)
-    k = 0 if s.get("reading") == "on" else STRENGTH.get(s.get("wallpaper", "normal"), 1)
+    k = 0 if s.get("reading") == "on" or s.get("saver") == "on" else STRENGTH.get(s.get("wallpaper", "normal"), 1)
     k *= L["k"]
     if k != 1:
         strength = f"{min(.5, float(strength) * k):.2f}"
@@ -1376,7 +1442,7 @@ def background(skip=0):
         t = themes()
         now = t.effective(settings())
         look = t.choose(now)
-        calm = now.get("reading", "off") == "on" or now.get("effects", "on") == "off"
+        calm = now.get("reading", "off") == "on" or now.get("effects", "on") == "off" or now.get("saver") == "on"
         moves = now.get("motion", "on") != "off" and not calm
         picture = BG_DIR + f"shader/{name[:-4]}.glsl" if moves else ""    # moves the picture; see animate.py
         shader = shader_now.make(picture, {**t.dressed(now, look)[0]["shader"], **t.embers(now, look), "FX": t.fx.code(t.chosen(now) or ["fire"]), **({"EMBERS": "0.0"} if calm else {})})
@@ -1456,10 +1522,10 @@ def main():
                 background()
             print("Wallpapers: " + (", ".join(chosen_kinds(themes().effective(settings()))) or "all kinds"))
         elif cmd == "fast":
-            print(fast("".join(sys.argv[2:3])))
+            print(fast("".join(sys.argv[2:3]), "".join(sys.argv[3:4])))
             for p, (words, about, _, _) in FAST.items():
                 print(f"  {'●' if p in fast_parts(settings()) else '○'} {p:<10} {words}. {about}")
-            print("\n  leet fast on | off | battery     leet fast PART: take a part in, or leave it out. ● is turned down in fast mode.")
+            print("\n  leet fast on | off | battery | never     leet fast max | max battery | normal     leet fast PART: take a part in, or leave it out. ● is turned down in fast mode.\n  Under 20% battery it turns on by itself, except with never.     leet fast ask on | off: the question when you unplug.")
         elif cmd in ("glow", "kind", "last"):
             print(last_chat() if cmd == "last" else glow("".join(sys.argv[2:3])) if cmd == "glow" else only(" ".join(sys.argv[2:])) if "".join(sys.argv[2:3]) in KINDS else "The kinds: " + ", ".join(KINDS))
         elif cmd == "recover-list":                       # the key: what was cut off, or your last chat

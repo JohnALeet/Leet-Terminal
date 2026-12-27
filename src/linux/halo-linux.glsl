@@ -36,7 +36,8 @@ bool solid(vec2 p) { return ink(p) > 0.35; }
 
 bool lineAt(float x, float y, float h, float slack) {
     bool on = false;
-    for (float k = -slack; k <= slack && !on; k += 1.0) on = solid(vec2(x, y + k));
+    float by = h > 30.0 ? 2.0 : 1.0;                        // lines are two pixels thick on a sharp screen
+    for (float k = -slack; k <= slack && !on; k += by) on = solid(vec2(x, y + k));
     return on && !solid(vec2(x, y - h * 0.32)) && !solid(vec2(x, y + h * 0.32));
 }
 // Is this row a line across the screen, as above and below Claude's text box?
@@ -44,6 +45,11 @@ bool rule(float y, float h, float slack, float from, float to) {
     for (int i = 0; i < 5; i++)
         if (!lineAt(from + (to - from) * (0.08 + 0.17 * float(i)), y, h, slack)) return false;
     return true;
+}
+// The nearest such line, from a to b rows below y (above, if h is negative). 0 = none.
+int lineNear(float y, float h, int a, int b, float from, float to) {
+    for (int i = a; i <= b; i++) if (rule(y + h * float(i), abs(h), 3.0 + float(i) * 0.5, from, to)) return i;
+    return 0;
 }
 // Is anything written in this cell?
 bool cell(float x, float y, float w, float h) {
@@ -119,26 +125,44 @@ vec4 typing(vec4 under, vec4 c, vec2 p) {
     DP = DEEP[MINE]; FR = FIRE[MINE]; TP = TIP[MINE];
     float top = iCurrentCursor.y - tall, mid = iCurrentCursor.y - tall * 0.5;
     if (abs(p.y - mid) > h * (float(MOST) + 1.0)) return under;
+    float right = iResolution.x - PAD - 8.0, first = PAD + mod(iCurrentCursor.x - PAD, w);
+    float edge = first + w * (floor((right - first) / w) - 1.0);
     vec3 shown = mix(FR, TP, 0.35);                     // accent itself is needed to tell the cursor from letters
 
     // How many rows of the box are above and below the cursor's?
     int up = 0, down = 0;
     bool box = false;
-    float right = iResolution.x - PAD - 8.0, first = PAD + mod(iCurrentCursor.x - PAD, w);
     float from = PANES ? edgeOf(-1.0, w, top, tall) : 0.0, to = PANES ? edgeOf(1.0, w, top, tall) : iResolution.x;
     if (p.x < from || p.x > to) return under;          // another block
     if (PANES) {                                       // where this block's letters begin and end
         float x0 = from > 0.0 ? from + w * 0.5 : PAD;
         first = x0 + mod(iCurrentCursor.x - x0 + w * 0.02, w);
         if (to < iResolution.x) right = to - w * 0.5 - 2.0;
+        edge = first + w * (floor((right - first) / w) - 1.0);
     }
     {
-        for (int i = 1; i <= MOST && up == 0; i++) if (rule(mid - h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) up = i;
-        if (up > 0) for (int i = 1; i <= MOST && down == 0; i++) if (rule(mid + h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) down = i;
+        // This runs for every pixel of every frame, so most of them must be done after a few looks at the screen.
+        // away: how many rows this pixel is from the cursor's. It only matters if the box reaches that far.
+        int away = int(ceil(abs(p.y - mid) / h - 0.5));
+        if (away > 0) {
+            if (p.x < first - 10.0 || p.x > right + 1.0) return under;
+            float dir = p.y < mid ? -h : h;
+            if (!cell(edge, p.y < mid ? mid - h : mid, w, h)) {   // not a long command line, so only a box between two lines
+                if (lineNear(mid, dir, 1, min(2, away), from + w, to - w) > 0) return under;      // a line before we get here: outside
+                int far = lineNear(mid, dir, away + 1, MOST, from + w, to - w);
+                if (far == 0 || lineNear(mid, dir, 3, away, from + w, to - w) > 0) return under;
+                int other = lineNear(mid, -dir, 1, MOST, from + w, to - w);
+                if (other == 0) return under;
+                up = p.y < mid ? far : other; down = p.y < mid ? other : far;
+            }
+        }
+        if (up == 0) {
+            up = lineNear(mid, -h, 1, MOST, from + w, to - w);
+            if (up > 0) down = lineNear(mid, h, 1, MOST, from + w, to - w);
+        }
         box = up > 0 && down > 0;
         if (!box) {                                          // a command line: rows above that are full to the edge belong to it
             up = down = 1;
-            float edge = first + w * (floor((right - first) / w) - 1.0);
             for (int i = 1; i <= MOST; i++) { if (!cell(edge, mid - h * float(i), w, h)) break; up = i + 1; }
             for (int i = 0; i <= MOST; i++) { if (!cell(edge, mid + h * float(i), w, h)) break; down = i + 2; }
         }

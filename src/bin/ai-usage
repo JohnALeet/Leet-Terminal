@@ -9,7 +9,7 @@ The limit percentages are the ones Claude Code itself reports to its status line
 Token counts are added up from Claude Code's transcripts on this Mac; nothing is
 sent anywhere, and only counts are kept, never text.
 """
-import glob, json, os, re, select, shutil, signal, sqlite3, sys, termios, time, tty
+import glob, json, os, re, select, shutil, signal, sqlite3, subprocess, sys, termios, time, tty
 
 HOME = os.path.expanduser("~")
 STORE = HOME + "/.cache/ai-usage"
@@ -179,13 +179,37 @@ def compacts(d):
 
 plain = lambda s: re.sub(r"\x1b\[[0-9;]*m", "", s)
 
-def thin(p, width):
+def thin(p, width, c=None):
     """A thin line, filled as far as the percentage."""
     n = min(width, max(1 if p > 0 else 0, round(p / 100 * width)))
-    return rgb(colour(p), "━" * n) + rgb((62, 71, 64), "━" * (width - n))
+    return rgb(c or colour(p), "━" * n) + rgb((62, 71, 64), "━" * (width - n))
 
-def head(label, p, width):
-    return rgb(WHITE, label) + " " + thin(p, width) + " \x1b[1m" + rgb(colour(p), f"{p:.0f}%") + "\x1b[22m"
+def head(label, p, width, c=None):
+    return rgb(WHITE, label) + " " + thin(p, width, c) + " \x1b[1m" + rgb(c or colour(p), f"{p:.0f}%") + "\x1b[22m"
+
+def battery():
+    """(percent, words, their colour, the bar's colour), or None without a battery."""
+    try:
+        if sys.platform == "darwin":
+            said = os.environ.get("LEET_PMSET") or subprocess.run(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+            m = re.search(r"InternalBattery.*?(\d+)%; ([^;]+);(?: (\d+):(\d+) remaining)?", said)
+            if not m:
+                return None
+            pct, state, left = int(m[1]), m[2].strip(), (int(m[3]) * 60 + int(m[4])) * 60 if m[3] else 0
+        else:
+            at = glob.glob("/sys/class/power_supply/BAT*")[0] + "/"
+            get = lambda *names: next((int(open(at + n).read()) for n in names if os.path.exists(at + n)), 0)
+            pct, state = get("capacity"), open(at + "status").read().strip().lower()
+            have, full, pace = get("energy_now", "charge_now"), get("energy_full", "charge_full"), abs(get("power_now", "current_now"))
+            left = (have if state == "discharging" else full - have) / pace * 3600 if pace else 0
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+    c = RED if pct < 20 else AMBER if pct < 40 else GREEN
+    if state == "discharging":
+        return pct, f"empty {clock(time.time() + left)} ({span(left)})" if left else "working out the time left", c if left and pct < 40 else SOFT, c
+    if state == "charging" and left:
+        return pct, f"full in {span(left)}", SOFT, c
+    return pct, "charging" if state == "charging" else "plugged in, full" if pct >= 100 or state in ("charged", "full") else "plugged in", SOFT, c
 
 def prospect(resets, cap, end):
     """(words, colour): when it resets, and whether the cap comes first."""
@@ -218,23 +242,28 @@ def statusline():
     for name, (label, _) in WINDOWS.items():
         w = limit(db, name)
         if w:
-            cells.append((label, w[0]) + prospect(w[1], w[3], w[4]))
+            cells.append((label, w[0]) + prospect(w[1], w[3], w[4]) + (None,))
     if not cells:
         print(rgb(SOFT, "Limits appear after Claude's first reply"))
     p = (d.get("context_window") or {}).get("used_percentage")
     if p is not None:
-        cells.append(("Context", p, "at 100%, chat is summarized" if compacts(d) else "at 100%, type /compact", SOFT))
-    wide = [max(27, len(words)) for _, _, words, _ in cells]
-    if cells and sum(wide) + 3 * (len(cells) - 1) <= cols:    # side by side: a line of bars, a line of words
-        bars = [head(n, p, w - len(n) - len(f"{p:.0f}%") - 2) for (n, p, _, _), w in zip(cells, wide)]
-        print("   ".join(bars))
-        print("   ".join(rgb(c, t) + " " * (w - len(t)) for (_, _, t, c), w in zip(cells, wide)))
+        cells.append(("Context", p, "at 100%, chat is summarized" if compacts(d) else "at 100%, type /compact", SOFT, None))
+    b = battery()
+    if b:
+        cells.append(("Battery",) + b)
+    fits = lambda row: sum(max(27, len(c[2])) for c in row) + 3 * (len(row) - 1) <= cols
+    rows = [cells] if fits(cells) else [cells[:2], cells[2:]] if len(cells) == 4 and sum(max(27, len(cells[i][2]), len(cells[i + 2][2])) for i in (0, 1)) + 3 <= cols else []
+    if rows:                                               # side by side, or two and two: a line of bars, a line of words
+        for row in rows:
+            wide = [max(27, *(len(r[i][2]) for r in rows)) for i in range(len(row))]
+            print("   ".join(head(n, p, w - len(n) - len(f"{p:.0f}%") - 2, bar) for (n, p, _, _, bar), w in zip(row, wide)))
+            print("   ".join(rgb(c, t) + " " * (w - len(t)) for (_, _, t, c, _), w in zip(row, wide)))
     else:                                                  # narrow: a line for each
-        for n, p, t, c in cells:
+        for n, p, t, c, own in cells:
             if len(t) > cols - 19:
                 t = t.replace("resets ", "").replace("chat is ", "").split(" (")[0]
             bar = max(3, min(10, cols - 14 - len(t) - 1))
-            print(head(f"{n:<7}", p, bar) + " " * (5 - len(f"{p:.0f}%")) + rgb(c, t[:max(0, cols - 14 - bar)]))
+            print(head(f"{n:<7}", p, bar, own) + " " * (5 - len(f"{p:.0f}%")) + rgb(c, t[:max(0, cols - 14 - bar)]))
 
 def page(db, cols):
     now, out = time.time(), []

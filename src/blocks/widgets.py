@@ -163,7 +163,7 @@ def hsv(hue, s, v): return tuple(255 * c for c in colorsys.hsv_to_rgb(hue / 360 
 def style():
     """What the settings and the wallpaper ask for: dict(fills, border, letters, colours...)."""
     s = themes.effective(themes.settings()); look = themes.choose(s); light = look.endswith("-light"); name = themes.picture() or look
-    calm = s.get("reading", "off") == "on" or s.get("effects", "on") == "off"
+    calm = s.get("reading", "off") == "on" or s.get("effects", "on") == "off" or s.get("saver") == "on"
     kind = "Peaceful"
     try:
         kind = themes.fx.ALL[(themes.chosen({**s, "fast": "off", "textbox-effect": "auto"}) or ["silk"])[0]][3]

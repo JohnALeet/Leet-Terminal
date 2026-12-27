@@ -258,7 +258,7 @@ def apply(save):
     """Write the look the settings ask for, and have Ghostty read it. save(name, value) keeps a setting."""
     s = settings()
     look = choose(effective(s))
-    calm = s.get("reading", "off") == "on" or s.get("effects", "on") == "off"                 # reading mode: no borders, no glow
+    calm = s.get("reading", "off") == "on" or s.get("effects", "on") == "off" or s.get("saver") == "on"      # reading mode, maximum saving: no borders, no glow
     moving = "false" if s.get("motion", "on") == "off" else "true"
     L, hue = dressed(effective(s), look)
     if s.get("scheme-hue", "-") != hue:

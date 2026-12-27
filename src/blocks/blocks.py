@@ -929,7 +929,10 @@ class Settings(Page):
         group("Your saved looks", "Keeps the theme, light or dark, and the wallpaper you see now.", [("+ Save what I have now", ("theme", "save"), False)] + [(n, ("theme", n), False) for n in mine] + [(f"× {n}", ("theme", "forget", n), False) for n in mine])
         group("Try a look for a minute", "It goes back by itself, unless you choose it in that time.", [(n, ("theme", "try", n), False) for n in mine + ["clean", "leet", "pixel"]])
         fm, parts = s.get("fast", "off"), W.fast_parts(s)
-        group("Fast mode (Cmd Option S)", "Quicker, and easier on the battery. With battery it turns on when you unplug, and off again.", [(n, ("fast", v), v == fm) for n, v in (("On", "on"), ("Off", "off"), ("On battery", "battery"))])
+        group("Fast mode (Cmd Option S)", "Quicker, and easier on the battery. It turns on by itself under 20% battery, or whenever you unplug, or never.", [(n, ("fast", v), v == fm) for n, v in (("On", "on"), ("When battery is low", "off"), ("When unplugged", "battery"), ("Never", "never"))])
+        group("How much it saves", "Most: a plain look, and everything rests until you use it.", [("Normal", ("fast", "normal"), "saver" not in parts), ("Most", ("fast", "saver") if "saver" not in parts else ("fast", "again"), "saver" in parts)])
+        ask = s.get("fast-ask", "on")
+        group("Ask when I unplug", "A small window that offers fast mode.", [(n, ("fast", "ask", v), v == ask) for n, v in (("On", "on"), ("Off", "off"))])
         group("What fast mode turns down", "Click to choose. ● is turned down while fast mode is on, and comes back afterwards.", [(x[0], ("fast", p), p in parts) for p, x in W.FAST.items()])
         for p, x in W.FAST.items():
             full and rows.insert(-1, ([(cut(f"  {x[0]}: {x[1]}", w), DIM)], None))
@@ -1020,7 +1023,7 @@ class Settings(Page):
             self.leet.save_look("pin", "-")
             self.leet.background()
         elif a[0] == "fast":
-            self.say(self.leet.fast(a[1]))
+            self.say(self.leet.fast(*a[1:]))
         elif a[0].startswith("widget-"):
             self.leet.save_look(*a)
         elif a[0] in ("textbox", "textbox-effect", "scheme"):

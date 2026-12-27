@@ -28,7 +28,7 @@ The full set is on the Mac. See [what works where](../README.md#what-works-where
 | Run the project's tests each time an AI finishes | `leet tests on` |
 | Explain the command that just failed | `why`, or `Cmd Shift E` |
 | Pass a chat to another AI | `leet handover` |
-| Claude's session, week and context use, and when you would reach a limit | Under each Claude prompt, or `leet usage` |
+| Claude's session, week and context use, when you would reach a limit, and when the battery will be empty | Under each Claude prompt, or `leet usage` |
 | Claude Code: cards that explain prompts, files and commands | Point at one |
 | Claude Code: Stop, Steer, Go on, Edit and Delete | Under your last prompt |
 
@@ -79,7 +79,10 @@ The full set is on the Mac. See [what works where](../README.md#what-works-where
 | --- | --- |
 | Test every button, key, page and computer | `leet check` |
 | Update your other computers, or give them the same look | `leet update`, `leet update look` |
-| Save power | `leet fast on` |
+| Save power now, or as much as possible | `leet fast on`, `leet fast max` |
+| Save power whenever you unplug, or never by itself (under 20% battery it always does otherwise) | `leet fast battery`, `leet fast never` |
+| Go back to normal saving, or to the full look | `leet fast normal`, `leet fast off` |
+| The question when you unplug a Mac | `leet fast ask on`, `leet fast ask off` |
 | Reading mode: calmer, without the moving parts | `Cmd Opt R` |
 | Change the shortcut keys | Edit `~/.config/ghostty/leet-keys` |
 | Shorter lists of tools and settings | `leet menu simple` |

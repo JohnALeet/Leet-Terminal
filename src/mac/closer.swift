@@ -283,7 +283,7 @@ func ghosttyApp() -> NSRunningApplication? {
 /// One picture behind each whole Ghostty window. Ghostty is half see-through, so
 /// all its blocks lie on top of the same picture.
 final class Backdrops {
-    private var windows: [Int: NSWindow] = [:], picture: (NSImage, Float)?, frames: [CGImage] = [], stamp: Date?, base = NSColor(white: 17 / 255, alpha: 1).cgColor
+    private var windows: [Int: NSWindow] = [:], moving = true, picture: (NSImage, Float)?, frames: [CGImage] = [], stamp: Date?, base = NSColor(white: 17 / 255, alpha: 1).cgColor
     private let folder = NSHomeDirectory() + "/.config/ghostty/backgrounds/"
 
     private func load() -> Bool {        // true if the picture has changed
@@ -298,7 +298,7 @@ final class Backdrops {
         // The moving version, made by animate.py: a loop at 8 frames a second.
         let loop = folder + "moving/" + (part[0] as NSString).deletingPathExtension + ".webp"
         let now = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-        if let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: loop) as CFURL, nil) {
+        if moving, strength > 0, let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: loop) as CFURL, nil) {
             frames = (0..<CGImageSourceGetCount(s)).compactMap { CGImageSourceCreateImageAtIndex(s, $0, now) }
         } else { frames = [] }
         return true
@@ -341,6 +341,9 @@ final class Backdrops {
     }
 
     func update() {
+        // Fast mode: the wallpaper stands still too. (It is read again when that changes.)
+        let moves = setting("motion", "on") == "on" && setting("saver", "off") != "on"
+        if moves != moving { moving = moves; stamp = nil }
         if load() { windows.values.forEach { paint($0, fade: true) } }
         _ = ghosttyApp()
         // Every running copy: Ghostty.app and Leet Terminal.app share the app ID, and both may be open.
@@ -791,7 +794,85 @@ final class Clips {
     }
 }
 
+/// (running on the battery?, percent), or nil without a battery.
+func batteryNow() -> (unplugged: Bool, percent: Int)? {
+    guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+    for s in list {
+        guard let d = IOPSGetPowerSourceDescription(info, s)?.takeUnretainedValue() as? [String: Any], d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+              let now = d[kIOPSCurrentCapacityKey] as? Int, let most = d[kIOPSMaxCapacityKey] as? Int, most > 0 else { continue }
+        return (d[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue, Int((Double(now) / Double(most) * 100).rounded()))
+    }
+    return nil
+}
+
+/// A button that works with the first click, also while another window is in use.
+final class ReadyButton: NSButton { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+
+/// Asks, when the Mac is unplugged, when fast mode should turn on. It never takes the keyboard.
+final class BatteryWindow: NSPanel {
+    private let quiet = ReadyButton(checkboxWithTitle: "Don’t show this again", target: nil, action: nil)
+    private let ways = ["battery", "low", "never"]
+
+    init(_ percent: Int) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 470, height: 200), styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        title = "Running on battery"; titlebarAppearsTransparent = true; titleVisibility = .hidden; isMovableByWindowBackground = true
+        level = .floating; isReleasedWhenClosed = false; hidesOnDeactivate = false; becomesKeyOnlyIfNeeded = true
+        for b in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        if themeColour("background", .black).brightnessComponent < 0.5 { appearance = NSAppearance(named: .darkAqua) }
+        let head = NSTextField(labelWithString: "Running on battery, \(percent)% left"); head.font = .systemFont(ofSize: 16, weight: .semibold)
+        let about = NSTextField(wrappingLabelWithString: "Leet fast battery can make a charge last much longer: the moving light stands still, and the helpers look less often. When should it turn on by itself?")
+        about.font = .systemFont(ofSize: 13); about.textColor = NSColor.labelColor.withAlphaComponent(0.85); about.preferredMaxLayoutWidth = 422
+        let mode = setting("fast-auto", setting("fast", "off")), now = mode == "off" || mode == "on" ? "low" : mode
+        let row = NSStackView(views: zip(["When unplugged", "When battery is low", "Never"], ways).enumerated().map { i, w in
+            let b = ReadyButton(title: w.0, target: self, action: #selector(choose(_:))); b.tag = i; b.bezelStyle = .rounded; b.controlSize = .large
+            if w.1 == now { b.bezelColor = themeColour("cursor-color", .controlAccentColor); b.setAccessibilityHelp("What it is set to now") }
+            return b
+        })
+        row.spacing = 8
+        let small = NSTextField(labelWithString: "Low means under 20%. Never turns that off too. Change it later in leet settings.")
+        small.font = .systemFont(ofSize: 11); small.textColor = NSColor.labelColor.withAlphaComponent(0.7)
+        let all = NSStackView(views: [head, about, row, small, quiet]); all.orientation = .vertical; all.alignment = .leading; all.spacing = 12
+        all.edgeInsets = NSEdgeInsets(top: 34, left: 24, bottom: 20, right: 24)
+        let v = NSVisualEffectView(); v.material = .menu; v.state = .active; contentView = v
+        all.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(all)
+        NSLayoutConstraint.activate([all.topAnchor.constraint(equalTo: v.topAnchor), all.bottomAnchor.constraint(equalTo: v.bottomAnchor), all.leadingAnchor.constraint(equalTo: v.leadingAnchor), all.trailingAnchor.constraint(equalTo: v.trailingAnchor), v.widthAnchor.constraint(equalToConstant: 470)])
+        setContentSize(v.fittingSize)
+        let s = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        setFrameTopLeftPoint(NSPoint(x: s.maxX - frame.width - 16, y: s.maxY - 16))
+    }
+
+    static func run(_ args: [String]) {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")
+        p.arguments = ["fast"] + args; p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+    @objc func choose(_ b: NSButton) { BatteryWindow.run([ways[b.tag]] + (quiet.state == .on ? ["noask"] : [])); orderOut(nil) }
+    /// Closed without an answer: nothing changes, but the little box still counts.
+    override func close() { if quiet.state == .on { BatteryWindow.run(["ask", "off"]) }; super.close() }
+}
+
+/// Fast mode by itself: when the battery is low, or whenever the Mac is unplugged.
+final class Power {
+    private var unplugged: Bool?, low: Bool?, window: BatteryWindow?
+    func look() {
+        guard let b = batteryNow() else { return }
+        let isLow = b.unplugged && b.percent < 20, was = unplugged
+        if b.unplugged == was, isLow == low { return }
+        unplugged = b.unplugged; low = isLow
+        BatteryWindow.run(["again"])
+        if !b.unplugged { window?.orderOut(nil); window = nil }
+        else if was == false, setting("fast-ask", "on") == "on", setting("fast", "off") != "on" { window = BatteryWindow(b.percent); window?.orderFrontRegardless() }
+    }
+    func watch() {
+        look()
+        let me = Unmanaged.passUnretained(self).toOpaque()                       // it lives as long as the helper
+        if let s = IOPSNotificationCreateRunLoopSource({ Unmanaged<Power>.fromOpaque($0!).takeUnretainedValue().look() }, me)?.takeRetainedValue() { CFRunLoopAddSource(CFRunLoopGetMain(), s, .commonModes) }
+    }
+}
+
 final class Closer: NSObject, NSApplicationDelegate {
+    let power = Power()
     let clips = Clips()
     var buttons: [NSPanel] = [], grips: [NSPanel] = [], dragging: Timer?, shown: [Pane] = [], busy = false, tap: CFMachPort?, tabs: NSPanel?, titleBar = CGRect.zero, barIsOpen = false, backdrops = Backdrops(), leetKeys = LeetKeys(), moving: Timer?, waking: CGPoint?, pressed = CGPoint.zero
 
@@ -806,23 +887,20 @@ final class Closer: NSObject, NSApplicationDelegate {
             let last = ghosttyPID
             if ghosttyApp() == nil, last == 0 || kill(last, 0) != 0 { note("stopped: Ghostty quit"); exit(0) }
         }
-        var turn = 0
-        let t = Timer(timeInterval: 0.15, repeats: true) { _ in
-            turn += 1
-            if turn % 4 != 0, slowly { return }                    // fast mode: look less often
-            self.update()
+        // Fast mode looks less often, and maximum saving hardly at all: a click or another app in front is noticed at once anyway.
+        func again() {
+            let every = setting("saver", "off") == "on" ? 2 : slowly ? 0.6 : 0.15
+            let t = Timer(timeInterval: every, repeats: false) { _ in self.update(); again() }
+            t.tolerance = every / 5
+            RunLoop.main.add(t, forMode: .common)
         }
-        t.tolerance = 0.03
-        RunLoop.main.add(t, forMode: .common)
+        again()
         // A new background picture every half hour, or as set; `leet background` works out which.
-        var half = 0, plugged: String? = nil
+        var half = 0
         slowly = setting("helper-speed", "normal") == "slow"
         let pictures = Timer(timeInterval: 15, repeats: true) { _ in
             slowly = setting("helper-speed", "normal") == "slow"
-            if setting("fast", "off") == "battery" {                // fast mode by itself, when you unplug
-                let power = IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String?
-                if power != plugged { plugged = power; leet(["fast", "again"]) }
-            } else { plugged = nil }
+            if setting("saver", "off") == "on" { half = 0; return }
             let now = Int(Date().timeIntervalSince1970) / (60 * max(1, Int(setting("wallpaper-every", "30")) ?? 30))
             if now == half { return }
             half = now
@@ -831,6 +909,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             try? p.run()
         }
         RunLoop.main.add(pictures, forMode: .common); pictures.fire()
+        power.watch()
         // The Mac turned light or dark: a theme set to auto follows.
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { _ in
             if setting("theme-mode", "dark") == "auto" { leet(["theme", "again"]) }
@@ -1059,6 +1138,30 @@ final class Closer: NSObject, NSApplicationDelegate {
         return p
     }
 
+    /// Which terminals are in use: those in the front tab of the front window, and none while another app is in use.
+    /// The button bars read it (leet, "resting"): there is no use in moving light that nobody sees.
+    private var inSight = "?"
+    func tellBars(_ window: AXUIElement?, _ panes: Int) {
+        var now = ""
+        if let w = window {
+            func tabs(_ e: AXUIElement, _ depth: Int) -> [AXUIElement] {
+                if role(e) == "AXTabGroup" { return children(e).filter { role($0) == "AXRadioButton" } }
+                if depth < 3 { for c in children(e) where ["AXTabGroup", "AXToolbar"].contains(role(c)) { let t = tabs(c, depth + 1); if !t.isEmpty { return t } } }
+                return []
+            }
+            let t = tabs(w, 0)
+            now = "\(CFHash(w)) \(t.firstIndex { attr($0, "AXValue") as? Int == 1 } ?? -1) \(t.count) \(panes)"
+        }
+        if now == inSight { return }
+        inSight = now
+        let file = NSHomeDirectory() + "/.cache/leet-blocks/in-sight"
+        if now.isEmpty { try? "".write(toFile: file, atomically: true, encoding: .utf8); return }
+        DispatchQueue.global().async {
+            let seen = osa("tell application id \"com.mitchellh.ghostty\" to return tty of every terminal of selected tab of front window").replacingOccurrences(of: ", ", with: "\n")
+            DispatchQueue.main.async { if self.inSight == now, !seen.isEmpty { try? seen.write(toFile: file, atomically: true, encoding: .utf8) } }
+        }
+    }
+
     func update() {
         backdrops.update(); leetKeys.update()
         var now: [Pane] = [], edges: [CGRect] = [], window: AXUIElement?
@@ -1070,6 +1173,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             if let w = element(app, "AXFocusedWindow") { window = w; (now, edges) = layout(w) }
         }
         placeTabs(window, now)
+        if setting("motion", "on") == "on", setting("saver", "off") != "on" { tellBars(window, now.count) }
         clips.called(); clips.update(now)
         if !showGrips { edges = [] }
         if now.count < 2 { now = []; edges = [] }              // a lone block has the tab's own x
@@ -1166,6 +1270,14 @@ if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--picture" {   
     let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.frame.width) * 10, pixelsHigh: Int(v.frame.height) * 10, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r)
     try! r.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2])); exit(0)
+}
+// leet-closer battery-window FILE.png: a picture of the window that asks about fast mode, to check its looks.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "battery-window" {
+    _ = NSApplication.shared
+    let w = BatteryWindow(batteryNow()?.percent ?? 80), v = w.contentView!
+    v.layoutSubtreeIfNeeded()
+    if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[2])) }
+    exit(0)
 }
 // One copy only; outlives the shell that started it.
 let lock = open(NSTemporaryDirectory() + "leet-closer.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)

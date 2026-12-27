@@ -13,7 +13,8 @@ consts = cut("const vec3 TINT", "const float ROW") + cut("const float ROW", "\nf
 consts = consts.replace("const bool PANES = false;", "const bool PANES = true; ")
 tools = cut("bool solid(", "// Is there a line between blocks")
 tools = r(tools, ("bool rule(float y, float h, float slack) {", "bool rule(float y, float h, float slack, float from, float to) {"),
-          ("lineAt(iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.08 + 0.17 * float(i))", "lineAt(from + (to - from) * (0.08 + 0.17 * float(i))"))
+          ("lineAt(iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.08 + 0.17 * float(i))", "lineAt(from + (to - from) * (0.08 + 0.17 * float(i))"),
+          ("int lineNear(float y, float h, int a, int b) {", "int lineNear(float y, float h, int a, int b, float from, float to) {"), ("3.0 + float(i) * 0.5)) return i;", "3.0 + float(i) * 0.5, from, to)) return i;"))
 edge = """// Where the block with the cursor ends: at a line from top to bottom of the row, or at the window's edge.
 float edgeOf(float dir, float w, float top, float h) {
     float x = iCurrentCursor.x + w * 0.5;
@@ -31,10 +32,9 @@ vec3 eye(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 """
 fx = cut("float hash(vec2 p)", "vec4 typing(")
 ty = cut("vec4 typing(", "void mainImage(")
+ty = re.sub(r"(lineNear\(mid, [^()]*(?:\([^()]*\))?[^()]*)\)", r"\1, from + w, to - w)", ty)      # only inside this block
 ty = r(ty, ("accent = p3(raw);", "accent = raw;"), ("most - least < 0.12", "most - least < 0.05"),
-    ("    if (!PANES) {\n", "    float from = PANES ? edgeOf(-1.0, w, top, tall) : 0.0, to = PANES ? edgeOf(1.0, w, top, tall) : iResolution.x;\n    if (p.x < from || p.x > to) return under;          // another block\n    if (PANES) {                                       // where this block's letters begin and end\n        float x0 = from > 0.0 ? from + w * 0.5 : PAD;\n        first = x0 + mod(iCurrentCursor.x - x0 + w * 0.02, w);\n        if (to < iResolution.x) right = to - w * 0.5 - 2.0;\n    }\n    {\n"),
-    ("if (rule(mid - h * float(i), h, 3.0 + float(i) * 0.5)) up = i;", "if (rule(mid - h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) up = i;"),
-    ("if (rule(mid + h * float(i), h, 3.0 + float(i) * 0.5)) down = i;", "if (rule(mid + h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) down = i;"),
+    ("    if (!PANES) {\n", "    float from = PANES ? edgeOf(-1.0, w, top, tall) : 0.0, to = PANES ? edgeOf(1.0, w, top, tall) : iResolution.x;\n    if (p.x < from || p.x > to) return under;          // another block\n    if (PANES) {                                       // where this block's letters begin and end\n        float x0 = from > 0.0 ? from + w * 0.5 : PAD;\n        first = x0 + mod(iCurrentCursor.x - x0 + w * 0.02, w);\n        if (to < iResolution.x) right = to - w * 0.5 - 2.0;\n        edge = first + w * (floor((right - first) / w) - 1.0);\n    }\n    {\n"),
     ("    } else up = down = 1;\n", "    }\n"), (" && !(PANES && across(p, w, top, h))) {", ") {"),
     ("int prompt = bits.r * 16 + bits.g * 4 + bits.b;", "int prompt = 0;                                      // bash does not tell how wide the prompt is"),
     ("        ivec3 bits = ivec3(raw * 255.0 + 0.5) & 3;\n", ""),
