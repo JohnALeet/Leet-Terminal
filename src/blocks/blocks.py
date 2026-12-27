@@ -35,7 +35,7 @@ def tab(command, folder, blocks=""):
         more = f"; leet _blocks {blocks}" if blocks else ""
         inner = f"( {{ leet _solo 2>/dev/null && leet _start{more} }} <$TTY >/dev/null 2>&1 & ); {command}; exec /bin/zsh -l"
         return out("/usr/bin/osascript", "-e", """on run argv
-            tell application "Ghostty"
+            tell application id "com.mitchellh.ghostty"
               set cfg to new surface configuration
               set command of cfg to item 1 of argv
               set initial working directory of cfg to item 2 of argv
@@ -715,7 +715,7 @@ class Attach(Page):
                 f.write(text)
         elif self.target and sys.platform == "darwin":
             out("/usr/bin/osascript", "-e", """on run argv
-                tell application "Ghostty"
+                tell application id "com.mitchellh.ghostty"
                   repeat with x in terminals
                     if (id of x) is (item 1 of argv) then
                       input text (item 2 of argv) to x
@@ -822,7 +822,7 @@ class Attach(Page):
         f = new_file("txt")
         if sys.platform == "darwin":
             ok, s = out("/usr/bin/osascript", "-e", """on run argv
-                tell application "Ghostty"
+                tell application id "com.mitchellh.ghostty"
                   set o to ""
                   repeat with t in terminals of selected tab of front window
                     set o to o & (id of t) & character id 9 & (name of t) & linefeed
@@ -841,7 +841,7 @@ class Attach(Page):
         if sys.platform == "darwin":
             old = subprocess.run(["/usr/bin/pbpaste"], stdout=subprocess.PIPE).stdout
             out("/usr/bin/osascript", "-e", """on run argv
-                tell application "Ghostty"
+                tell application id "com.mitchellh.ghostty"
                   repeat with x in terminals
                     if (id of x) is (item 1 of argv) then perform action "write_screen_file:copy" on x
                   end repeat

@@ -44,7 +44,7 @@ def target_tty():
         t, id_ = "", sys.argv[2] if len(sys.argv) > 2 else ""
         if id_ and sys.platform == "darwin":
             ok, t = out("/usr/bin/osascript", "-e", """on run argv
-              tell application "Ghostty"
+              tell application id "com.mitchellh.ghostty"
                 repeat with x in terminals
                   if (id of x) is (item 1 of argv) then return tty of x
                 end repeat
@@ -64,7 +64,7 @@ def folder_now():
     t = target_tty()
     known = next((d["folder"] for d in states.all_() if d.get("tty") == t and os.path.isdir(d.get("folder", ""))), "")
     if not known and len(sys.argv) > 2 and sys.platform == "darwin":
-        ok, at = out("/usr/bin/osascript", "-e", 'on run argv\ntell application "Ghostty"\nrepeat with x in terminals\nif (id of x) is (item 1 of argv) then return working directory of x\nend repeat\nend tell\nreturn ""\nend run', sys.argv[2])
+        ok, at = out("/usr/bin/osascript", "-e", 'on run argv\ntell application id "com.mitchellh.ghostty"\nrepeat with x in terminals\nif (id of x) is (item 1 of argv) then return working directory of x\nend repeat\nend tell\nreturn ""\nend run', sys.argv[2])
         known = at.strip() if ok and os.path.isdir(at.strip()) else ""
     return known or os.getcwd()
 

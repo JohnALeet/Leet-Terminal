@@ -3,6 +3,7 @@
 #   ./install.sh            everything this computer can use
 #   ./install.sh --tools    only the commands (notes, git, attach, chats), for any terminal
 #   ./install.sh --check    say what is missing and change nothing
+#   ./install.sh --moving   also download the moving wallpapers (about 60 MB; Mac)
 # Files it would replace are first copied to ~/.leet-terminal-backup/DATE.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -16,23 +17,25 @@ case "$(uname -s)" in
   Linux) OS=linux; [ -n "${TERMUX_VERSION:-}" ] && OS=android ;;
   *) echo "This installer runs on macOS, Linux, Windows (inside WSL) and Android (inside Termux)."; exit 1 ;;
 esac
-case "$MODE" in all|--tools|--check) ;; *) echo "Use: ./install.sh [--tools | --check]"; exit 1 ;; esac
+case "$MODE" in all|--tools|--check|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --moving]"; exit 1 ;; esac
 FULL=1; if [ "$OS" = android ] || [ "$MODE" = --tools ]; then FULL=; fi
+MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-1/moving-wallpapers.tar.gz
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# ---- what is needed
-missing=()
+# ---- what is needed, and what only some blocks use
+missing=(); optional=()
 if [ "$OS" = mac ] && [ -n "$FULL" ]; then
   [ -d /Applications/Ghostty.app ] || missing+=("Ghostty: brew install --cask ghostty")
   have swiftc || missing+=("Apple's command line tools: xcode-select --install")
-  have node || missing+=("Node, for the web block: brew install node")
-  have btop || missing+=("btop, for sysinfo: brew install btop")
-  have yazi || missing+=("yazi, for files: brew install yazi")
+  have node || optional+=("Node, for the web block: brew install node")
+  have btop || optional+=("btop, for the sysinfo block: brew install btop")
+  have yazi || optional+=("yazi, for the files block: brew install yazi")
   ls ~/Library/Fonts /Library/Fonts 2>/dev/null | grep -qi HackNerdFont || missing+=("The font: brew install --cask font-hack-nerd-font")
 elif [ "$OS" = linux ] && [ -n "$FULL" ]; then
-  for c in tmux btop git; do have $c || missing+=("$c: sudo apt install $c   (or your system's way)"); done
-  have node || missing+=("Node, for the web block: sudo apt install nodejs")
-  have yazi || missing+=("yazi, for the files block: https://yazi-rs.github.io/docs/installation")
+  for c in tmux git; do have $c || missing+=("$c: sudo apt install $c   (or your system's way)"); done
+  have btop || optional+=("btop, for the sysinfo block: sudo apt install btop")
+  have node || optional+=("Node, for the web block: sudo apt install nodejs")
+  have yazi || optional+=("yazi, for the files block: https://yazi-rs.github.io/docs/installation")
   have ghostty || missing+=("Ghostty, for the full look: https://ghostty.org/docs/install/binary")
 fi
 PY=/usr/bin/python3; [ -x $PY ] || PY=$(command -v python3 || true)
@@ -40,7 +43,10 @@ PY=/usr/bin/python3; [ -x $PY ] || PY=$(command -v python3 || true)
 if [ ${#missing[@]} -gt 0 ]; then
   warn "Not found on this computer:"; printf '     %s\n' "${missing[@]}"
 fi
-[ "$MODE" = --check ] && { [ ${#missing[@]} -eq 0 ] && say "Everything is here."; exit 0; }
+if [ ${#optional[@]} -gt 0 ]; then
+  echo "    Optional, for one block each (the rest works without them):"; printf '     %s\n' "${optional[@]}"
+fi
+[ "$MODE" = --check ] && { [ ${#missing[@]} -eq 0 ] && say "Everything needed is here."; exit 0; }
 [ -n "$PY" ] || exit 1
 
 put() {                                                    # put FILE PLACE: keeps a copy of what was there
@@ -98,6 +104,14 @@ if [ -n "$FULL" ]; then
     put "$SRC/linux/leet.bash" "$CONF/leet.bash"
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
     line "$CONF/config" "config-file = leet-linux.conf"
+  fi
+  if [ ! -e "$CONF/leet-settings" ]; then                  # a new install starts calm: the light stands still
+    printf '# Leet Terminal'"'"'s settings.\nmotion off\n' > "$CONF/leet-settings"
+  fi
+  if [ "$MODE" = --moving ]; then
+    say "Moving wallpapers (about 60 MB)"
+    t=$(mktemp); if curl -fL# "$MOVING_URL" -o "$t" && tar -xzf "$t" -C "$CONF/backgrounds"; then say "They move from the next wallpaper on."
+    else warn "Couldn't download them. The wallpapers stay still; try again later with: ./install.sh --moving"; fi; rm -f "$t"
   fi
   want="pixel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
   "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme pixel"

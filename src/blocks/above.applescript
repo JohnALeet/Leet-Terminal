@@ -1,6 +1,6 @@
 -- Selects everything in a Ghostty terminal except its last rows: above.applescript TTY ROWS
 on run argv
-  tell application "Ghostty"
+  tell application id "com.mitchellh.ghostty"
     repeat with x in terminals
       if (tty of x) is (item 1 of argv) then
         perform action "select_all" on x

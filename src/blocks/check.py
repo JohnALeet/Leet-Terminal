@@ -400,8 +400,8 @@ def wallpapers(o):
     tests = [(BAD, "aren't there or are damaged", [n for n in used if not whole(P + n)], "Take them out of the list, or ask Claude to draw them again"),
              (WARN, "have no hue, so the text box can't take their colour", [n for n in used if n not in hues], "Run: python3 ~/.config/ghostty/backgrounds/hues.py"),
              (WARN, "have no effect of their own", [n for n in used if n not in effects and n not in still], "Add a line NAME.png fire to ~/.config/ghostty/backgrounds/effects.txt")]
-    if MAC:
-        tests.append((BAD, "should move, but their moving version is missing or damaged", [n for n in used if base(n) in moves and not whole(P + "moving/" + base(n) + ".webp")], "Run: python3 ~/.config/ghostty/backgrounds/animate.py NAME"))
+    if MAC and os.path.isdir(P + "moving"):                 # the moving wallpapers are an extra download: ./install.sh --moving
+        tests.append((BAD, "should move, but their moving version is missing or damaged", [n for n in used if base(n) in moves and not whole(P + "moving/" + base(n) + ".webp")], "Run ./install.sh --moving again in the Leet-Terminal folder"))
     for level, words, names, todo in tests:
         if names:
             bad += 1

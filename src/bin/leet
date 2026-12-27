@@ -128,7 +128,7 @@ def tab_terminals(my_tty):
     """[(id, tty, title, folder)] for every block in the tab that holds my_tty."""
     out = osa('''on run argv
       set sep to character id 9 -- "tab" means a Ghostty tab in here
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         repeat with w in windows
           repeat with t in tabs of w
             if (tty of terminals of t) contains (item 1 of argv) then
@@ -280,7 +280,7 @@ def resize(ident, tty_, way, want):
 
 def split(target, direction, command="", folder="", font=0):
     return osa('''on run argv
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         set cfg to new surface configuration
         if item 3 of argv is not "" then set command of cfg to item 3 of argv
         if item 4 of argv is not "" then set initial working directory of cfg to item 4 of argv
@@ -304,7 +304,7 @@ def split(target, direction, command="", folder="", font=0):
 
 def act(target, action):
     osa('''on run argv
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         repeat with x in terminals
           if (id of x) is (item 1 of argv) then
             perform action (item 2 of argv) on x
@@ -317,7 +317,7 @@ def act(target, action):
 def close(target):
     # Not close_surface: that asks for confirmation while a program runs.
     osa('''on run argv
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         repeat with x in terminals
           if (id of x) is (item 1 of argv) then
             close x
@@ -403,7 +403,7 @@ def put(target, *paths):
     sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))
     from wrap import written
     osa("""on run argv
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         repeat with x in terminals
           if (id of x) is (item 1 of argv) then
             input text (item 2 of argv) to x
@@ -521,7 +521,7 @@ def open_now(name, my_tty, arg=""):
 
 def focus(target):
     osa('''on run argv
-      tell application "Ghostty"
+      tell application id "com.mitchellh.ghostty"
         repeat with x in terminals
           if (id of x) is (item 1 of argv) then
             focus x
@@ -632,7 +632,7 @@ def mix(a, b, k):
     return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
 
 FOCUSED = '''on run argv
-  tell application "Ghostty"
+  tell application id "com.mitchellh.ghostty"
     repeat with w in windows
       set t to selected tab of w
       if (tty of terminals of t) contains (item 1 of argv) then

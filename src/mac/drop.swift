@@ -112,7 +112,7 @@ func deliver(_ files: [URL], at point: CGPoint) {
         _ = osa("""
             on run argv
               set n to (item 1 of argv) as integer
-              tell application "Ghostty"
+              tell application id "com.mitchellh.ghostty"
                 set t to selected tab of front window
                 set x to focused terminal of t
                 if n > 0 and (count of terminals of t) is ((item 2 of argv) as integer) then set x to terminal n of t

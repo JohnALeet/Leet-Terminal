@@ -12,90 +12,14 @@ No account, no tracking.
 
 ## Features
 
-The full set is on the Mac. See [what works where](#what-works-where) for the rest.
+- **Start where you left off.** A new terminal opens on your projects: what each one is, where you stopped, and what comes next. Click one to go back in.
+- **Every AI agent in one place.** See them all, go to the one that needs you, reply, rename or stop it, and get a Mac notification when one is waiting.
+- **Never lose a chat.** Open any recent chat in its own tab, search everything said in every chat, and get back a chat that was cut off, with your unsent words.
+- **See what an AI did, and undo it.** `leet summary`, `leet review` and `leet undo`. `leet tests on` runs your tests each time an AI finishes.
+- **Help when a command fails.** `why` (or `Cmd Shift E`) explains the last error.
+- **Your look, if you want it.** Themes, wallpapers, a tool bar with blocks for files, git, notes and web pages, and text box effects. New installs start calm, with the light standing still: `leet toggle motion` turns it on.
 
-**Projects and chats**
-
-| Feature | How |
-| --- | --- |
-| Start page with a card for each project, or that project's chats | Open a terminal |
-| Go back into a chat, in its own tab | `resume`, or `leet last` for the latest |
-| Copy a Claude chat into a new tab | `! leet chat`, inside the chat |
-| Get back a chat that was cut off, with your unsent words | `leet recover` |
-| Search everything said in every chat | `leet search WORDS` |
-| Find chats, projects, files, notes and commands | `Cmd P` |
-| Your day: done, open and next | `Cmd Shift Y` |
-| Open a project with its layout | `leet projects` |
-| Keep an idea for later, and see the list | `leet ask "the idea"`, `leet requests` |
-| Saved prompts | `leet prompts` |
-
-**Working with AI**
-
-| Feature | How |
-| --- | --- |
-| See every agent: go to it, reply, rename it, stop it, change its AI | `leet agents` |
-| The same in a panel that floats over every window | `leet agents-panel` |
-| Go to the chat that needs you, with a Mac notification | `Cmd Shift I` |
-| What an AI did, what it changed, and put that back | `leet summary`, `leet review`, `leet undo` |
-| Run the project's tests each time an AI finishes | `leet tests on` |
-| Explain the command that just failed | `why`, or `Cmd Shift E` |
-| Pass a chat to another AI | `leet handover` |
-| Claude's session, week and context use, and when you would reach a limit | Under each Claude prompt, or `leet usage` |
-| Claude Code: cards that explain prompts, files and commands | Point at one |
-| Claude Code: Stop, Steer, Go on, Edit and Delete | Under your last prompt |
-
-**Tool bar and blocks**
-
-| Feature | How |
-| --- | --- |
-| Show or hide the tool bar | `Cmd B` |
-| Blocks: AI, files, web, notes, git, computers, system info, processes, usage, terminal, settings | Click a button |
-| Web pages inside the terminal (Chrome, Brave, Edge or Chromium) | `leet web ADDRESS` |
-| Move the buttons, or put them on other pages | Drag them |
-| Choose where each block opens, how big, and lock it there | `leet layout` |
-| Split, magnify or close a block | `Cmd D`, `Cmd M`, `Cmd W` |
-| Buttons and a right-click menu for tabs | On the title bar |
-
-**Text box**
-
-| Feature | How |
-| --- | --- |
-| Attach files, folders, screenshots, the clipboard or a note | The paperclip, `Cmd U`, or drag and drop |
-| Select only what you are typing | `Cmd A` |
-| Select everything else | Click above the box, then `Cmd A` |
-| 217 moving effects, matched to the wallpaper | `leet textbox effect NAME`, `surprise` or `none` |
-| Dimmer or brighter effects | `Cmd Opt -`, `Cmd Opt =` |
-
-**Notes**
-
-| Feature | How |
-| --- | --- |
-| Markdown notes with sections, checkboxes and search, saved as you type | `Cmd J` |
-| A note that deletes itself later | **Delete after**, in the note |
-| The same notes on your other computers | List them in `~/.config/ghostty/notes-computers` |
-
-**Looks**
-
-| Feature | How |
-| --- | --- |
-| Pixel, Clean and Leet themes: dark, light, or following the Mac | `leet theme clean light` |
-| Save your own look | `leet theme save NAME` |
-| Wallpapers that change by themselves, many of them moving | `Cmd Opt ]` for the next one |
-| One kind of wallpaper, such as mining | `leet kind mining` |
-| Terminal colours taken from the wallpaper | `leet scheme auto` |
-| 59 effects, 25 borders and 18 colour sets for the tool bar | `leet widgets` |
-
-**Looking after it**
-
-| Feature | How |
-| --- | --- |
-| Test every button, key, page and computer | `leet check` |
-| Update your other computers, or give them the same look | `leet update`, `leet update look` |
-| Save power | `leet fast on` |
-| Reading mode: calmer, without the moving parts | `Cmd Opt R` |
-| Change the shortcut keys | Edit `~/.config/ghostty/leet-keys` |
-| Shorter lists of tools and settings | `leet menu simple` |
-| Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
+That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the full list.
 
 ![Six of the text box effects, moving](docs/effects.gif)
 
@@ -116,13 +40,15 @@ The full set is on the Mac. See [what works where](#what-works-where) for the re
    ```sh
    xcode-select --install
    brew install --cask ghostty font-hack-nerd-font
-   brew install node btop yazi fzf zoxide atuin
-   git clone https://github.com/JohnALeet/Leet-Terminal.git
+   brew install fzf zoxide atuin
+   brew install node btop yazi        # optional: the web, sysinfo and files blocks
+   git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
    cd Leet-Terminal
    ./install.sh
    ```
 
-3. Quit Ghostty if it is open, then open it. Say yes when macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
+3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 60 MB). Without them the wallpapers stand still.
+4. Quit Ghostty if it is open, then open it. Say yes when macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
 
 </details>
 
@@ -135,7 +61,7 @@ The full set is on the Mac. See [what works where](#what-works-where) for the re
    ```sh
    sudo apt update
    sudo apt install -y git python3 tmux btop nodejs
-   git clone https://github.com/JohnALeet/Leet-Terminal.git
+   git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
    cd Leet-Terminal
    ./install.sh
    ```
@@ -169,7 +95,7 @@ If icons show as squares, install the Hack font from [nerdfonts.com](https://www
    ```sh
    pkg update
    pkg install -y git python
-   git clone https://github.com/JohnALeet/Leet-Terminal.git
+   git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
    cd Leet-Terminal
    ./install.sh
    ```

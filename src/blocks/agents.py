@@ -250,7 +250,7 @@ def find(id_):
         raise OSError("It has stopped")
     return a
 
-FIND = """tell application "Ghostty"
+FIND = """tell application id "com.mitchellh.ghostty"
   repeat with x in terminals
     if (tty of x) is (item 1 of argv) then
       %s

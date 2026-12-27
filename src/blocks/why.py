@@ -16,7 +16,7 @@ def screen():
     tty.setcbreak(0)
     try:
         subprocess.run(["/usr/bin/osascript", "-e", """on run argv
-          tell application "Ghostty"
+          tell application id "com.mitchellh.ghostty"
             repeat with x in terminals
               if (tty of x) is (item 1 of argv) then
                 perform action "write_screen_file:paste,plain" on x

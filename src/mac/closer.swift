@@ -658,7 +658,7 @@ final class Clips {
         asking = true; asked = Date()
         DispatchQueue.global().async {
             let rows = osa("""
-                tell application "Ghostty"
+                tell application id "com.mitchellh.ghostty"
                   set o to ""
                   repeat with x in terminals of selected tab of front window
                     set o to o & (id of x) & " " & (tty of x) & linefeed
@@ -915,7 +915,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             DispatchQueue.global().async {
                 let tty = osa("""
                     on run argv
-                      tell application "Ghostty"
+                      tell application id "com.mitchellh.ghostty"
                         set t to selected tab of front window
                         if (count of terminals of t) is not ((item 2 of argv) as integer) then return ""
                         return tty of terminal ((item 1 of argv) as integer) of t
@@ -1092,7 +1092,7 @@ final class Closer: NSObject, NSApplicationDelegate {
                 let r = osa("""
                     on run argv
                       set n to (item 1 of argv) as integer
-                      tell application "Ghostty"
+                      tell application id "com.mitchellh.ghostty"
                         set t to selected tab of front window
                         set f to focused terminal of t
                         if (count of terminals of t) is not ((item 2 of argv) as integer) then return ""
@@ -1109,7 +1109,7 @@ final class Closer: NSObject, NSApplicationDelegate {
                 let widget = running.contains("/leet _run ") || running.contains("/leet _bar")
                 _ = osa("""
                     on run argv
-                      tell application "Ghostty"
+                      tell application id "com.mitchellh.ghostty"
                         repeat with q in terminals of selected tab of front window
                           if (id of q) is (item 1 of argv) then
                             \(widget ? "close q" : "perform action \"close_surface\" on q")

@@ -284,6 +284,6 @@ def apply(save):
         f"font-family = \"\"\nfont-family = {L['font']}\nwindow-theme = {look.split('-')[1]}\n" + (f"custom-shader = {halo}\ncustom-shader-animation = {moving}\n" if sys.platform == "darwin" and not calm else "")
         + "".join(f"palette = {i}=#{c}\n" for i, c in enumerate(L["palette"].split())))
     if new and sys.platform == "darwin":
-        subprocess.run(["/usr/bin/osascript", "-e", 'if application "Ghostty" is running then tell application "Ghostty" to perform action "reload_config" on focused terminal of selected tab of front window'],
+        subprocess.run(["/usr/bin/osascript", "-e", 'if application id "com.mitchellh.ghostty" is running then tell application id "com.mitchellh.ghostty" to perform action "reload_config" on focused terminal of selected tab of front window'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return look
