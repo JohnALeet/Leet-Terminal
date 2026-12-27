@@ -204,7 +204,7 @@ def search(words):
     return sorted(out, key=lambda r: r[0].lower())
 
 # ------------------------------------------------------------------- sync
-# One computer (the hub) keeps the main copy. Each other computer remembers what every note
+# The MacBook Air keeps the main copy. Each other computer remembers what every note
 # was at the last exchange, so the Air can tell who changed what. When both sides
 # changed a note, both versions are kept.
 

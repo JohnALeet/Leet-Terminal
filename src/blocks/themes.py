@@ -43,7 +43,7 @@ def settings():
 # everywhere else, and in every project without one, it is the look you chose for all.
 PROJECTS = DIR + "projects.json"                           # {folder: {"look": {...}, "blocks": [...], "private": [...]}}
 ACTIVE = HOME + "/.cache/leet-blocks/project-now"          # the project whose look is in use
-KEPT = ("theme", "theme-mode", "wallpaper", "pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "scheme")
+KEPT = ("theme", "theme-mode", "wallpaper", "pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "scheme", "widget-effect", "widget-border", "widget-letters", "widget-colour")
 
 def projects():
     try:
@@ -73,7 +73,7 @@ def active():
 def effective(s):
     """The settings, with the look of the project you are in."""
     folder = active()
-    return {**s, **{k: "-" for k in ("pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before") if folder}, **projects()[folder]["look"]} if folder else s
+    return {**s, **{k: "-" for k in ("pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "widget-effect", "widget-border", "widget-letters", "widget-colour") if folder}, **projects()[folder]["look"]} if folder else s
 
 def mac_is_dark():
     if sys.platform != "darwin":

@@ -40,6 +40,7 @@ Every day
 Looks
   leet scheme auto|theme          colours from each wallpaper, or always the theme's own
   leet textbox effect NAME        one of over 200 effects or a group; auto, surprise or none
+  leet widgets                    how the buttons on the bar look: effect, border, letters, colour
   leet glow up|down|reset         how strong the effect in the text box is
   leet kind NAME                  one kind of wallpaper, such as mining; again for all
   leet fast on|off|battery        quicker, and saves power
@@ -55,18 +56,24 @@ CONF = HOME + "/.config/ghostty/btop/"
 SELF = os.path.realpath(__file__)
 BAR_TITLE = "widgets"
 BAR_COLS = 13
-WIDGETS = [  # name, Nerd Font icon
-    ("terminal", "\uf120"), ("files", "\uf07b"), ("web", "\uf0ac"),
-    ("sysinfo", "\uf201"), ("ai", "\uf0d0"), ("attach", "\uf0c6"),
-    ("usage", "\uf0e4"), ("agents", "\uf0c0"),
-    ("resume", "\uf1da"), ("computers", "\uf109"), ("notes", "\uf249"),
+WIDGETS = [  # what you want to do (#), and under it the buttons: name, Nerd Font icon
+    ("#Continue", ""), ("today", "\uf073"), ("resume", "\uf1da"), ("agents", "\uf0c0"),
+    ("#Open", ""), ("ai", "\uf0d0"), ("terminal", "\uf120"), ("files", "\uf07b"), ("web", "\uf0ac"),
+    ("#Add", ""), ("attach", "\uf0c6"), ("notes", "\uf249"),
+    ("#Check", ""), ("git", "\uf126"), ("usage", "\uf0e4"), ("settings", "\uf013"),
     ("more", "\uf141"),
 ]
 MORE = [  # what "more" shows in place of the buttons above
-    ("processes", "\uf0ca"), ("git", "\uf126"), ("picture", "\uf03e"),
-    ("find", "\uf002"), ("projects", "\uf07c"), ("review", "\uf0db"), ("prompts", "\uf02e"),
-    ("settings", "\uf013"), ("back", "\uf053"),
+    ("back", "\uf053"),
+    ("#Find", ""), ("find", "\uf002"), ("projects", "\uf07c"), ("requests", "\uf046"), ("prompts", "\uf02e"),
+    ("#AI work", ""), ("review", "\uf0db"), ("undo", "\uf0e2"), ("handover", "\uf064"),
+    ("#Computer", ""), ("sysinfo", "\uf201"), ("processes", "\uf0ca"), ("computers", "\uf109"), ("check", "\uf0f0"),
+    ("#Extra", ""), ("picture", "\uf03e"),
 ]
+# The second line of a button: what it does, until there is something to tell (see news()).
+HINTS = dict(today="your day", resume="go back", agents="quiet", ai="new chat", terminal="Cmd N", files="browse", web="a page", attach="Cmd U", notes="Cmd J", git="changes",
+             usage="limits", settings="options", find="Cmd P", projects="open one", requests="ideas", prompts="saved", review="AI edits", undo="put back", handover="other AI", sysinfo="how busy",
+             processes="running", computers="Cmd G", check="all ok?", picture="next one", more="+ tools", back="page 1")
 
 def hidden():
     """Buttons that are not on the bar. Choose them in settings."""
@@ -76,6 +83,8 @@ def bar_pages():
     """The pages of the bar, as you arranged them by dragging: [[name, ...], ...]"""
     off = hidden()
     first = [[n for n, _ in WIDGETS if n != "more" and n not in off], [n for n, _ in MORE if n != "back" and n not in off]]
+    if "#" not in settings().get("bar", ""):               # arranged before there were groups
+        return first
     known, seen, pages = {n for p in first for n in p}, set(), []
     for part in settings().get("bar", "").split("|"):
         page = [n for n in part.split() if n in known and not (n in seen or seen.add(n))]
@@ -83,7 +92,7 @@ def bar_pages():
             pages.append(page)
     if not pages:
         return first
-    new = [n for p in first for n in p if n not in seen]   # buttons added since you arranged it
+    new = [n for p in first for n in p if n not in seen and n[0] != "#"]   # buttons added since you arranged it
     pages[-1] += new
     return pages
 
@@ -634,7 +643,7 @@ def bar():
     # Ghostty can tell the place in pixels (1016), also left of the bar while a button is held.
     pixels = sys.platform == "darwin"
     out("\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1006h" + "\x1b[?1016h" * pixels)
-    hover, note, checked = None, "", 0
+    hover, note, checked, born = None, "", 0, os.path.getmtime(SELF)
     typing, spy, spied = "", None, 0                         # the block in use before the mouse came to the bar
     dirty, pressed = [True], [0]
     icons = dict(WIDGETS + MORE)
@@ -648,12 +657,80 @@ def bar():
         names = list(pages[at[0]])
         if held:
             names.insert(min(slot, len(names)), held)
+        names = [n for k, n in enumerate(names) if n[0] != "#" or held or k + 1 < len(names) and names[k + 1][0] != "#"]      # a title with nothing under it
         nav = ["back"] * (at[0] > 0)
         if at[0] < len(pages) - 1:
             nav.append("more")
         elif held and pages[at[0]]:
             nav.append("new page")
+        if nav[:1] == ["back"]:
+            names, nav = ["back"] + names, nav[1:]
         return [(n, icons.get(n, "\uf067")) for n in names + nav]
+
+    def plan():
+        """[(first row, rows)] of each thing on this page. A title takes the line that closes the group above, and its own."""
+        rows, all_ = winsize(me)[0], shown()
+        titles = sum(n[0] == "#" for n, _ in all_)
+        many, lead = len(all_) - titles, all_ and all_[0][0][0] != "#"
+        for tall, framed in ((2, 2), (1, 2), (1, 0)):
+            if many * tall + (titles + lead) * framed + (len(pages) > 1) <= rows:
+                break
+        spots, y = [], 1 + bool(framed and lead)
+        for k, (n, _) in enumerate(all_):
+            if n[0] == "#":
+                h_ = (2 if k else 1) if framed else 0
+            else:
+                h_ = tall
+            spots.append((y, h_))
+            y += h_
+        return spots, tall, framed, y + bool(framed)
+
+    def spot_at(row):
+        """Which thing is at this row (a title counts), and its number among your own buttons."""
+        spots = plan()[0]
+        i = next((k for k, (y, n) in enumerate(spots) if y <= row < y + n), None)
+        return i if i is not None and i < len(shown()) else None
+
+    told, asked = {}, [0, False]                             # what the second lines say now
+    def news():
+        """Looked up now and then, beside the drawing, so that the bar never waits."""
+        if asked[1] or time.time() - asked[0] < 12:
+            return
+        asked[:] = time.time(), True
+        def look_up():
+            new = {}
+            def say(name, f):
+                with contextlib.suppress(Exception):
+                    w_ = f()
+                    if w_:
+                        new[name] = str(w_)[:8]
+            themes()
+            def requests_():
+                import wishes
+                n = len(wishes.open_())
+                return f"{n} idea" + "s" * (n != 1) if n else ""
+            def git_():
+                f = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "Ghostty" to return working directory of focused terminal of selected tab of front window'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=4).stdout.decode().strip() if sys.platform == "darwin" else os.getcwd()
+                n = len(subprocess.run(["git", "-C", f, "status", "--porcelain"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=4).stdout.splitlines())
+                return f"{n} edits" if n else "saved"
+            def usage_():
+                import sqlite3
+                c = sqlite3.connect(f"file:{HOME}/.cache/ai-usage/usage.db?mode=ro", uri=True, timeout=1)
+                r_ = c.execute("select pct, resets from now where name='five_hour'").fetchone()
+                return f"{round(r_[0])}% used" if r_ and r_[1] > time.time() else ""
+            def notes_():
+                n = sum(f.endswith(".md") for _, _, fs in os.walk(HOME + "/Notes") for f in fs)
+                return f"{n} note" + "s" * (n != 1) if n else ""
+            def agents_():
+                import states
+                all_ = states.all_()
+                n = sum(1 for d in (all_.values() if isinstance(all_, dict) else all_) if d.get("state") in ("working", "busy"))
+                return f"{n} busy" if n else ""
+            say("requests", requests_); say("git", git_); say("usage", usage_); say("notes", notes_); say("agents", agents_)
+            say("sysinfo", lambda: f"{min(100, round(100 * os.getloadavg()[0] / (os.cpu_count() or 1)))}% busy")
+            told.clear(); told.update(new); asked[1] = False
+        import threading
+        threading.Thread(target=look_up, daemon=True).start()
 
     def turn(step):
         """Another page, while dragging or not."""
@@ -692,10 +769,6 @@ def bar():
         bars = [t[1] for t in terms if t[2] == BAR_TITLE or t[1] == me]
         return bool(terms) and (len(bars) == len(terms) or min(bars) != me)
 
-    def pitch():
-        rows = winsize(me)[0]                                # short block: smaller buttons
-        return 4 if rows >= 4 * len(shown()) + 1 else 3 if rows >= 3 * len(shown()) else 2 if rows >= 2 * len(shown()) else 1
-
     need = [0, 0]                                            # how many chats need you, and when that was looked at
     def waiting():
         if time.time() - need[1] > 1.5:
@@ -711,77 +784,42 @@ def bar():
             calm[:] = settings().get("motion", "on") == "off", time.time()
         return calm[0]
 
-    last = [None]
+    last, dress = [None], [None, 0]
     def draw(whole=False):
-        """The buttons, with a band of light rolling down across them."""
+        """The groups, each in a frame with its title, and what widgets.py makes of them."""
         rows, cols, _, _ = winsize(me)
-        p, real = pitch(), time.time()
-        now = 3.0 if still() else real
-        wide = max(3, min(cols, 24))
+        real = time.time()
+        now = 3.0 if still() else real % 100000
+        wide = max(6, min(cols, 24))
         left = (cols - wide) // 2 + 1
-        span = wide + p * len(shown())
-        light = (now * 13) % (span * 1.0 + 26) - 8            # the slow wave over everything
-        quick = (now * 20) % (wide + 16) - 4                    # a faster one on the button under the mouse
+        themes()
+        import widgets
+        if real - dress[1] > 3:                              # the wallpaper or a setting may have changed
+            dress[:] = widgets.style(), real
+        news()
+        spots, tall, framed, end = plan()
         s = "\x1b[0m\x1b[2J" if whole else ""
-        for i, (name, icon) in enumerate(shown()):
-            calls = waiting() if name == "agents" else 0         # its number, in amber
-            on, top = i == hover, 1 + i * p
-            down = on and real - pressed[0] < 0.15
-            lifted = name == held
-            nav = name in ("back", "more", "new page")
-            lit = on and (not held or nav)
-            def tile(x):                                        # the glass inside the frame
-                if lifted:                                      # the one you are moving
-                    return mix((120, 82, 18), (240, 190, 90), math.exp(-((x - quick) / 2.6) ** 2) * 0.4)
-                if not lit:
-                    return mix((22, 29, 26), (30, 40, 36), x / wide)
-                k = math.exp(-((x - quick) / 2.6) ** 2) * 0.5
-                return mix((40, 92, 40) if down else (34, 84, 44), (170, 240, 140), k + 0.12 * (1 - x / wide))
-            if p > 2:                                           # the frame: its colours turn slowly and a spark runs round it
-                around = 2 * (wide + p) - 4
-                def frame(x, y):
-                    place = x if y == 0 else wide - 1 + y if x == wide - 1 else 2 * wide + p - 3 - x if y == p - 1 else around - y
-                    if lifted:
-                        base = mix((255, 176, 46), (255, 232, 150), 0.5 + 0.5 * math.sin(6.2832 * place / around + now * 5))
-                    else:
-                        ring = look.FRAMES.get(look.now().split("-")[0], FRAME)
-                        turn_ = (place / around + now * 0.05 + i * 0.09) % 1 * len(ring)
-                        base = mix(ring[int(turn_)], ring[(int(turn_) + 1) % len(ring)], turn_ % 1)
-                        base = mix((16, 22, 20), base, 1 if lit else 0.35 if nav else 0.6)
-                    behind = ((now * (1.1 if lit else 0.28) + i * 0.37) % 1 * around - place) % around   # how long ago the spark was here
-                    return ";".join(map(str, mix(base, (240, 255, 235), 0.95 * math.exp(-behind / (3.5 if lit else 2.2)))))
-                side = "┃" if lit or lifted else "│"
-                edge = "┏━┓┗━┛" if down else "╭━╮╰━╯" if lit or lifted else "╭─╮╰─╯"
-                for y in (0, p - 1):
-                    a, mid, b = edge[:3] if y == 0 else edge[3:]
-                    s += f"\x1b[{top + y};{left}H\x1b[0m" + "".join(f"\x1b[38;2;{frame(x, y)}m{a if x == 0 else b if x == wide - 1 else mid}" for x in range(wide))
-            for k, text in enumerate((f"{icon} {calls}" if calls else icon, name) if p > 3 else (f"{icon} {name}" + (f" {calls}" if calls else ""),)):
-                y, start = top + (p > 2) + k, (wide - len(text)) // 2 if p > 2 else 0
-                s += f"\x1b[{y};{left}H\x1b[0m"
-                for x in range(wide):
-                    if p > 2 and x in (0, wide - 1):
-                        s += f"\x1b[0;38;2;{frame(x, 1 + k)}m{side}"
-                        continue
-                    ch = text[x - start] if 0 <= x - start < len(text) else " "
-                    if p > 2 or lit or lifted:
-                        s += f"\x1b[48;2;{';'.join(map(str, tile(x)))}m"
-                    if ch != " ":
-                        base = (255, 250, 235) if lifted else (245, 255, 240) if lit else (110, 214, 88) if k == 0 and x == start else (196, 212, 194)
-                        if calls:
-                            base = (255, 190, 60)
-                        d = x + (y - 1) * 1.0
-                        glow = math.exp(-((d - light) / 2.4) ** 2)
-                        s += f"\x1b[1;38;2;{';'.join(map(str, mix(base, (255, 255, 225), glow)))}m"
-                    s += ch
-                s += "\x1b[0m"
-        if len(pages) > 1 and rows > len(shown()) * p + 1:       # which page this is
+        groups, title = [], ""
+        for k, (name, icon) in enumerate(shown()):
+            if name[0] == "#":
+                groups.append([name[1:].replace("_", " "), []])
+                continue
+            if not groups:
+                groups.append(["", []])
+            calls = waiting() if name == "agents" else 0     # chats that need you: in amber
+            on = k == hover and (not held or name in ("back", "more", "new page"))
+            tells = f"{calls} wait" if calls else told.get(name) or HINTS.get(name, "")
+            groups[-1][1].append(dict(i=k, icon=icon, name={"resume": "chats", "git": "changes"}.get(name, name), tells=tells, lit=on, down=on and real - pressed[0] < 0.15, lifted=name == held, alert=bool(calls)))
+        for y, line in enumerate(widgets.bar(dress[0], groups, wide, tall, framed, now)[:rows]):
+            s += f"\x1b[{1 + y};{left}H{line}"
+        if len(pages) > 1 and rows >= end:                   # which page this is
             dots = " ".join("●" if i == at[0] else "○" for i in range(len(pages)))
-            s += f"\x1b[{len(shown()) * p + 1};1H\x1b[0;38;2;120;140;120m{dots.center(cols)[:cols]}"
+            s += f"\x1b[{end};1H\x1b[0;38;2;120;140;120m{dots.center(cols)[:cols]}"
         if note:
-            s += f"\x1b[{len(shown()) * p + 2};1H\x1b[0;31m{note[:cols * 3]}"
+            s += f"\x1b[{end + 1};1H\x1b[0;31m{note[:cols * 3]}"
         if s != last[0]:
             last[0] = s
-            out("\x1b[?2026h" + s + "\x1b[?2026l")
+            sys.stdout.write("\x1b[?2026h" + s + "\x1b[0m\x1b[?2026l"); sys.stdout.flush()      # its own colours: not recoloured
 
     def shrink():
         ident = next(t[0] for t in tab_terminals(me) if t[1] == me)
@@ -828,6 +866,10 @@ def bar():
                     changed = os.path.getmtime(SETTINGS)
                 except OSError:
                     changed = 0
+                if born != os.path.getmtime(SELF) and not held and not grab:      # a newer Leet Terminal: be that one
+                    out("\x1b[?1016l\x1b[?1003l\x1b[?1006l\x1b[?1049l")
+                    termios.tcsetattr(0, termios.TCSADRAIN, old)
+                    os.execv(sys.executable, [sys.executable, SELF] + sys.argv[1:])
                 if changed != stamp[0] and not held and not grab:
                     stamp[0] = changed
                     if bar_pages() != pages:
@@ -854,8 +896,8 @@ def bar():
                     high, wide_, px, py = winsize(me)
                     col, row = math.floor(col * wide_ / max(1, px)) + 1, math.floor(row * high / max(1, py)) + 1
                 off = col < 1 if pixels else col <= 1               # left of the bar: over the terminal
-                spot = (row - 1) // pitch()
-                i = spot if 0 <= spot < len(shown()) and not off else None
+                spot = spot_at(row)
+                i = spot if spot is not None and not off and shown()[spot][0][0] != "#" else None
                 if i != hover:
                     hover = i
                 if b == 0 and kind == "M":
@@ -878,7 +920,8 @@ def bar():
                     else:
                         nav_since, nav_armed = 0, True
                         if not off:
-                            new = max(0, min(spot, len(pages[at[0]])))
+                            first = shown()[:1] and shown()[0][0] == "back"
+                            new = max(0, min((len(shown()) if spot is None else spot) - first, len(pages[at[0]])))
                             if new != slot:
                                 slot, dirty[0] = new, True
                     continue
@@ -1417,6 +1460,20 @@ def main():
             print("Effect: " + themes().effective(settings()).get("textbox-effect", "auto") + "  (now: " + ", ".join(themes().chosen(themes().effective(settings()))) + ")\nChange it:  leet textbox effect NAME, a group, auto, surprise or none")
             want or print("\n".join(f"  {g}: " + ", ".join(v) for g, v in effects().items()))
             print("Colours: " + themes().effective(settings()).get("textbox", "auto") + ("" if want else "\nChange it:  leet textbox " + " | ".join(BOXES)))
+        elif cmd == "widgets":
+            themes()
+            import widgets
+            what, want = (sys.argv[2:3] or [""])[0].replace("color", "colour").replace("borders", "border").replace("effects", "effect"), " ".join(sys.argv[3:])
+            if what in widgets.WHAT and want:
+                key, all_ = widgets.WHAT[what]
+                group = next((g for g in widgets.FILLS if g.lower() == want.lower()), "") if what == "effect" else ""
+                if group or want.lower() in all_ or want in ("auto", "surprise") or (what, want) == ("effect", "none"):
+                    save_look(key, group or want.lower())
+                    print(f"Widget {what}: {group or want.lower()}")
+                else:
+                    sys.exit(f"There is no {what} called {want}. See them all: leet widgets")
+            else:
+                widgets.main([])
         elif cmd == "scheme" and sys.argv[2:3] in (["auto"], ["theme"]):
             save_look("scheme", sys.argv[2]); themes().apply(save_setting)
             print("Colours: " + ("those of each wallpaper" if sys.argv[2] == "auto" else "always the theme's own"))

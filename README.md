@@ -1,30 +1,49 @@
-# Leet Terminal
+<h1 align="center">Leet Terminal</h1>
 
-A friendlier terminal for working with AI. It shows you where you left off, what every AI agent is doing,
-and what needs you, and it looks good while it does it.
+<p align="center"><b>Every AI, every project, one terminal. Never lose your place again.</b></p>
 
-It works with Claude Code, Kiro, Gemini, Codex and others, and is built on the free
-[Ghostty](https://ghostty.org) terminal. By John Leet.
+![Leet Terminal: your projects, a chat, a living text box and the tool bar](docs/hero.jpg)
 
-**[Install on a Mac](#install-on-a-mac)** · [Linux](#install-on-linux) · [Windows](#install-on-windows) · [Android](#install-on-android) · [iPhone](#use-it-from-an-iphone-or-ipad)
+<p align="center">
+<a href="#install-on-a-mac"><b>Install on a Mac</b></a> · <a href="#install-on-linux">Linux</a> · <a href="#install-on-windows">Windows</a> · <a href="#install-on-android">Android</a> · <a href="#use-it-from-an-iphone-or-ipad">iPhone</a>
+</p>
 
-![Sixteen of the text box effects](docs/effects.jpg)
+You work with AI in a terminal. Chats pile up, a window closes, and you forget where you were. Leet Terminal opens on
+**your projects**: what each one is, where you stopped, and what comes next. One click and you are back in.
 
-## What stands out
+It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal.
+No account, no tracking.
 
-- **Pick up where you left off.** A new terminal opens with your recent chats, from any AI. Point at one to read what the
-  project is, where you stopped, what is next and why it matters.
-- **Nothing gets lost.** If a chat is cut off, `leet recover` brings it back, with the words you had not sent yet.
-- **One page for every agent.** See who is working, who is finished and who needs you. Reply, rename, stop or switch AI right there.
-- **See what an AI changed, and undo it.** `leet review` shows the changes. `leet undo` puts them back.
-- **A Today page.** What got done, where each project stands and what to do next. Ideas go on a list while the AI works.
-- **Attach anything.** Click the paperclip in the text box, then search by file name or by words inside the file.
-- **A text box that is alive.** 217 effects, from candles to tsunamis to mushroom forests. Each terminal gets its own, matched to its wallpaper.
-- **Colours that follow the wallpaper.** Moving pixel-art wallpapers change by themselves, and the whole colour scheme follows.
-- **Plain explanations.** In Claude Code, point at a command to see what it is, what caused it, what it affects and why that matters.
-- **It looks after itself.** `leet check` tests every button and key. `leet update` brings your other computers up to date, with a way back.
+![What it does for you, in nine cards](docs/info.jpg)
+
+### A text box that is alive
+
+![Six of the text box effects, moving](docs/effects.gif)
+
+217 effects. Each terminal gets its own, matched to its wallpaper. Too much? `leet textbox effect none`.
+
+### A tool bar that tells you things
+
+<img src="docs/bar.gif" alt="The tool bar in six looks, moving" width="700">
+
+Buttons are grouped by what you want to do: **Continue, Open, Add, Check**. The line under each one is live: how many agents
+wait for you, how much of your limit is used, how many files changed. 59 effects, 25 borders and 18 colour sets, or let it follow the wallpaper.
+
+### Why people would want it
+
+| Without it | With it |
+| --- | --- |
+| Which chat was that in? | Every project on one page, with its newest chat |
+| The window closed and my long prompt is gone | `leet recover` brings back the chat and the unsent words |
+| Is any agent waiting for me? | An amber button, and one page to answer them all |
+| What did the AI just change? | `leet review` shows it, `leet undo` puts it back |
+| My limit ran out in the middle | `leet handover` passes the chat to another AI |
+| What did I even do today? | The Today page: done, open, and what to do next |
+| Dragging files in, typing paths | Click the paperclip, search by name or by words inside |
 
 ![Some of the wallpapers, all drawn for this project](docs/wallpapers.jpg)
+
+<sub>The top picture is an illustration, put together from the program's own drawings. The projects in it are invented.</sub>
 
 ## What works where
 
@@ -33,7 +52,7 @@ It works with Claude Code, Kiro, Gemini, Codex and others, and is built on the f
 | **How** | Ghostty | Ghostty and tmux | Ubuntu inside Windows | Termux | an SSH app, into your computer |
 | Notes, git, attach, resume, agents commands | yes | yes | yes | yes | yes |
 | Tool bar and blocks side by side | yes | yes | yes | no | yes, small |
-| Recent chats as windows on the start page | yes | not yet | not yet | no | no |
+| Your projects as cards on the start page | yes | not yet | not yet | no | no |
 | Themes and wallpapers | yes | in Ghostty | colours only | no | no |
 | Moving borders and shimmer | yes | no | no | no | no |
 | Text box effects | yes | in Ghostty | no | no | no |
@@ -87,7 +106,7 @@ cd Leet-Terminal
 **5. Quit Ghostty if it is open, then open Ghostty.** macOS asks to let it use *Accessibility*.
 Say yes: the close buttons, the Tools button and the tab menu need it.
 
-You should now see your recent chats and a list of tools. If you don't, type `leet check`: it says what is wrong and what to do.
+You should now see your projects and a list of tools. If you don't, type `leet check`: it says what is wrong and what to do.
 
 **To make it your Mac's default terminal:** in Ghostty's menu, choose **Make Ghostty the Default Terminal**.
 
@@ -186,7 +205,7 @@ You can click everything. These are the quick ways:
 
 | To do this | Do this |
 | --- | --- |
-| Open a recent chat | Click its window |
+| Go on with a project | Click its card. In a project's own folder you see that project's chats |
 | Get a cut off chat back | `leet recover` |
 | Show or hide the tools | The button at the top right, or `Cmd B` |
 | Find anything | `Cmd P` |
@@ -196,6 +215,8 @@ You can click everything. These are the quick ways:
 | Keep an idea for later | `leet ask "the idea"` |
 | Quieter or brighter text box | `Cmd Opt -` or `Cmd Opt =` |
 | Choose the text box effect | `leet textbox effect tsunami`, or `surprise`, or `none` |
+| Change the bar's buttons | `leet widgets effect Space`, `leet widgets border comet`, `leet widgets colour ocean`, or `auto` |
+| Move a button on the bar | Drag it, also into another group |
 | One kind of wallpaper | `leet kind mining` |
 | Change the look | `leet theme clean light`, `leet theme leet`, `leet theme auto` |
 | Save your look | `leet theme save NAME`, later `leet theme NAME` |

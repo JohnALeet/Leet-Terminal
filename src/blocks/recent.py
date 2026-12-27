@@ -129,6 +129,80 @@ def sessions(n):
     keep += [r for r in found if r not in keep][:n - len(keep)]
     return sorted(keep, key=lambda r: r[0], reverse=True)
 
+# ---- projects: every folder you work in, and the last chat in each
+
+ROOTS = ("Projects", "Developer", "Code", "code", "src", "repos", "Documents/GitHub", "Documents/Projects")
+def home_of(folder):
+    """The project a folder belongs to: the top of its repository, and for a second copy (a worktree) the first one."""
+    at = os.path.realpath(folder)
+    while at not in ("/", os.path.realpath(HOME)):
+        g = os.path.join(at, ".git")
+        if os.path.isfile(g):
+            try:
+                m = re.match(r"gitdir: (.+)/\.git/worktrees/", open(g).read())
+            except OSError:
+                m = None
+            return m[1] if m and os.path.isdir(m[1]) else at
+        if os.path.isdir(g) or os.path.basename(os.path.dirname(at)) in ("Projects", "Developer", "Code", "repos"):
+            return at
+        at = os.path.dirname(at)
+    return os.path.realpath(folder)
+
+def scan():
+    """Every project on this computer, whether or not an AI has been in it."""
+    found = {}
+    for r in ROOTS:
+        try:
+            for e in os.scandir(os.path.join(HOME, r)):
+                if e.is_dir() and e.name[0] != "." and usable(e.path):
+                    found.setdefault(home_of(e.path))
+        except OSError:
+            pass
+    try:
+        for e in os.scandir(HOME):                         # repositories kept right in the home folder
+            if e.is_dir() and e.name[0] != "." and os.path.isdir(e.path + "/.git"):
+                found.setdefault(os.path.realpath(e.path))
+    except OSError:
+        pass
+    return [f for f in found if not f.endswith((".bak", ".old", "-backup"))]
+
+def touched(folder):
+    """When something last happened in it."""
+    t = 0
+    for n in ("", "/.git/HEAD", "/.git/index", "/.git/logs/HEAD"):
+        try:
+            t = max(t, os.path.getmtime(folder + n))
+        except OSError:
+            pass
+    return t
+
+def pid(folder):
+    return "project-" + hashlib.md5(folder.encode()).hexdigest()[:10]
+
+def starter(folder):
+    """A project without a chat: a click starts one."""
+    ai = next((c for c in ("claude", "kiro-cli", "codex", "gemini") if shutil.which(c)), "")
+    return ai or "tools"
+
+CHATS = {}                                                 # {folder: how many chats}, for the foot of a project's card
+def by_project(rows):
+    """One row for each project: its newest chat, or none yet. Newest first."""
+    out = {}
+    for r in rows:
+        k = home_of(r[3])
+        CHATS[k] = CHATS.get(k, 0) + 1
+        out.setdefault(k, r)
+    for f in scan():
+        out.setdefault(f, (touched(f), "", "No AI chat here yet", f, [], starter(f)))
+    return sorted(out.items(), key=lambda kv: (kv[1][1] == "", -kv[1][0]))
+
+def here():
+    """The project this terminal was opened in; "" for the home folder and for a folder of projects."""
+    f = os.path.realpath(os.getcwd())
+    if f == os.path.realpath(HOME) or not usable(f) or f in [os.path.realpath(os.path.join(HOME, r)) for r in ROOTS] or not f.startswith(os.path.realpath(HOME) + "/"):
+        return ""
+    return home_of(f)
+
 # ---- what was it about?
 
 def saved_summary(path):
@@ -214,9 +288,9 @@ def pinned():
     except (OSError, ValueError):
         return {}
 
-def pin(ai, title, folder, command, t):
+def pin(ai, title, folder, command, t, id_=""):
     """Pin a chat, or let it go if it is pinned. Returns whether it is pinned now."""
-    all_, id_ = pinned(), ident(command)
+    all_, id_ = pinned(), id_ or ident(command)
     if all_.pop(id_, None) is None:
         all_[id_] = {"ai": ai, "title": title, "folder": folder, "command": command.replace(" --fork-session", ""), "t": t}
     with open(PINNED + ".new", "w") as f:
@@ -226,6 +300,13 @@ def pin(ai, title, folder, command, t):
 
 def toggle(id_):
     """The star on a chat in the list."""
+    if id_.startswith("project-"):
+        if id_ in pinned():
+            all_ = pinned(); del all_[id_]
+            json.dump(all_, open(PINNED, "w"), indent=1)
+            return False
+        r = next((r for k, r in by_project(sessions(150)) if pid(k) == id_), None)
+        return bool(r) and pin(r[1], r[2], r[3], r[5], r[0], id_)
     for p in [] if id_ in pinned() else glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"):
         title, folder = blocks.chat(p) or ("", "")         # a Claude chat: its file is named after it
         return pin("Claude", title, folder, blocks.chat_command(id_), os.path.getmtime(p))
@@ -262,6 +343,7 @@ def wrap(text, w, lines):
         out = out[:lines - 1] + [cut(" ".join(out[lines - 1:]), w)]
     return [cut(l, w) for l in out] + [""] * (lines - len(out))
 
+PLACE, TOTAL, FOLDERS = [""], [0], {}
 def draw(cols, room, hot):
     """(text, rows used, [(row, first column, last column, command)]). Each chat is a little window.
     hot gets how each part looks under the mouse and without it, for tools.zsh."""
@@ -272,17 +354,36 @@ def draw(cols, room, hot):
     stars = pinned()
     found = []
     if n > 0 and cols >= 34:
-        fresh = sessions(n + len(off) + len(stars))
-        found = [next((r for r in fresh if ident(r[5]) == k), (p["t"], p["ai"], p["title"], p["folder"], [], p["command"])) for k, p in stars.items() if os.path.isdir(p["folder"])][:n]
+        place = here()
+        all_ = sessions(150)
+        fresh = [r for r in all_ if home_of(r[3]) == place] if place else []
+        PLACE[0] = place if fresh else ""
+        if not fresh:                                      # every project, each with its newest chat
+            groups = [(k, r) for k, r in by_project(all_) if pid(k) not in off]
+            fresh = [r for _, r in groups]
+            FOLDERS.update({id(r): k for k, r in groups})
+            TOTAL[0] = len(groups)
+        else:
+            stars = {k: p for k, p in stars.items() if home_of(p["folder"]) == place}
+            TOTAL[0] = len(fresh)
+        found = [next((r for r in fresh if k in (ident(r[5]), pid(FOLDERS.get(id(r), "")))), (p["t"], p["ai"], p["title"], p["folder"], [], p["command"])) for k, p in stars.items() if os.path.isdir(p["folder"])][:n]
         rest = [r for r in fresh if ident(r[5]) not in off]
         newest_ = rest[0] if rest and settings().get("last-first", "on") == "on" else None      # what you worked on last is always top left
         if newest_:
             found = [newest_] + [r for r in found if ident(r[5]) != ident(newest_[5])][:n - 1]
-        found += [r for r in rest if ident(r[5]) not in stars and r is not newest_][:n - len(found)]
+        found += [r for r in rest if ident(r[5]) not in stars and r is not newest_ and not any(r is x for x in found)][:n - len(found)]
     if not found:
         return "", 0, []
     each = min(cols // across, 74)
-    lines, hits = [f"{B}Go back to{O}  {D}click one to open it   ☆ keeps it here   × takes it off{O}"], []
+    if PLACE[0]:
+        title = f"{B}{clean(os.path.basename(PLACE[0])).replace('_', ' ')}: its chats{O}  "
+        lines, hits = [title + f"{G}All projects{O}  {D}click one to open it   ☆ keeps it here   × takes it off{O}"], []
+        a = width(re.sub(r"\x1b\[[0-9;]*m", "", title))
+        hits.append((0, a + 1, a + 12, "cd ~ && tools"))
+        hot += [f"G 0 {a + 1} {a + 12} allp", f"H allp 0 {a + 1} \x1b[1;38;2;%d;%d;%dmAll projects{O}" % FRAME, f"C allp 0 {a + 1} {G}All projects{O}"]
+    else:
+        more_ = TOTAL[0] - len(found)
+        lines, hits = [f"{B}Your projects{O}  {D}click one to go on with it   ☆ keeps it here   × takes it off" + (f"   {more_} more: leet projects" if more_ > 0 else "") + O], []
     for i in range(0, len(found), across):
         five = [""] * high
         for j, (t, ai, title, folder, said, command) in enumerate(found[i:i + across]):
@@ -290,16 +391,19 @@ def draw(cols, room, hot):
             mark = PROJECT[int(hashlib.md5(folder.encode()).hexdigest()[:4], 16) % len(PROJECT)]
             c = "\x1b[38;2;%d;%d;%dm" % mark
             ink = "\x1b[1;38;2;%d;%d;%dm" % tuple(v + (255 - v) // 3 for v in mark)      # the name keeps still
-            place = "Home" if folder == HOME else os.path.basename(folder)
-            id_ = ident(command)
-            star = id_ in stars
+            whole = FOLDERS.get(id(found[i + j]), "")         # a card for a project, not for one chat
+            place = "Home" if (whole or folder) == HOME else os.path.basename(whole or folder)
+            id_ = pid(whole) if whole else ident(command)
+            star = id_ in stars or ident(command) in stars
+            if PLACE[0]:                                     # all are one project: the chat gives the name
+                place = title
             name = cut(clean(place).replace("_", " "), w - 11)
-            body = [(B, cut(clean(title), w))] + [(S, l) for l in wrap(about(ai, title, folder, id_), w, words_)]
+            body = ([] if PLACE[0] else [(B, cut(clean(title), w))]) + [(S, l) for l in wrap(about(ai, title, folder, id_), w, words_ + bool(PLACE[0]))]
             def window(lit):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
                 a, h, v, b, d, e = "┏━┃┓┗┛" if lit else "╭─│╮╰╯"
                 c_ = "\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else c
-                foot = cut("▶ click to open" if lit else f"{ai} · {blocks.ago(t)}" + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
+                foot = cut("▶ click to open" if lit else (f"{ai} · {blocks.ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") if ai else f"last change {blocks.ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
                     yield f"{c_}{v}{O} {style}{text}{O}{' ' * (w - width(text))} {c_}{v}{O} "

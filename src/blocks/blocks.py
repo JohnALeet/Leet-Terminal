@@ -862,7 +862,7 @@ class Attach(Page):
 
 class Settings(Page):
     title, all_, effects_ = "Settings", False, False
-    MAIN = ("Theme", "Light or dark", "Fast mode", "Tell me when", "A new wallpaper", "Colour scheme", "What moves", "Kinds of wallpaper", "Wallpaper strength", "Wallpaper", "How many chats", "Menus", "Helper AI", "Web browser")
+    MAIN = ("Theme", "The bar's buttons", "Light or dark", "Fast mode", "Tell me when", "A new wallpaper", "Colour scheme", "What moves", "Kinds of wallpaper", "Wallpaper strength", "Wallpaper", "How many chats", "Menus", "Helper AI", "Web browser")
 
     def load(self):
         import importlib.machinery, importlib.util
@@ -937,6 +937,19 @@ class Settings(Page):
             rows[-1:] = [([(f"See all {sum(map(len, W.effects().values()))} effects", GREEN, ("effects",))], None), ([], None)]
         box = s.get("textbox", "auto")
         group("The text box's colours", "Auto: the colours of the wallpaper you see.", [(n.capitalize(), ("textbox", n), n == box) for n in W.BOXES])
+        import widgets
+        now_ = widgets.style()
+        for what, name, about in (("effect", "The bar's buttons: what moves", "Auto: what suits the wallpaper. Now: " + (", ".join(now_["fills"]) or "nothing") + "."),
+                                  ("border", "The bar's buttons: borders", f"Auto: what suits the wallpaper. Now: {now_['border']}."),
+                                  ("colour", "The bar's buttons: colours", "Auto: the wallpaper's own colours."),
+                                  ("letters", "The bar's buttons: letters", f"Now: {now_['letters']}.")):
+            key, every = widgets.WHAT[what]
+            v = s.get(key, "auto")
+            v = "auto" if v == "-" else v
+            few_ = [("Auto", (key, "auto"), v == "auto"), ("Surprise me", (key, "surprise"), v == "surprise")] + ([("Nothing", (key, "none"), v == "none")] if what == "effect" else [])
+            names_ = list(widgets.FILLS) + (sorted(every) if full or self.effects_ else []) if what == "effect" else sorted(every)
+            if what in ("effect", "border", "colour") or full:
+                group(name, about, few_ + [(n[0].upper() + n[1:], (key, n), n == v) for n in names_])
         if ask.have():
             who = ask.helper()
             group("Helper AI", "Answers the short questions: why, and Summary. Auto: the AI you are working with.", [("Auto", ("helper", "auto"), s.get("helper", "auto") == "auto")] + [(h[1], ("helper", h[0]), s.get("helper") == h[0]) for h in ask.have()])
@@ -949,7 +962,7 @@ class Settings(Page):
         group("Your last chats in every new terminal", "With any AI, and what each was for. Click one to go back into it; × takes it off the list.", [("On", ("recent", "on"), rec == "on"), ("Off", ("recent", "off"), rec != "on"), ("Bring back the ones I took off", ("unhide",), False)])
         group("How many chats", "Fewer are shown when the window is small.", [(str(n), ("recent-count", str(n)), str(n) == many) for n in range(5, 11)])
         group("Blocks: where they open, how big, and locks", "For example the browser always on the right half, or processes always bottom left.", [("Choose the shape", ("layout",), False)])
-        off, all_ = W.hidden(), [n for n, _ in W.WIDGETS + W.MORE if n not in ("more", "back")]
+        off, all_ = W.hidden(), [n for n, _ in W.WIDGETS + W.MORE if n not in ("more", "back") and n[0] != "#"]
         group("Buttons on the widget bar", "Click to add or remove one. On the bar, drag them to move them; hold one over the terminal to go back a page. (picture shows the next wallpaper.)",
               [(n, ("button", n), n not in off) for n in all_] + [("↺ First order", ("bar", ""), False)])
         there, some = W.kinds(l.split()[0] for l in open(W.BG_DIR + W.themed()["pictures"]) if l.strip() and l[0] != "#"), W.chosen_kinds(s)
@@ -988,6 +1001,8 @@ class Settings(Page):
             self.leet.background()
         elif a[0] == "fast":
             self.say(self.leet.fast(a[1]))
+        elif a[0].startswith("widget-"):
+            self.leet.save_look(*a)
         elif a[0] in ("textbox", "textbox-effect", "scheme"):
             self.leet.save_look(*a)
             self.leet.themes().apply(self.leet.save_setting)

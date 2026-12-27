@@ -327,10 +327,11 @@ def arrow(o):
 
 def settings(o):
     L = o["leet"]
-    import themes
+    import themes, widgets
     onoff, last, bad = {"on", "off"}, {}, 0
     allowed = {**{k: onoff for k in L.SWITCHES}, "start": onoff, "fast": onoff | {"battery"}, "motion": onoff, "tabs": onoff, "tab-buttons": onoff, "context-ai": onoff, "quick-shell": onoff, "fast-now": onoff, "menu": {"simple", "full"},
-               "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES), "textbox-effect": set(L.all_effects()), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"}}
+               "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES), "textbox-effect": set(L.all_effects()), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"},
+               **{key: set(names) | {"auto", "surprise"} | (set(widgets.FILLS) | {"none"} if what == "effect" else set()) for what, (key, names) in widgets.WHAT.items()}}
     number = {"recent-count": (5, 10), "wallpaper-every": (1, 10080), "glow": (0, 130)}
     for l in read(G + "leet-settings").split("\n"):
         if not l.strip() or l[0] == "#":
