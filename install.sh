@@ -94,34 +94,17 @@ if [ -n "$FULL" ]; then
       swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents" || warn "The agents panel didn't build; the old one stays."; rm "$KEEP/main.swift"
     else warn "Skipped: install Apple's command line tools, then run this again."; fi
     if [ -d /Applications/Ghostty.app ]; then
-      say "The Leet Terminal app (a copy of Ghostty with its own name and icon, kept up to date)"
+      say "The Leet Terminal icon for Ghostty's Dock"
       [ -e "$CONF/leet-icon.png" ] || cp "$SRC/mac/leet-icon.png" "$CONF/leet-icon.png"       # an icon you chose stays
-      put "$SRC/mac/leet-app-update" "$BIN/leet-app-update"; chmod +x "$BIN/leet-app-update"
-      agent="$HOME/Library/LaunchAgents/local.leet-terminal-update.plist"; mkdir -p "$(dirname "$agent")"
-      cat > "$agent.new" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key><string>local.leet-terminal-update</string>
-    <key>ProgramArguments</key><array><string>/bin/bash</string><string>$BIN/leet-app-update</string></array>
-    <key>RunAtLoad</key><true/>
-    <key>StartInterval</key><integer>3600</integer>
-    <key>WatchPaths</key><array><string>/Applications/Ghostty.app/Contents/Info.plist</string><string>$CONF/leet-icon.png</string></array>
-    <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
-    <key>StandardOutPath</key><string>$HOME/Library/Logs/leet-app-update.log</string>
-    <key>StandardErrorPath</key><string>$HOME/Library/Logs/leet-app-update.log</string>
-    <key>LowPriorityIO</key><true/>
-    <key>Nice</key><integer>10</integer>
-</dict>
-</plist>
-PLIST
-      mv "$agent.new" "$agent"
-      launchctl bootout "gui/$(id -u)/local.leet-terminal-update" 2>/dev/null || true
-      for _ in 1 2 3 4 5 6 7 8 9 10; do launchctl print "gui/$(id -u)/local.leet-terminal-update" >/dev/null 2>&1 || break; sleep 1; done
-      launchctl bootstrap "gui/$(id -u)" "$agent" || warn "The app's updater didn't start. Run: leet-app-update"
-      "$BIN/leet-app-update" --now || warn "Leet Terminal.app wasn't made. See ~/Library/Logs/leet-app-update.log"
-      have brew && ! brew list --cask ghostty >/dev/null 2>&1 && warn "So Ghostty can be kept up to date: brew install --cask --adopt ghostty"
+      # Ghostty shows ~/.config/ghostty/Ghostty.icns while it runs (leet.conf: macos-icon = custom).
+      # Make it from the picture, at every size macOS asks for.
+      set_=$(mktemp -d)/Leet.iconset; mkdir -p "$set_"
+      for s in 16 32 128 256 512; do
+        sips -z $s $s "$CONF/leet-icon.png" --out "$set_/icon_${s}x${s}.png" >/dev/null
+        sips -z $((s*2)) $((s*2)) "$CONF/leet-icon.png" --out "$set_/icon_${s}x${s}@2x.png" >/dev/null
+      done
+      iconutil -c icns "$set_" -o "$CONF/Ghostty.icns" || warn "The Dock icon wasn't made; Ghostty keeps its own."
+      rm -rf "$(dirname "$set_")"
     fi
     main="$HOME/Library/Application Support/com.mitchellh.ghostty/config"
     [ -e "$main.ghostty" ] && main="$main.ghostty"
@@ -154,5 +137,5 @@ fi
 rmdir "$KEEP" 2>/dev/null || true
 [ -d "$KEEP" ] && say "What was there before is in $KEEP"
 say "Done. Open a new terminal window."
-[ "$OS" = mac ] && [ -n "$FULL" ] && [ -d "/Applications/Leet Terminal.app" ] && echo "    Open Leet Terminal from Applications. macOS will ask to let it use Accessibility: say yes, or the close buttons and tab menu stay hidden."
+[ "$OS" = mac ] && [ -n "$FULL" ] && echo "    Quit and reopen Ghostty. If macOS asks to let it use Accessibility, say yes, or the close buttons and tab menu stay hidden."
 exit 0
