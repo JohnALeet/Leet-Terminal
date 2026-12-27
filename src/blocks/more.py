@@ -651,7 +651,7 @@ class Find(Attach):
         s = themes.settings()
         for n in sorted(k[6:] for k, v in s.items() if k.startswith("saved-") and v != "-"):
             self.things += [("Do", f"Theme: {n} (yours)", "", ("leet", "theme " + n)), ("Do", f"Try {n} for a minute", "goes back by itself", ("leet", "theme try " + n))]
-        for n in ("sci-fi", "warhammer", "fantasy", "horror", "old-west", "art", "places", "all"):
+        for n in ("sci-fi", "warhammer", "fantasy", "horror", "old-west", "neon-80s", "art", "places", "all"):
             self.things.append(("Do", f"Wallpapers: {n.replace('-', ' ')}" + " only" * (n != "all"), "", ("leet", "wallpapers " + n)))
         for t in ("pixel", "clean", "leet"):
             self.things.append(("Do", f"Theme: {t}", "", ("leet", "theme " + t)))

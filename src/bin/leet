@@ -997,13 +997,14 @@ def themed():
 
 # Which pictures are of what kind, by the start of their names. A picture may be of two kinds.
 KINDS = {
-    "sci-fi": "scifi- term- saucers monolith corporate the-planet black-hole moon-colony ringed twin-suns neon- tripod noodle giant-robot ring-station derelict rocket desert-leviathan the-thing",
+    "sci-fi": "escape- scifi- term- saucers monolith corporate the-planet black-hole moon-colony ringed twin-suns neon- tripod noodle giant-robot ring-station derelict rocket desert-leviathan the-thing",
     "warhammer": "wh- 40k- hive-city crimson-knights cathedral-ship walking-cathedral ork- tomb-legion river-kings griffon-siege realm-of-ruin",
     "fantasy": "vesper- beacons hobbit eagles last-stand castle dragon fellowship fire-demon elven dark-tower lonely-peak golden- tree-herders white-city riders dwarf-hall moonlit riddles barrels tower-in-the-ring",
     "farhallow": "realm-amberwood realm-anvil-gorge realm-bellstone-deep realm-bladewaste realm-blightmoor realm-cinder-steppe realm-cobalt-span realm-crimson-manor realm-dreaming-grove realm-drowned-gardens realm-eagle-stair realm-elderbirch-pass realm-elderbone-waste realm-frosthollow realm-gloamwood realm-glowcap-marsh realm-goldengrass realm-greenvale realm-gullstorm realm-halcyon-heights realm-highmere realm-hollow-crown realm-hollow-sun realm-hourglass-valley realm-ironroot realm-jademist realm-kindlewood realm-lantern-terraces realm-lanternfall-isles realm-long-wall-steppe realm-longcliff-fjord realm-murkfen realm-needle-spires realm-northlight-hills realm-redmire realm-redrock-reach realm-restwater realm-rime-and-ember realm-rosegold-eaves realm-rotgrove realm-saltglass realm-scrapwharf realm-serpent-isle realm-shardbasin realm-shatterdeep realm-silkspire realm-skymeadow realm-starleaf-vale realm-stormglass realm-sunken-dunes realm-sunkings-reach realm-sunstep realm-thornwild realm-thunderhead realm-tollharbour realm-tollwreck-shore realm-underdeep realm-violet-terraces realm-windmere-isles realm-witchfire-vale",
     "mining": "delve- dwarf-hall realm-underdeep realm-anvil-gorge",
     "horror": "drowned- the-eye cthulhu last-harbour trench-of-eyes angler deep-city city-of-wrong shore-of dust-city beneath- kraken the-thing night-swim",
     "old west": "rdr-",
+    "neon 80s": "escape- neon-",
     "art": "art- cubist- soft-time nativity crucifixion noahs-ark stilt-elephants",
     "places": "land- pyramids colosseum mount-fuji lighthouse english-winter cathedral.png nordic-forest castle birthday moon-colony",
     "silk": "clean-light-silk clean-dark-silk",
@@ -1400,7 +1401,7 @@ def main():
         elif cmd == "toggle" and sys.argv[2:3]:
             print(toggle(sys.argv[2], os.environ.get("LEET_TTY") or (os.ttyname(0) if os.isatty(0) else "")))
         elif cmd == "wallpapers":                          # leet wallpapers sci-fi fantasy, or all
-            want = " ".join(sys.argv[2:]).replace(",", " ").lower().replace("scifi", "sci-fi").replace("old west", "old-west").split()
+            want = " ".join(sys.argv[2:]).replace(",", " ").lower().replace("scifi", "sci-fi").replace("old west", "old-west").replace("neon 80s", "neon-80s").split()
             new = [k for k in KINDS if k.replace(" ", "-") in want]
             if want and want != ["all"] and len(new) != len(set(want)):
                 sys.exit("leet: the kinds are " + ", ".join(k.replace(" ", "-") for k in KINDS) + ", or all")

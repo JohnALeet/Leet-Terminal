@@ -3,7 +3,10 @@
   leet update --dry [NAME...]    what would change, and nothing more
   leet update [NAME...]          do it: all of them, or only these
   leet update back NAME          put a computer back as it was before its last update
-Which computers: ~/.config/ghostty/leet-computers. Each one keeps its own settings, notes, paths and keys you changed."""
+  leet update look [NAME...]     make the others look like this one: theme, wallpapers, text box, tool bar
+  leet update look back NAME     give a computer its own look back
+Which computers: ~/.config/ghostty/leet-computers. Each one keeps its own settings, notes, paths and keys you changed;
+only "look" copies settings, and only those of the look."""
 import base64, glob, hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile, threading, time
 
 HOME = os.path.expanduser("~")
@@ -283,6 +286,42 @@ def back(a):
             if os.path.exists(AGENTS % n): subprocess.run(["launchctl", "bootstrap", u, HOME + "/" + AGENTS % n], capture_output=True)
     os.rename(UNDO + name + ".json", UNDO + name + ".used")
     return dict(said=["put back as it was before " + name, "what was replaced is kept in ~/.config/leet-undo/" + name + "-replaced"], bad=[])
+SET, NOW, MINE = ".config/ghostty/leet-settings", ".config/ghostty/backgrounds/now.txt", ".config/ghostty/leet-look-before.json"
+TIMERS = ".config/systemd/user/"
+def pairs(s): return dict(l.split(" ", 1) for l in s.split("\n") if " " in l and l[0] != "#")
+def look(a):
+    """The look of the main computer. What was here is kept once, so that "back" gives this computer's own look."""
+    if KIND == "phone":                                    # Termux can't show wallpaper behind text: its list has the pictures
+        flag, want = ".config/ghostty/pixel", a["look"].get("theme", "pixel") != "silk"
+        if not os.path.exists(MINE): write(MINE, json.dumps(dict(pixel=os.path.exists(flag))))
+        if want: write(flag, "")
+        elif os.path.exists(flag): os.unlink(flag)
+        return dict(said=["the list has the %s pictures" % ("pixel" if want else "soft")], bad=[])
+    old, m = pairs(read(SET)), re.search(r"(?m)^skipped (-?\d+)", read(NOW))
+    if not os.path.exists(MINE): write(MINE, json.dumps(dict(look={k: old[k] for k in a["keys"] if k in old}, skipped=int(m[1]) if m else 0)))
+    return wear(a["look"], a["skipped"], a["keys"])
+def wear(new, skipped, keys):
+    old = pairs(read(SET))
+    write(SET, "# Leet Terminal's settings. Change them with: leet settings\n" + "".join("%s %s\n" % x for x in {**{k: v for k, v in old.items() if k not in keys}, **new}.items()))
+    if read(NOW): write(NOW, re.sub(r"(?m)^skipped .*", "skipped %d" % skipped, read(NOW)))
+    bad = []
+    if not TEST:
+        for t in glob.glob(TIMERS + "*-background.timer"):  # Linux: look at the clock as often as the wallpaper may change
+            write(t + ".d/often.conf", "[Timer]\nOnCalendar=\nOnCalendar=*:0/5\n")
+            for c in (["daemon-reload"], ["restart", os.path.basename(t)]): subprocess.run(["systemctl", "--user"] + c, capture_output=True, timeout=30)
+        r = subprocess.run([sys.executable, ".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
+        if r.returncode: bad.append("the look could not be applied: " + (r.stderr or r.stdout).strip()[-200:])
+    return dict(said=["theme %s %s, wallpaper %s" % (new.get("theme", "pixel"), new.get("theme-mode", "dark"), (read(NOW).split() or ["-"])[0])], bad=bad)
+def look_back(a):
+    if not os.path.exists(MINE): return dict(said=[], bad=["it still has its own look"])
+    m = json.loads(read(MINE))
+    if KIND == "phone":
+        if m["pixel"]: write(".config/ghostty/pixel", "")
+        elif os.path.exists(".config/ghostty/pixel"): os.unlink(".config/ghostty/pixel")
+        r = dict(said=["its own pictures are back"], bad=[])
+    else: r = wear(m["look"], m["skipped"], a["keys"])
+    if not r["bad"]: os.unlink(MINE)
+    return r
 A = json.loads(base64.b64decode(ASKED)); KIND, TEST = A["kind"], A.get("test")
 print("\nLEET>" + json.dumps(globals()[A["do"]](A)))
 '''
@@ -315,6 +354,20 @@ elseif($A.do -eq 'apply'){
   if(Test-Path $lnk){ $q=(New-Object -ComObject WScript.Shell).CreateShortcut($lnk); if($q.Arguments -match 'ghostty-wave' -or $q.IconLocation -match 'GhosttyWave'){ $q.Arguments=$q.Arguments -replace 'ghostty-wave','ghostty-leet'; $q.IconLocation=$q.IconLocation -replace 'GhosttyWave','LeetTerminal'; $q.Save() } }
   foreach($f in $A.files.PSObject.Properties){ $p=$(if($f.Name -eq 'pick.cs'){"$new\src\pick.cs"}else{"$new\bin\$($f.Name)"}); if((Sha $p) -ne $f.Value){ $bad+="not the same as here: $($f.Name)" } }
   if(!$bad){ [IO.File]::WriteAllText("$new\version.txt",$A.version,$utf); $said+="version $($A.version)" }; $r=@{said=$said;bad=$bad}
+}
+elseif($A.do -eq 'look'){
+  [void](New-Item -ItemType Directory -Force $new); $pic="$new\wallpaper-$($A.picture -replace '[^\w.-]','')"; [IO.File]::WriteAllBytes($pic,[Convert]::FromBase64String($A.data)); $i=0
+  foreach($w in $wt){ if(Test-Path $w){ $s=[IO.File]::ReadAllText($w); $keep="$new\look-before-$i.json"
+    $t=[regex]::Replace($s,'\s*"backgroundImage(Opacity|StretchMode)?"\s*:\s*("[^"]*"|[\d.]+)\s*,(?=[^{}]*"colorScheme"\s*:\s*"Leet")','')
+    $put='"backgroundImage": '+($pic|ConvertTo-Json)+', "backgroundImageOpacity": '+$A.strength+', "backgroundImageStretchMode": "uniformToFill", "colorScheme": "Leet"'
+    $t=[regex]::Replace($t,'"colorScheme"\s*:\s*"Leet"',[Text.RegularExpressions.MatchEvaluator]{param($m) $put})
+    $t=[regex]::Replace($t,'\{[^{}]*"name"\s*:\s*"Leet"[^{}]*\}',[Text.RegularExpressions.MatchEvaluator]{param($m) $x=$m.Value; foreach($c in $A.colours.PSObject.Properties){ $x=[regex]::Replace($x,'("'+$c.Name+'"\s*:\s*)"[^"]*"','${1}"'+$c.Value+'"') }; $x})
+    try{ $j=$t|ConvertFrom-Json; $ok=[bool]($j.profiles.list | Where-Object { $_.colorScheme -eq 'Leet' -and $_.backgroundImage -eq $pic }) }catch{ $ok=$false }
+    if($ok){ if(!(Test-Path $keep)){ Copy-Item $w $keep }; [IO.File]::WriteAllText($w,$t,$utf); $said+="Windows Terminal $(if($i){'Preview '})has the wallpaper $($A.picture)" } else { $bad+="no Leet Terminal profile in $(Split-Path (Split-Path (Split-Path $w)) -Leaf)" } }; $i++ }
+  Get-ChildItem "$new\wallpaper-*" | Where-Object { $_.FullName -ne $pic } | Remove-Item -ErrorAction SilentlyContinue; $r=@{said=$said;bad=$bad}
+}
+elseif($A.do -eq 'look_back'){
+  $i=0; foreach($w in $wt){ $keep="$new\look-before-$i.json"; if(Test-Path $keep){ Copy-Item $keep $w -Force; Remove-Item $keep; $said+='its own look is back' }; $i++ }; if(!$said){ $bad+='it still has its own look' }; $r=@{said=$said;bad=$bad}
 }
 elseif($A.do -eq 'back'){
   $u=Get-ChildItem $undo -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path "$($_.FullName)\registry.json" } | Sort-Object Name | Select-Object -Last 1
@@ -467,6 +520,23 @@ def update(name, host, kind, say, dry=False, ver=""):
         ok = report(call(name, host, kind, "finish", version=ver, stamp=stamp, keys=ask["keys"]), say)
     return ok
 
+def look(name, host, kind, say, back=False):
+    """This computer's look for another one. The wallpaper's order comes from the clock, so they show the same one."""
+    if not TEST:
+        allowed(name, host)
+    sys.path.insert(0, B)
+    import recent, themes
+    keys = [k for k in themes.KEPT if k != "pictures-before"] + ["wallpaper-every", "motion", "ticker", "effects", "menu"]
+    if back:
+        return report(call(name, host, kind, "look_back", keys=keys), say)
+    s, now = recent.settings(), text(G + "backgrounds/now.txt").split()
+    more = dict(look={k: s[k] for k in keys if k in s}, keys=keys, skipped=int(now[now.index("skipped") + 1]))
+    if kind == "windows":                                  # one still wallpaper: this Windows can't change it by itself
+        c = dict(l.split(" = ", 1) for l in text(G + "theme-now.conf").split("\n") if " = " in l)
+        more = dict(picture=now[0], strength=float(now[1]), data=base64.b64encode(open(G + "backgrounds/" + now[0], "rb").read()).decode(),
+                    colours={"background": c["background"], "foreground": c["foreground"], "cursorColor": c["cursor-color"], "selectionBackground": c["selection-background"]})
+    return report(call(name, host, kind, "look", **more), say)
+
 def report(r, say):
     for l in r.get("said") or []:
         say(l)
@@ -495,6 +565,10 @@ def main(a):
         here = "mac"
     if here not in ("mac", "") and not TEST:
         sys.exit("Run this on the main computer: it holds the copy that the others get.")
+    looks = a[:1] == ["look"]
+    a = a[1:] if looks else a
+    if looks and dry:
+        return print("This copies the look of this computer: theme, wallpapers, text box and tool bar. Each computer keeps its own to go back to.")
     way_back = a[:1] == ["back"]
     a = a[1:] if way_back else a
     rows = computers()
@@ -508,7 +582,9 @@ def main(a):
             with lock:
                 print(f"  {name:<9} {s}", flush=True)
         try:
-            if way_back:
+            if looks:
+                fine[name] = look(name, host, kind, say, way_back)
+            elif way_back:
                 if not TEST:
                     allowed(name, host)
                 fine[name] = report(call(name, host, kind, "back", 180), say)
@@ -526,7 +602,7 @@ def main(a):
     for j in jobs: j.join()
     away, bad = [n for n, f in fine.items() if f is None], [n for n, f in fine.items() if f is False]
     if not dry and not way_back and any(fine.values()):
-        print("\n  New tabs there have it at once. To go back:  leet update back NAME")
+        print("\n  New tabs there have it at once. To go back:  leet update " + "look " * looks + "back NAME")
     if away: print(f"  Not done, because it did not answer: {', '.join(away)}. Turn it on and run this again.")
     sys.exit(1 if bad else 0)
 

@@ -222,6 +222,7 @@ You can click everything. These are the quick ways:
 | Change the bar's buttons | `leet widgets effect Space`, `leet widgets border comet`, `leet widgets colour ocean`, or `auto` |
 | Move a button on the bar | Drag it |
 | One kind of wallpaper | `leet kind mining` |
+| The same look on all your computers | `leet update look` (see below) |
 | Change the look | `leet theme clean light`, `leet theme leet`, `leet theme auto` |
 | Save your look | `leet theme save NAME`, later `leet theme NAME` |
 | Save power | `leet fast on` |
@@ -276,6 +277,19 @@ git pull
 ./install.sh       # update: your settings and notes stay
 ./uninstall.sh     # turn it off: your notes and files stay
 ```
+
+**More than one computer?** Let one lead. On that one, write the others in `~/.config/ghostty/leet-computers`, one on each line.
+You must be able to reach them with `ssh` without a password:
+
+```
+# name   | ssh name | kind: mac, linux, wsl, windows or phone
+laptop   | laptop   | mac
+desktop  | desktop  | wsl
+```
+
+- `leet update --dry` says what would change. `leet update` does it, and `leet update back laptop` undoes it.
+- `leet update look` gives them this computer's look: theme, text box, tool bar and wallpapers. They all change to the same
+  wallpaper at the same moment. Windows Terminal shows one still wallpaper. `leet update look back laptop` gives a computer its own look back.
 
 Files the installer replaces are copied to `~/.leet-terminal-backup` first.
 
