@@ -3,7 +3,7 @@
 #   ./install.sh            everything this computer can use
 #   ./install.sh --tools    only the commands (notes, git, attach, chats), for any terminal
 #   ./install.sh --check    say what is missing and change nothing
-#   ./install.sh --moving   also download the moving wallpapers (about 60 MB; Mac)
+#   ./install.sh --moving   also download the moving wallpapers (about 11 MB; Mac)
 # Files it would replace are first copied to ~/.leet-terminal-backup/DATE.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -19,7 +19,7 @@ case "$(uname -s)" in
 esac
 case "$MODE" in all|--tools|--check|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --moving]"; exit 1 ;; esac
 FULL=1; if [ "$OS" = android ] || [ "$MODE" = --tools ]; then FULL=; fi
-MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-2/moving-wallpapers-2.tar.gz
+MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-3/moving-wallpapers-3.tar.gz
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- what is needed, and what only some blocks use
@@ -122,7 +122,7 @@ if [ -n "$FULL" ]; then
     printf '# Leet Terminal'"'"'s settings.\nmotion off\n' > "$CONF/leet-settings"
   fi
   if [ "$MODE" = --moving ]; then
-    say "Moving wallpapers (about 60 MB)"
+    say "Moving wallpapers (about 11 MB)"
     t=$(mktemp); if curl -fL# "$MOVING_URL" -o "$t" && tar -xzf "$t" -C "$CONF/backgrounds"; then say "They move from the next wallpaper on."
     else warn "Couldn't download them. The wallpapers stay still; try again later with: ./install.sh --moving"; fi; rm -f "$t"
   fi

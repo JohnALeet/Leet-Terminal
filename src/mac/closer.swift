@@ -901,7 +901,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         let pictures = Timer(timeInterval: 15, repeats: true) { _ in
             slowly = setting("helper-speed", "normal") == "slow"
             if setting("saver", "off") == "on" { half = 0; return }
-            let now = Int(Date().timeIntervalSince1970) / (60 * max(1, Int(setting("wallpaper-every", "30")) ?? 30))
+            let now = Int(Date().timeIntervalSince1970) / (60 * max(1, Int(setting("wallpaper-every", "120")) ?? 120))
             if now == half { return }
             half = now
             let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")

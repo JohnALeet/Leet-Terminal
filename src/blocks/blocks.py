@@ -947,7 +947,7 @@ class Settings(Page):
             v = s.get(key, W.SWITCHES[key][1])
             group(name, about, [("On", (key, "on"), v == "on"), ("Off", (key, "off"), v != "on")])
         import ask
-        group("A new wallpaper every…", "In random order; none comes back before you have seen them all. Cmd Option ] shows the next one now, Cmd Option Q keeps the one you see.", [(n, ("wallpaper-every", m), s.get("wallpaper-every", "30") == m) for m, n in W.CHANGES.items()])
+        group("A new wallpaper every…", "In random order; none comes back before you have seen them all. Cmd Option ] shows the next one now, Cmd Option Q keeps the one you see.", [(n, ("wallpaper-every", m), s.get("wallpaper-every", "120") == m) for m, n in W.CHANGES.items()])
         sch = s.get("scheme", "auto")
         group("Colour scheme", "Wallpaper: the cursor, buttons, frames and lines take the colours of each new wallpaper. Theme: always the theme's own.", [("Wallpaper", ("scheme", "auto"), sch == "auto"), ("Theme", ("scheme", "theme"), sch != "auto")])
         fx = s.get("textbox-effect", "auto")

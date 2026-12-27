@@ -26,7 +26,7 @@ That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the 
 
 <img src="docs/bar.gif" alt="The tool bar in six looks, moving" width="700">
 
-![Some of the wallpapers, all drawn for this project](docs/wallpapers.jpg)
+![The pixel wallpapers, all drawn for this project](docs/wallpapers.jpg)
 
 <sub>The top picture is an illustration, put together from the program's own drawings. The projects in it are invented.</sub>
 
@@ -47,7 +47,7 @@ That's the main set. **[Every feature and its keys](docs/FEATURES.md)** has the 
    ./install.sh
    ```
 
-3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 80 MB). Without them the wallpapers stand still.
+3. Optional: `./install.sh --moving` also downloads the moving wallpapers (about 11 MB). Without them the wallpapers stand still.
 4. Quit and reopen Ghostty. Say yes if macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
 
 Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/.config/ghostty/leet-icon.png` (1024 x 1024) and run `./install.sh` again. Ghostty updates itself as usual.

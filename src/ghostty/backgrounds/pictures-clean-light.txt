@@ -1,11 +1,4 @@
 clean-light-cloud.jpg 0.45
 clean-light-dawn.jpg 0.45
 clean-light-silk.jpg 0.45
-clean-light-silk-rose.jpg 0.45
-clean-light-silk-sea.jpg 0.45
-clean-light-silk-sunrise.jpg 0.45
-clean-light-sand.jpg 0.45
-clean-light-mint.jpg 0.45
-clean-light-sun.jpg 0.45
 clean-light-paper.jpg 0.45
-clean-light-lilac.jpg 0.45

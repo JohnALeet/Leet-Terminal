@@ -1395,16 +1395,16 @@ def theme(want):
     name, mode = s.get("theme", "pixel"), s.get("theme-mode", "dark")
     print(f"Theme: {name}, {mode}" + (" (leet is always dark)" if name == "leet" and mode != "dark" else "") + ("" if want else "\nChange it:   leet theme pixel | clean | leet     and:  leet theme dark | light | auto\nKeep it:     leet theme save NAME, later: leet theme NAME, or: leet theme forget NAME" + ("\nSaved:       " + ", ".join(sorted(saved)) if saved else "")))
 
-CHANGES = {"5": "5 minutes", "15": "15 minutes", "30": "half hour", "60": "hour", "180": "3 hours", "1440": "day"}
+CHANGES = {"5": "5 minutes", "15": "15 minutes", "30": "half hour", "60": "hour", "120": "2 hours", "180": "3 hours", "1440": "day"}
 def change_minutes(s):
     """How long a wallpaper stays. Which one comes next is random, and none returns before all were shown."""
     try:
-        return max(1, int(s.get("wallpaper-every", "30")))
+        return max(1, int(s.get("wallpaper-every", "120")))
     except ValueError:
-        return 30
+        return 120
 
 def background(skip=0):
-    """Choose the picture for this half hour. Every caller works out the same one
+    """Choose the picture for this moment. Every caller works out the same one
     from the clock, so only how many were skipped needs remembering."""
     try:
         old = open(BG_NOW).read()
@@ -1446,7 +1446,7 @@ def background(skip=0):
         moves = now.get("motion", "on") != "off" and not calm
         picture = BG_DIR + f"shader/{name[:-4]}.glsl" if moves else ""    # moves the picture; see animate.py
         shader = shader_now.make(picture, {**t.dressed(now, look)[0]["shader"], **t.embers(now, look), "FX": t.fx.code(t.chosen(now) or ["fire"]), **({"EMBERS": "0.0"} if calm else {})})
-        if t.write(HOME + "/.config/ghostty/background.conf", f"# Written by leet every 30 minutes.\nbackground-image = {BG_DIR}{name}\n"
+        if t.write(HOME + "/.config/ghostty/background.conf", f"# Written by leet.\nbackground-image = {BG_DIR}{name}\n"
                    f"background-image-opacity = {strength}\nbackground-image-fit = cover\n"
                    f"custom-shader = {shader}\ncustom-shader-animation = {str(moves).lower()}\n") and shutil.which("pkill"):
             subprocess.run(["pkill", "-USR2", "-x", "ghostty"])
