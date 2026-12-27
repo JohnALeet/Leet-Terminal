@@ -142,7 +142,16 @@ def cursor_row(rows, y, h):
             return r
     return y
 
-GREY, GREEN = "\x1b]12;#7c867d\x07", "\x1b]112\x07"      # the cursor's colour tells the shader where you are
+def own_colour():
+    """The theme's cursor colour, with two bits that tell the shader which of its effects this terminal shows."""
+    import os, re
+    try:
+        r, g, b = map(int, open(os.path.expanduser("~/.config/ghostty/accent")).read().split())
+        n = int(re.search(r"(\d+)$", os.ttyname(1))[1]) % 4
+        return "\x1b]12;#%02x%02x%02x\x07" % (r, g, (b & 240) + n * 4)
+    except (OSError, ValueError, TypeError):
+        return "\x1b]112\x07"
+GREY, GREEN = "\x1b]12;#7c867d\x07", own_colour()      # the cursor's colour tells the shader where you are
 
 def joined(found, w):
     """The words as they were typed: rows broken only by the edge of the box become one line."""
@@ -155,6 +164,24 @@ def joined(found, w):
         out += t
     return out
 
+def index(found, w, y, x):
+    """The letter of joined(found) at a place on the screen, or None outside the box."""
+    if not found or not found[0][0] <= y <= found[-1][0]:
+        return None
+    n = next(i for i, (r, _, _) in enumerate(found) if r == y)
+    before = joined(found[:n + 1], w)
+    r, left, t = found[n]
+    cells = 0
+    for i, ch in enumerate(t):                             # wide letters take two columns
+        if cells + wide(ch) / 2 > x - left:
+            return len(before) - len(t) + i
+        cells += wide(ch)
+    return len(before)
+
+def replacing(length, a, b, at):
+    """Keys that take away the letters from a to b, with the cursor now at letter "at"."""
+    return ("\x1b[C" * (b - at) if b > at else "\x1b[D" * (at - b)) + "\x7f" * (b - a)
+
 def paint(found, up=0, left=0, on=True):
     """Bytes that show the words as selected, or as they were."""
     s = "\x1b7" + ("\x1b[0;38;2;255;255;255;48;2;48;98;160m" if on else "\x1b[0m")
@@ -166,7 +193,7 @@ def clearing(found):
     return "\x0b" * n + "\x15" * n
 
 class InTmux:
-    """Select all for the tmux block in use. Sits where wave-shell passes on the keys."""
+    """Select all for the tmux block in use. Sits where leet-shell passes on the keys."""
     KEYS = re.compile(rb"\x1b\[9005~|\x1b\[97;9u|\x1ba(?![\w])")
 
     def __init__(self, ask, session, out):

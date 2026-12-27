@@ -5,18 +5,19 @@
 // just to focus it, so this focuses the block a moment before the click arrives.
 // If another app was in front, that click only wakes Ghostty; on a widget block it
 // is then repeated once.
-// Started from wave.zsh inside Ghostty, whose Accessibility permission it uses.
-// Build: swiftc -O closer.swift -o ~/.local/bin/wave-closer
+// Started from leet.zsh inside Ghostty, whose Accessibility permission it uses.
+// Build: swiftc -O closer.swift -o ~/.local/bin/leet-closer
 import Cocoa
 import Carbon.HIToolbox
+import IOKit.ps
 
 let bundleID = "com.mitchellh.ghostty"
 let size: CGFloat = 18
 let showGrips = false   // grips between blocks: written but not tested, so off
-let testing = getenv("WAVE_CLOSER_TEST") != nil   // show the buttons even when another app is in front
+let testing = getenv("LEET_CLOSER_TEST") != nil   // show the buttons even when another app is in front
 
 func note(_ text: String) {
-    let path = NSHomeDirectory() + "/Library/Logs/wave-closer.log"
+    let path = NSHomeDirectory() + "/Library/Logs/leet-closer.log"
     let line = "\(Date().description(with: Locale(identifier: "en_US_POSIX"))) [\(getpid())] \(text)\n"
     let fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
     if fd >= 0 { _ = line.withCString { write(fd, $0, strlen($0)) }; close(fd) }
@@ -127,31 +128,36 @@ final class CloseButton: NSView {
     override func accessibilityPerformPress() -> Bool { DispatchQueue.main.async { self.action() }; return true }
 }
 
-/// The settings that wave keeps ("tabs off" and so on), read again when they change.
-var waveSettings: [String: String] = [:], settingsStamp: Date?
+/// The settings that leet keeps ("tabs off" and so on), read again when they change.
+var slowly = false
+var leetSettings: [String: String] = [:], settingsStamp: Date?
 func setting(_ name: String, _ otherwise: String) -> String {
-    let file = NSHomeDirectory() + "/.config/ghostty/wave-settings"
+    let file = NSHomeDirectory() + "/.config/ghostty/leet-settings"
     let d = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
     if d != settingsStamp {
-        settingsStamp = d; waveSettings = [:]
+        settingsStamp = d; leetSettings = [:]
         for l in ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n") where !l.hasPrefix("#") {
             let p = l.split(separator: " ", maxSplits: 1).map(String.init)
-            if p.count == 2 { waveSettings[p[0]] = p[1] }
+            if p.count == 2 { leetSettings[p[0]] = p[1] }
         }
     }
-    return waveSettings[name] ?? otherwise
+    return leetSettings[name] ?? otherwise
 }
 
-/// Run a wave command for the block in use in the front window.
-func wave(_ args: [String]) {
+/// Run a leet command for the block in use in the front window.
+func leet(_ args: [String], then: ((String) -> Void)? = nil) {
     DispatchQueue.global().async {
         let tty = osa("tell application \"Ghostty\" to return tty of focused terminal of selected tab of front window")
         guard tty.hasPrefix("/dev/") else { NSSound.beep(); return }
-        let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/wave")
+        let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")
         p.arguments = args
-        p.environment = ProcessInfo.processInfo.environment.merging(["WAVE_TTY": tty]) { $1 }
+        p.environment = ProcessInfo.processInfo.environment.merging(["LEET_TTY": tty]) { $1 }
         p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        try? p.run()
+        guard let then else { try? p.run(); return }
+        let said = Pipe(); p.standardOutput = said
+        guard (try? p.run()) != nil else { return }
+        let text = String(decoding: said.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        DispatchQueue.main.async { then(text) }
     }
 }
 func newTab() { DispatchQueue.global().async { _ = osa("tell application \"Ghostty\" to new tab in front window") } }
@@ -183,7 +189,7 @@ final class TabButtons: NSView {
     override func mouseUp(with event: NSEvent) {
         let hit = which(event) == down ? down : -1
         down = -1; needsDisplay = true
-        if hit == 0 { newTab() } else if hit == 1 { wave(["bar"]) }
+        if hit == 0 { newTab() } else if hit == 1 { leet(["bar"]) }
     }
     override func rightMouseDown(with event: NSEvent) { menuAt() }
     override func draw(_ dirty: NSRect) {
@@ -346,40 +352,433 @@ final class Backdrops {
     }
 }
 
-/// Cmd Option ] and Cmd Option [ change the picture. They are registered only
-/// while Ghostty is in front, so other apps keep these keys.
-final class PictureKeys {
-    private var keys: [EventHotKeyRef?] = []
+/// The keys in the file leet-keys, such as "cmd+p = find | Find anything". They are registered only
+/// while Ghostty is in front, so other apps keep them, and they work inside any program.
+final class LeetKeys {
+    private var keys: [EventHotKeyRef?] = [], commands: [[String]] = [], stamp: Date?, looked = Date.distantPast
+    private let file = NSHomeDirectory() + "/.config/ghostty/leet-keys", hud = Hud()
+    private static let codes: [String: Int] = [
+        "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F, "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I,
+        "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L, "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R,
+        "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X, "y": kVK_ANSI_Y, "z": kVK_ANSI_Z,
+        "0": kVK_ANSI_0, "1": kVK_ANSI_1, "2": kVK_ANSI_2, "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5, "6": kVK_ANSI_6, "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9,
+        ";": kVK_ANSI_Semicolon, "/": kVK_ANSI_Slash, ",": kVK_ANSI_Comma, ".": kVK_ANSI_Period, "'": kVK_ANSI_Quote, "[": kVK_ANSI_LeftBracket, "]": kVK_ANSI_RightBracket, "\\": kVK_ANSI_Backslash, "-": kVK_ANSI_Minus, "=": kVK_ANSI_Equal,
+        "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6, "f7": kVK_F7, "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10]
     init() {
         var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, me in
             var id = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-            let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/wave")
-            p.arguments = ["background", id.id == 1 ? "next" : "previous"]
-            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-            p.terminationHandler = { _ in DispatchQueue.main.async { (NSApp.delegate as? Closer)?.update() } }
-            try? p.run()
+            Unmanaged<LeetKeys>.fromOpaque(me!).takeUnretainedValue().press(Int(id.id))
             return noErr
-        }, 1, &kind, nil, nil)
+        }, 1, &kind, Unmanaged.passUnretained(self).toOpaque(), nil)
     }
+    private func press(_ i: Int) {
+        guard i < commands.count else { return }
+        let c = commands[i]
+        leet(c) { said in
+            (NSApp.delegate as? Closer)?.update()
+            if ["toggle", "next", "glow", "kind", "last"].contains(c[0]), let line = said.split(separator: "\n").last { self.hud.show(String(line)) }
+        }
+    }
+    private func drop() { keys.forEach { if let k = $0 { UnregisterEventHotKey(k) } }; keys = [] }
     func update() {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID
+        if front, Date().timeIntervalSince(looked) > 3 {     // the file changed?
+            looked = Date()
+            let d = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
+            if d != stamp { stamp = d; drop() }
+        }
         if front, keys.isEmpty {
-            for (n, code) in [(1, kVK_ANSI_RightBracket), (2, kVK_ANSI_LeftBracket)] {
+            commands = []
+            for l in ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n") where !l.hasPrefix("#") {
+                guard let eq = l.range(of: " = "), let bar = l.range(of: " | ", range: eq.upperBound..<l.endIndex) else { continue }
+                let command = l[eq.upperBound..<bar.lowerBound].split(separator: " ").map(String.init)
+                if command.isEmpty || command == ["-"] { continue }
+                let parts = l[..<eq.lowerBound].lowercased().split(separator: "+").map(String.init)
+                var mods = 0
+                for m in parts.dropLast() { mods |= ["cmd": cmdKey, "opt": optionKey, "shift": shiftKey, "ctrl": controlKey][m] ?? 0 }
+                guard let last = parts.last, let code = LeetKeys.codes[last], mods & (cmdKey | controlKey | optionKey) != 0 || last.count > 1 else { note("leet-keys: not understood: \(l)"); continue }
                 var ref: EventHotKeyRef?
-                let e = RegisterEventHotKey(UInt32(code), UInt32(cmdKey | optionKey), EventHotKeyID(signature: 0x57415645, id: UInt32(n)), GetApplicationEventTarget(), 0, &ref)
-                if e != noErr { note("picture key \(n) not available (\(e))") }
-                keys.append(ref)
+                let e = RegisterEventHotKey(UInt32(code), UInt32(mods), EventHotKeyID(signature: 0x57415645, id: UInt32(commands.count)), GetApplicationEventTarget(), 0, &ref)
+                if e != noErr { note("key \(l) not available (\(e))") }
+                keys.append(ref); commands.append(command)
             }
-        } else if !front, !keys.isEmpty { keys.forEach { if let k = $0 { UnregisterEventHotKey(k) } }; keys = [] }
+        } else if !front, !keys.isEmpty { drop() }
+    }
+}
+
+/// A few words in the middle of the window for a moment: what a key just turned on or off.
+final class Hud {
+    private var panel: NSPanel?, gone: DispatchWorkItem?
+    func show(_ text: String) {
+        gone?.cancel(); panel?.orderOut(nil)
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 17, weight: .semibold); label.textColor = .white; label.sizeToFit()
+        let size = NSSize(width: label.frame.width + 44, height: 48)
+        let v = NSView(frame: NSRect(origin: .zero, size: size)); v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.92).cgColor; v.layer?.cornerRadius = 14
+        v.layer?.borderWidth = 1; v.layer?.borderColor = NSColor(red: 0.43, green: 0.84, blue: 0.35, alpha: 0.8).cgColor
+        label.setFrameOrigin(NSPoint(x: 22, y: (48 - label.frame.height) / 2)); v.addSubview(label)
+        let p = NSPanel(contentRect: v.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false; p.backgroundColor = .clear; p.level = .statusBar; p.ignoresMouseEvents = true; p.contentView = v; p.isReleasedWhenClosed = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        let s = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        p.setFrameOrigin(NSPoint(x: s.midX - size.width / 2, y: s.minY + s.height * 0.16))
+        p.orderFrontRegardless(); panel = p
+        let g = DispatchWorkItem { NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; p.animator().alphaValue = 0 }) { p.orderOut(nil) } }
+        gone = g; DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: g)
+    }
+}
+
+/// The colours of the theme in use, as Ghostty reads them.
+var themeColours: [String: NSColor] = [:], themeStamp: Date?
+func themeColour(_ name: String, _ otherwise: NSColor) -> NSColor {
+    let file = NSHomeDirectory() + "/.config/ghostty/theme-now.conf"
+    let d = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
+    if d != themeStamp {
+        themeStamp = d; themeColours = [:]
+        for l in ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n") {
+            let p = l.components(separatedBy: " = #")
+            if p.count == 2, let v = UInt32(p[1].trimmingCharacters(in: .whitespaces), radix: 16) {
+                themeColours[p[0]] = NSColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+            }
+        }
+    }
+    return themeColours[name] ?? otherwise
+}
+
+/// The paperclip at the start of a text box. It lights up under the mouse, and only a click opens it.
+final class ClipButton: NSView {
+    var action: () -> Void = {}, over: (Bool) -> Void = { _ in }
+    var hover = false, down = false
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+    }
+    func lit(_ on: Bool) { if hover != on { hover = on; needsDisplay = true; over(on) } }
+    override func mouseEntered(with event: NSEvent) { lit(true); NSCursor.pointingHand.set() }
+    override func mouseExited(with event: NSEvent) { lit(false); NSCursor.arrow.set() }
+    override func mouseDown(with event: NSEvent) { down = true; needsDisplay = true }
+    override func mouseUp(with event: NSEvent) {
+        let hit = down && bounds.contains(convert(event.locationInWindow, from: nil))
+        down = false; needsDisplay = true
+        if hit { action() }
+    }
+    override func draw(_ dirty: NSRect) {
+        let accent = themeColour("cursor-color", .systemGreen), back = themeColour("background", .black)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+        back.setFill(); shape.fill()
+        (hover ? (down ? accent.blended(withFraction: 0.25, of: .black) ?? accent : accent) : accent.withAlphaComponent(0.16)).setFill(); shape.fill()
+        (hover ? NSColor.white : accent.withAlphaComponent(0.55)).setStroke(); shape.lineWidth = hover ? 1.5 : 1; shape.stroke()
+        let look = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold).applying(.init(paletteColors: [hover ? back : accent]))
+        if let i = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Attach")?.withSymbolConfiguration(look) {
+            i.draw(in: NSRect(x: bounds.midX - i.size.width / 2, y: bounds.midY - i.size.height / 2, width: i.size.width, height: i.size.height))
+        }
+    }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { "Attach files" }
+    override func accessibilityPerformPress() -> Bool { DispatchQueue.main.async { self.action() }; return true }
+}
+
+/// Where the arrow of the text box is in the words of a block, or nil. In any program: the arrow
+/// under a line across the screen, or else an arrow on the last lines (a shell). Not "❯ 1. Yes".
+func textBoxRow(_ text: String, rows: Int) -> Int? {
+    var lines = text.components(separatedBy: "\n")
+    if lines.count > rows { lines = Array(lines.suffix(rows)) }
+    func isArrow(_ i: Int) -> Bool {
+        guard lines.indices.contains(i) else { return false }
+        let l = lines[i].trimmingCharacters(in: CharacterSet(charactersIn: " \u{a0}│┃|"))
+        return ["❯", "›"].contains(l.prefix(1)) && l.range(of: "^[❯›]\\s*[0-9]+[.)] ", options: .regularExpression) == nil
+            && (lines[i].firstIndex { "❯›".contains($0) }.map { lines[i].distance(from: lines[i].startIndex, to: $0) } ?? 9) <= 2
+    }
+    func isLine(_ i: Int) -> Bool { lines.indices.contains(i) && lines[i].filter { "─━╌▔▁▄▀".contains($0) }.count > 11 }
+    if let i = lines.indices.last(where: { isArrow($0) && isLine($0 - 1) }) { return i }
+    guard let end = lines.indices.last(where: { !lines[$0].trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
+    return (max(0, end - 2)...end).last(where: isArrow)
+}
+
+/// Attach: a search bar, the recent files under it, and the other ways to choose. A Mac window, not a terminal.
+final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    let id: String
+    var give: ([String]) -> Void = { _ in }, newFile: () -> String = { "" }, gone: () -> Void = {}
+    private let field = NSSearchField(), table = NSTableView(), status = NSTextField(labelWithString: ""), attachButton = NSButton()
+    private var files: [URL] = [], asked = 0, away: Any?, choosing = false
+    override var canBecomeKey: Bool { true }
+
+    init(_ id: String, _ at: NSPoint) {
+        self.id = id
+        let w: CGFloat = 560, h: CGFloat = 430, s = (NSScreen.screens.first { $0.frame.contains(at) } ?? NSScreen.main!).visibleFrame
+        super.init(contentRect: NSRect(x: min(max(s.minX + 8, at.x), s.maxX - w - 8), y: min(max(s.minY + 8, at.y), s.maxY - h - 8), width: w, height: h),
+                   styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        title = "Attach"; titlebarAppearsTransparent = true; titleVisibility = .hidden; isMovableByWindowBackground = true
+        level = .floating; isReleasedWhenClosed = false; hidesOnDeactivate = false; animationBehavior = .utilityWindow
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        if themeColour("background", .black).brightnessComponent < 0.5 { appearance = NSAppearance(named: .darkAqua) }
+        let accent = themeColour("cursor-color", .controlAccentColor)
+        let v = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h)); v.material = .menu; v.state = .active; contentView = v
+
+        field.frame = NSRect(x: 14, y: h - 46, width: w - 28, height: 32); field.font = .systemFont(ofSize: 15); field.controlSize = .large
+        field.placeholderString = "Search every file: a name, or words inside it"; field.delegate = self; field.sendsSearchStringImmediately = true
+        v.addSubview(field)
+
+        var x: CGFloat = 14
+        func button(_ title: String, _ symbol: String, _ what: Selector) {
+            let b = NSButton(title: title, target: self, action: what); b.bezelStyle = .rounded; b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); b.imagePosition = .imageLeading
+            b.sizeToFit(); b.setFrameOrigin(NSPoint(x: x, y: h - 82)); x += b.frame.width + 6; v.addSubview(b)
+        }
+        button("Browse…", "folder", #selector(browse)); button("Screen picture", "camera.viewfinder", #selector(shot))
+        if !copiedFiles().isEmpty || NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil) { button(copiedFiles().isEmpty ? "Copied picture" : "Copied files", "doc.on.clipboard", #selector(copied)) }
+
+        let c = NSTableColumn(identifier: .init("file")); c.width = w - 50; table.addTableColumn(c); table.headerView = nil; table.rowHeight = 34
+        table.dataSource = self; table.delegate = self; table.allowsMultipleSelection = true; table.backgroundColor = .clear; table.style = .inset
+        table.target = self; table.action = #selector(clicked); table.doubleAction = #selector(attach)
+        let scroll = NSScrollView(frame: NSRect(x: 6, y: 46, width: w - 12, height: h - 136)); scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
+        v.addSubview(scroll)
+        status.frame = NSRect(x: 16, y: 14, width: w - 150, height: 18); status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor; v.addSubview(status)
+        attachButton.title = "Attach"; attachButton.bezelStyle = .rounded; attachButton.bezelColor = accent; attachButton.target = self; attachButton.action = #selector(attach)
+        attachButton.frame = NSRect(x: w - 114, y: 8, width: 100, height: 30); v.addSubview(attachButton)
+        show(Clips.recent(), "Recent files. Click one, or Cmd click several, then Attach.")
+        initialFirstResponder = field
+        away = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in if let self, !self.choosing { self.close() } }
+    }
+
+    private func show(_ new: [URL], _ words: String) { files = new; table.reloadData(); status.stringValue = words; attachButton.isEnabled = false }
+    override func close() { asked += 1; if let a = away { NSEvent.removeMonitor(a); away = nil }; super.close(); gone() }
+    override func cancelOperation(_ sender: Any?) { close() }
+    private func done(_ paths: [String]) { let g = give; close(); g(paths) }
+
+    // Searching: names first, then words inside files, with Spotlight.
+    func controlTextDidChange(_ n: Notification) {
+        asked += 1
+        let me = asked, words = field.stringValue.trimmingCharacters(in: .whitespaces)
+        if words.isEmpty { show(Clips.recent(), "Recent files. Click one, or Cmd click several, then Attach."); return }
+        status.stringValue = "Looking…"
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
+            guard me == self.asked else { return }
+            for inside in [false, true] {
+                let found = AttachWindow.search(words, inside: inside)
+                DispatchQueue.main.async {
+                    guard me == self.asked else { return }
+                    let picked = self.table.selectedRowIndexes
+                    let all = inside ? self.files + found.filter { !self.files.contains($0) } : found
+                    self.show(all, all.isEmpty ? (inside ? "Nothing found. Browse… shows every folder." : "Looking inside files…") : "\(all.count) found\(inside ? "" : ", still looking inside files…")")
+                    if inside, !picked.isEmpty { self.table.selectRowIndexes(picked, byExtendingSelection: false) }
+                }
+            }
+        }
+    }
+    static func search(_ words: String, inside: Bool) -> [URL] {
+        if words.hasPrefix("/") || words.hasPrefix("~") {                    // a place: what is in it
+            if inside { return [] }
+            let full = (words as NSString).expandingTildeInPath + (words.hasSuffix("/") ? "/" : ""), folder = full.hasSuffix("/") ? full : (full as NSString).deletingLastPathComponent, start = full.hasSuffix("/") ? "" : (full as NSString).lastPathComponent.lowercased()
+            return ((try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.lowercased().hasPrefix(start) }.sorted { $0.lastPathComponent.lowercased() < $1.lastPathComponent.lowercased() }
+        }
+        let each = words.split(separator: " ").map { $0.filter { !"\\\"*".contains($0) } }.filter { !$0.isEmpty }
+        guard !each.isEmpty else { return [] }
+        let query = each.map { inside ? "kMDItemTextContent == \"\($0)*\"cd" : "kMDItemFSName == \"*\($0)*\"cd" }.joined(separator: " && ")
+        let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind"); p.arguments = [query]; p.standardOutput = o; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return [] }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { if p.isRunning { p.terminate() } }
+        let paths = String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").prefix(4000).map(String.init)
+        let first = each[0].lowercased()
+        func rank(_ s: String) -> (Int, Double) {
+            let name = (s as NSString).lastPathComponent.lowercased()
+            let dull = s.contains("/Library/") || s.hasPrefix("/Applications/") || s.hasPrefix("/System/") || s.hasPrefix("/usr/") || ["/node_modules/", "/site-packages/", "/__pycache__/", "/venv/", "-venv/", "/build/", "/."].contains { s.contains($0) }
+            let t = (try? FileManager.default.attributesOfItem(atPath: s))?[.modificationDate] as? Date ?? .distantPast
+            let whole = name.split { !$0.isLetter && !$0.isNumber }.contains { $0 == first }
+            let near = ["/Desktop/", "/Downloads/", "/Documents/", "/Pictures/"].contains { s.hasPrefix(NSHomeDirectory() + $0) }
+            return ((dull ? 8 : 0) + (name.contains(first) ? 0 : 4) + (whole ? 0 : 2) + (near ? 0 : 1), -t.timeIntervalSince1970)
+        }
+        return paths.map { ($0, rank($0)) }.sorted { $0.1 < $1.1 }.prefix(200).map { URL(fileURLWithPath: $0.0) }
+    }
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+        switch s {
+        case #selector(NSResponder.insertNewline(_:)): if table.selectedRowIndexes.isEmpty, !files.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }; attach(); return true
+        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+            guard !files.isEmpty else { return true }
+            let i = max(0, min(files.count - 1, table.selectedRow + (s == #selector(NSResponder.moveDown(_:)) ? 1 : -1)))
+            table.selectRowIndexes([i], byExtendingSelection: false); table.scrollRowToVisible(i); return true
+        case #selector(NSResponder.cancelOperation(_:)): if field.stringValue.isEmpty { close() } else { field.stringValue = ""; controlTextDidChange(Notification(name: NSControl.textDidChangeNotification)) }; return true
+        default: return false
+        }
+    }
+
+    func numberOfRows(in t: NSTableView) -> Int { files.count }
+    func tableView(_ t: NSTableView, viewFor c: NSTableColumn?, row: Int) -> NSView? {
+        let u = files[row], v = NSTableCellView(), wide = t.bounds.width - 24
+        let icon = NSImageView(frame: NSRect(x: 2, y: 5, width: 24, height: 24)); icon.image = NSWorkspace.shared.icon(forFile: u.path); v.addSubview(icon)
+        let name = NSTextField(labelWithString: u.lastPathComponent); name.font = .systemFont(ofSize: 13); name.lineBreakMode = .byTruncatingMiddle; name.frame = NSRect(x: 34, y: 15, width: wide - 40, height: 17); v.addSubview(name)
+        let when = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date()) } ?? ""
+        let place = NSTextField(labelWithString: (u.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath + "   " + when)
+        place.font = .systemFont(ofSize: 10.5); place.textColor = .secondaryLabelColor; place.lineBreakMode = .byTruncatingMiddle; place.frame = NSRect(x: 34, y: 1, width: wide - 40, height: 14); v.addSubview(place)
+        return v
+    }
+    func tableViewSelectionDidChange(_ n: Notification) {
+        let c = table.selectedRowIndexes.count
+        attachButton.isEnabled = c > 0; attachButton.title = c > 1 ? "Attach \(c)" : "Attach"
+    }
+    @objc func clicked() {}
+    @objc func attach() { let p = table.selectedRowIndexes.filter { $0 < files.count }.map { files[$0].path }; if !p.isEmpty { done(p) } }
+    @objc func browse() {
+        choosing = true; level = .normal
+        let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = true; o.allowsMultipleSelection = true; o.prompt = "Attach"; o.message = "Attach any files or folders to what you are typing"
+        NSApp.activate(ignoringOtherApps: true); o.level = .modalPanel
+        done(o.runModal() == .OK ? o.urls.map(\.path) : [])
+    }
+    @objc func shot() {
+        let f = newFile(), g = give; close()
+        DispatchQueue.global().async {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-i", f]
+            try? p.run(); p.waitUntilExit()
+            DispatchQueue.main.async { g(FileManager.default.fileExists(atPath: f) ? [f] : []) }
+        }
+    }
+    private func copiedFiles() -> [String] { ((NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).map(\.path) }
+    @objc func copied() {
+        let c = copiedFiles(); if !c.isEmpty { done(c); return }
+        let f = newFile()
+        guard let i = NSImage(pasteboard: .general), let t = i.tiffRepresentation, let d = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]), (try? d.write(to: URL(fileURLWithPath: f))) != nil else { NSSound.beep(); return }
+        done([f])
+    }
+}
+
+final class Clips {
+    struct Block { let text: AXUIElement; let id: String; let tty: String; let ours: Bool }
+    private var panels: [NSPanel] = [], blocks: [Block] = [], asking = false, asked = Date.distantPast, tip: NSPanel?
+    weak var closer: Closer?
+    func contains(_ p: NSPoint) -> Bool { panels.contains { $0.isVisible && $0.frame.contains(p) } }
+
+    /// Which terminal each block is. Asked again only when the blocks in front change.
+    private func learn(_ panes: [Pane]) {
+        guard !asking, Date().timeIntervalSince(asked) > 0.5 else { return }
+        asking = true; asked = Date()
+        DispatchQueue.global().async {
+            let rows = osa("""
+                tell application "Ghostty"
+                  set o to ""
+                  repeat with x in terminals of selected tab of front window
+                    set o to o & (id of x) & " " & (tty of x) & linefeed
+                  end repeat
+                  return o
+                end tell
+                """).split(separator: "\n").map { $0.split(separator: " ").map(String.init) }.filter { $0.count == 2 }
+            let ours = rows.map { programs($0[1]).contains("/leet _") }
+            DispatchQueue.main.async {
+                self.asking = false
+                guard rows.count == panes.count else { return }
+                self.blocks = zip(panes, zip(rows, ours)).map { Block(text: $0.text, id: $1.0[0], tty: $1.0[1], ours: $1.1) }
+            }
+        }
+    }
+
+    func update(_ panes: [Pane]) {
+        var spots: [(NSRect, Block)] = []
+        if setting("attach-button", "on") == "on", !panes.isEmpty {
+            let mine = panes.map { p in blocks.first { CFEqual($0.text, p.text) } }
+            if mine.contains(where: { $0 == nil }) || Date().timeIntervalSince(asked) > 15 { learn(panes) }
+            let top = NSScreen.screens.first?.frame.maxY ?? 0, scale = NSScreen.main?.backingScaleFactor ?? 2
+            for (pane, b) in zip(panes, mine) {
+                guard let b, !b.ours else { continue }
+                let fd = Darwin.open(b.tty, O_RDONLY | O_NOCTTY | O_NONBLOCK)
+                guard fd >= 0 else { continue }
+                var z = winsize(); let ok = ioctl(fd, TIOCGWINSZ, &z); Darwin.close(fd)
+                guard ok == 0, z.ws_row > 0, z.ws_col > 0, z.ws_ypixel > 0, let text = attr(pane.text, "AXValue") as? String,
+                      let row = textBoxRow(text, rows: Int(z.ws_row)) else { continue }
+                let high = CGFloat(z.ws_ypixel) / CGFloat(z.ws_row) / scale, wide = CGFloat(z.ws_xpixel) / CGFloat(z.ws_col) / scale
+                let x = pane.frame.minX + max(0, pane.frame.width - wide * CGFloat(z.ws_col)) / 2
+                let y = pane.frame.minY + max(0, pane.frame.height - high * CGFloat(z.ws_row)) / 2 + (CGFloat(row) + 0.5) * high
+                let side = min(26, high + 3), right = x + wide * 2 - 1           // it ends just before the words
+                spots.append((NSRect(x: (right - side).rounded(), y: (top - y - side / 2).rounded(), width: side, height: side), b))
+            }
+        }
+        while panels.count < spots.count {
+            let v = ClipButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24)); v.autoresizingMask = [.width, .height]
+            panels.append(closer!.makePanel(v))
+        }
+        for (i, p) in panels.enumerated() {
+            guard let v = p.contentView as? ClipButton else { continue }
+            guard i < spots.count else { if p.isVisible { v.lit(false); p.orderOut(nil) }; continue }
+            let (f, b) = spots[i]
+            v.action = { [weak self, weak p] in if let self, let p { self.menu(b.id, NSPoint(x: p.frame.minX, y: p.frame.maxY + 4)) } }
+            v.over = { [weak self, weak p] on in self?.hint(on ? p : nil) }
+            if p.frame != f { p.setFrame(f, display: true) }
+            if !p.isVisible { p.orderFrontRegardless() }
+            v.needsDisplay = true
+        }
+    }
+
+    /// "Attach files", just above the button while the mouse is on it.
+    private func hint(_ over: NSPanel?) {
+        tip?.orderOut(nil); tip = nil
+        guard let over, finder == nil else { return }
+        let label = NSTextField(labelWithString: "Click to attach a file, picture or folder   ⌘U")
+        label.font = .systemFont(ofSize: 12, weight: .medium); label.textColor = .white; label.sizeToFit()
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: label.frame.width + 20, height: 26)); v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.96).cgColor; v.layer?.cornerRadius = 7
+        v.layer?.borderWidth = 1; v.layer?.borderColor = themeColour("cursor-color", .systemGreen).cgColor
+        label.setFrameOrigin(NSPoint(x: 10, y: (26 - label.frame.height) / 2)); v.addSubview(label)
+        let p = closer!.makePanel(v); p.ignoresMouseEvents = true
+        p.setFrameOrigin(NSPoint(x: over.frame.minX, y: over.frame.maxY + 5)); p.orderFrontRegardless(); tip = p
+    }
+
+    /// The paths go into the text box of that terminal, and you are back where you were typing.
+    private func give(_ id: String, _ paths: [String]) {
+        NSRunningApplication(processIdentifier: ghosttyPID)?.activate()
+        guard !paths.isEmpty else { return }
+        note("attach: \(paths.count) for \(id)")
+        let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")
+        p.arguments = ["_put", id] + paths
+        p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        try? p.run()
+    }
+    private func newFile() -> String {
+        let folder = NSHomeDirectory() + "/.local/share/leet-blocks/attached", f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        return folder + "/picture-" + f.string(from: Date()) + ".png"
+    }
+    static func recent() -> [URL] {
+        let fm = FileManager.default
+        var all: [(Date, URL)] = []
+        for d in ["Downloads", "Desktop", "Pictures"] {
+            for u in (try? fm.contentsOfDirectory(at: fm.homeDirectoryForCurrentUser.appendingPathComponent(d), includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)) ?? [] {
+                if let t = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate { all.append((t, u)) }
+            }
+        }
+        return all.sorted { $0.0 > $1.0 }.prefix(40).map { $0.1 }
+    }
+
+    private var finder: AttachWindow?
+    func menu(_ id: String, _ at: NSPoint) {
+        hint(nil)
+        if let f = finder { f.close(); if f.id == id { return } }           // a second click closes it
+        let f = AttachWindow(id, at)
+        f.give = { [weak self] paths in self?.give(id, paths) }
+        f.newFile = newFile
+        f.gone = { [weak self, weak f] in if self?.finder === f { self?.finder = nil } }
+        finder = f; f.makeKeyAndOrderFront(nil)
+    }
+
+    /// Cmd U, or the widget bar's button: "leet attach" leaves the terminal's id in a file.
+    func called() {
+        let file = NSHomeDirectory() + "/.cache/leet-blocks/attach-now"
+        guard let id = try? String(contentsOfFile: file, encoding: .utf8) else { return }
+        try? FileManager.default.removeItem(atPath: file)
+        let i = blocks.firstIndex { $0.id == id.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let spot = i == nil ? nil : panels.first { $0.isVisible }
+        menu(id.trimmingCharacters(in: .whitespacesAndNewlines), spot.map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY + 4) } ?? NSEvent.mouseLocation)
     }
 }
 
 final class Closer: NSObject, NSApplicationDelegate {
-    var buttons: [NSPanel] = [], grips: [NSPanel] = [], dragging: Timer?, shown: [Pane] = [], busy = false, tap: CFMachPort?, tabs: NSPanel?, titleBar = CGRect.zero, barIsOpen = false, backdrops = Backdrops(), pictureKeys = PictureKeys(), moving: Timer?, waking: CGPoint?, pressed = CGPoint.zero
+    let clips = Clips()
+    var buttons: [NSPanel] = [], grips: [NSPanel] = [], dragging: Timer?, shown: [Pane] = [], busy = false, tap: CFMachPort?, tabs: NSPanel?, titleBar = CGRect.zero, barIsOpen = false, backdrops = Backdrops(), leetKeys = LeetKeys(), moving: Timer?, waking: CGPoint?, pressed = CGPoint.zero
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        clips.closer = self
         let c = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             c.addObserver(forName: name, object: nil, queue: .main) { _ in self.update() }
@@ -389,26 +788,37 @@ final class Closer: NSObject, NSApplicationDelegate {
             let last = ghosttyPID
             if ghosttyApp() == nil, last == 0 || kill(last, 0) != 0 { note("stopped: Ghostty quit"); exit(0) }
         }
-        let t = Timer(timeInterval: 0.15, repeats: true) { _ in self.update() }
+        var turn = 0
+        let t = Timer(timeInterval: 0.15, repeats: true) { _ in
+            turn += 1
+            if turn % 4 != 0, slowly { return }                    // fast mode: look less often
+            self.update()
+        }
         t.tolerance = 0.03
         RunLoop.main.add(t, forMode: .common)
-        // A new background picture every half hour; `wave background` works out which.
-        var half = 0
+        // A new background picture every half hour, or as set; `leet background` works out which.
+        var half = 0, plugged: String? = nil
+        slowly = setting("helper-speed", "normal") == "slow"
         let pictures = Timer(timeInterval: 15, repeats: true) { _ in
-            let now = Int(Date().timeIntervalSince1970) / 1800
+            slowly = setting("helper-speed", "normal") == "slow"
+            if setting("fast", "off") == "battery" {                // fast mode by itself, when you unplug
+                let power = IOPSGetProvidingPowerSourceType(nil)?.takeUnretainedValue() as String?
+                if power != plugged { plugged = power; leet(["fast", "again"]) }
+            } else { plugged = nil }
+            let now = Int(Date().timeIntervalSince1970) / (60 * max(1, Int(setting("wallpaper-every", "30")) ?? 30))
             if now == half { return }
             half = now
-            let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/wave")
+            let p = Process(); p.executableURL = URL(fileURLWithPath: NSHomeDirectory() + "/.local/bin/leet")
             p.arguments = ["background"]; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
             try? p.run()
         }
         RunLoop.main.add(pictures, forMode: .common); pictures.fire()
         // The Mac turned light or dark: a theme set to auto follows.
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { _ in
-            if setting("theme-mode", "dark") == "auto" { wave(["theme", "again"]) }
+            if setting("theme-mode", "dark") == "auto" { leet(["theme", "again"]) }
         }
         // A newer version of this helper was installed: stop, and the next prompt or widget bar starts that one.
-        let me = NSHomeDirectory() + "/.local/bin/wave-closer"
+        let me = NSHomeDirectory() + "/.local/bin/leet-closer"
         let built = { (try? FileManager.default.attributesOfItem(atPath: me))?[.modificationDate] as? Date }
         let mine = built()
         let newer = Timer(timeInterval: 20, repeats: true) { _ in if let d = built(), d != mine { note("stopped: a newer version is here"); exit(0) } }
@@ -454,7 +864,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         guard !busy,
               let pane = shown.first(where: { $0.frame.insetBy(dx: 4, dy: 4).contains(point) }) else { return }
         let top = NSScreen.screens.first?.frame.maxY ?? 0, here = NSPoint(x: point.x, y: top - point.y)
-        if (buttons + grips + [tabs].compactMap { $0 }).contains(where: { $0.isVisible && $0.frame.contains(here) }) { return }
+        if (buttons + grips + [tabs].compactMap { $0 }).contains(where: { $0.isVisible && $0.frame.contains(here) }) || clips.contains(here) { return }
         AXUIElementSetMessagingTimeout(pane.text, 0.15)
         if attr(pane.text, "AXFocused") as? Bool != true {
             AXUIElementSetAttributeValue(pane.text, "AXFocused" as CFString, kCFBooleanTrue)
@@ -475,9 +885,11 @@ final class Closer: NSObject, NSApplicationDelegate {
     /// Tell the program in a block where it was clicked, so Cmd A knows if you are in the text box.
     /// Each terminal that wants to know has a pipe named after it (attach.zsh, wrap.py).
     func tell(_ point: CGPoint) {
-        guard hypot(point.x - pressed.x, point.y - pressed.y) < 4, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID,
-              let f = shown.first(where: { $0.frame.contains(point) })?.frame else { return }
-        let dir = NSHomeDirectory() + "/.cache/wave-blocks/clicks/"
+        let start = pressed, drag = hypot(point.x - start.x, point.y - start.y) >= 4     // a drag marks words: both ends are told
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID,
+              let f = shown.first(where: { $0.frame.contains(drag ? start : point) })?.frame else { return }
+        if clips.contains(NSPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)) { return }
+        let dir = NSHomeDirectory() + "/.cache/leet-blocks/clicks/"
         guard let pipes = try? FileManager.default.contentsOfDirectory(atPath: dir), !pipes.isEmpty else { return }
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
@@ -486,7 +898,8 @@ final class Closer: NSObject, NSApplicationDelegate {
             guard pipes.contains(name) else { return }
             let fd = open(dir + name, O_WRONLY | O_NONBLOCK)
             guard fd >= 0 else { unlink(dir + name); return }      // nobody listens any more
-            let line = "\(point.x - f.minX) \(point.y - f.minY) \(f.width) \(f.height) \(scale)\n"
+            let first = drag ? start : point
+            let line = "\(first.x - f.minX) \(first.y - f.minY) \(f.width) \(f.height) \(scale)" + (drag ? " \(point.x - f.minX) \(point.y - f.minY)" : "") + "\n"
             _ = line.withCString { write(fd, $0, strlen($0)) }; Darwin.close(fd)
         }
     }
@@ -509,7 +922,7 @@ final class Closer: NSObject, NSApplicationDelegate {
                       end tell
                     end run
                     """, [String(i + 1), String(count)])
-                guard !tty.isEmpty, programs(tty).contains("/wave _") else { return }
+                guard !tty.isEmpty, programs(tty).contains("/leet _") else { return }
                 DispatchQueue.main.async {
                     guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID,
                           let now = CGEvent(source: nil)?.location, hypot(now.x - point.x, now.y - point.y) < 8 else { return }
@@ -557,18 +970,18 @@ final class Closer: NSObject, NSApplicationDelegate {
                 let i = Item(title, run); i.state = on == true ? .on : .off; m.addItem(i)
             }
             func ghostty(_ action: String) { DispatchQueue.global().async { _ = osa("on run argv\ntell application \"Ghostty\" to perform action (item 1 of argv) on focused terminal of selected tab of front window\nend run", [action]) } }
-            add("Widget bar", self.barIsOpen) { wave(["bar"]) }
-            add("Widget bar in every new tab", setting("start", "on") == "on") { wave(["start", setting("start", "on") == "on" ? "off" : "on"]) }
+            add("Widget bar", self.barIsOpen) { leet(["bar"]) }
+            add("Widget bar in every new tab", setting("start", "on") == "on") { leet(["start", setting("start", "on") == "on" ? "off" : "on"]) }
             m.addItem(.separator())
             add("New tab") { newTab() }
             add("Rename tab…") { ghostty("prompt_tab_title") }
             add("Close tab…") { ghostty("close_tab:this") }
             m.addItem(.separator())
-            add("Go back to a chat…") { wave(["resume"]) }
-            add("Shape of your tabs…") { wave(["layout"]) }
-            add("Settings…") { wave(["settings"]) }
+            add("Go back to a chat…") { leet(["resume"]) }
+            add("Shape of your tabs…") { leet(["layout"]) }
+            add("Settings…") { leet(["settings"]) }
             m.addItem(.separator())
-            add("Show the + and widget buttons", setting("tab-buttons", "on") == "on") { wave(["tabs", setting("tab-buttons", "on") == "on" ? "buttons-off" : "buttons-on"]) }
+            add("Show the + and widget buttons", setting("tab-buttons", "on") == "on") { leet(["tabs", setting("tab-buttons", "on") == "on" ? "buttons-off" : "buttons-on"]) }
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             m.popUp(positioning: nil, at: NSPoint(x: point.x, y: top - point.y), in: nil)
         }
@@ -629,7 +1042,7 @@ final class Closer: NSObject, NSApplicationDelegate {
     }
 
     func update() {
-        backdrops.update(); pictureKeys.update()
+        backdrops.update(); leetKeys.update()
         var now: [Pane] = [], edges: [CGRect] = [], window: AXUIElement?
         let front = testing ? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
                             : NSWorkspace.shared.frontmostApplication
@@ -639,6 +1052,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             if let w = element(app, "AXFocusedWindow") { window = w; (now, edges) = layout(w) }
         }
         placeTabs(window, now)
+        clips.called(); clips.update(now)
         if !showGrips { edges = [] }
         if now.count < 2 { now = []; edges = [] }              // a lone block has the tab's own x
         shown = now
@@ -692,7 +1106,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             if id.isEmpty { NSSound.beep() } else {
                 // Widget blocks close at once. For a shell, Ghostty asks first if a program is running in it.
                 let running = programs(tty)
-                let widget = running.contains("/wave _run ") || running.contains("/wave _bar")
+                let widget = running.contains("/leet _run ") || running.contains("/leet _bar")
                 _ = osa("""
                     on run argv
                       tell application "Ghostty"
@@ -715,15 +1129,28 @@ final class Closer: NSObject, NSApplicationDelegate {
     }
 }
 
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--search" {
+    for inside in [false, true] { print(inside ? "inside:" : "names:"); AttachWindow.search(CommandLine.arguments[2], inside: inside).prefix(4).forEach { print("  " + $0.path) } }; exit(0)
+}
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--window" {     // draw the attach window, off the screen
+    _ = NSApplication.shared
+    let w = AttachWindow("", NSPoint(x: 100, y: 100)); w.contentView!.layoutSubtreeIfNeeded()
+    let b = w.contentView!.bitmapImageRepForCachingDisplay(in: w.contentView!.bounds)!; w.contentView!.cacheDisplay(in: w.contentView!.bounds, to: b)
+    try! b.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2])); exit(0)
+}
+if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "--rows" {      // for leet check: where is the text box in this text?
+    let t = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+    print(textBoxRow(t, rows: Int(CommandLine.arguments.last!) ?? 40).map(String.init) ?? "none"); exit(0)
+}
 if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--picture" {   // for checking its looks
-    let v: NSView = CommandLine.arguments[2].contains("tabs") ? TabButtons(frame: NSRect(x: 0, y: 0, width: 52, height: 24)) : CommandLine.arguments.count > 4 ? Grip(frame: NSRect(x: 0, y: 0, width: 18, height: 34)) : CloseButton(frame: NSRect(x: 0, y: 0, width: size, height: size))
-    if CommandLine.arguments.count == 4, let b = v as? CloseButton { b.hover = true }
+    let v: NSView = CommandLine.arguments[2].contains("clip") ? ClipButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24)) : CommandLine.arguments[2].contains("tabs") ? TabButtons(frame: NSRect(x: 0, y: 0, width: 52, height: 24)) : CommandLine.arguments.count > 4 ? Grip(frame: NSRect(x: 0, y: 0, width: 18, height: 34)) : CloseButton(frame: NSRect(x: 0, y: 0, width: size, height: size))
+    if CommandLine.arguments.count == 4 { (v as? CloseButton)?.hover = true; (v as? ClipButton)?.hover = true }
     let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.frame.width) * 10, pixelsHigh: Int(v.frame.height) * 10, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r)
     try! r.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2])); exit(0)
 }
 // One copy only; outlives the shell that started it.
-let lock = open(NSTemporaryDirectory() + "wave-closer.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+let lock = open(NSTemporaryDirectory() + "leet-closer.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
 if flock(lock, LOCK_EX | LOCK_NB) != 0 { exit(0) }
 signal(SIGHUP, SIG_IGN)
 let ownSession = setsid() != -1

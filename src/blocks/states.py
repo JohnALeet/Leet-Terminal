@@ -1,0 +1,102 @@
+"""What each AI in a terminal is doing: working, waiting for you, or finished. wrap.py writes it,
+a small file for each terminal; the bar, the alerts and "leet next" read it."""
+import glob, json, os, time
+
+HOME = os.path.expanduser("~")
+DIR = HOME + "/.cache/leet-blocks/state/"
+
+def save(tty, **what):
+    try:
+        os.makedirs(DIR, mode=0o700, exist_ok=True)
+        p = DIR + os.path.basename(tty)
+        with open(p + ".new", "w") as f:
+            json.dump({**what, "tty": tty}, f)
+        os.replace(p + ".new", p)
+    except OSError:
+        pass
+
+KEEP = HOME + "/.cache/leet-blocks/agents.json"            # what you have looked at and answered, by chat
+NAMES = HOME + "/.config/ghostty/agent-names.json"         # the names you gave to chats
+TOLD = HOME + "/.cache/leet-blocks/told/"
+
+def read(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def write(path, d):
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        new = f"{path}.{os.getpid()}"
+        with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(d, f)
+        os.replace(new, path)
+    except OSError:
+        pass
+
+def see(ids=(), ttys=(), answered=False):
+    """You looked at these chats, or answered them: they stop asking for you, here and on the widget bar."""
+    if ids:
+        d, now = read(KEEP), time.time()
+        for i in ids:
+            d[i] = {**d.get(i, {}), "seen": now, **({"answered": now} if answered else {})}
+        write(KEEP, {k: v for k, v in d.items() if v.get("seen", 0) > now - 14 * 86400})
+    for t in ttys:
+        d = read(DIR + os.path.basename(t))
+        if d and not d.get("seen"):
+            save(d.pop("tty", t), **{**d, "seen": True})
+
+def was_seen(tty):
+    """For wrap.py: was this terminal looked at from somewhere else, such as the agents page?"""
+    return bool(read(DIR + os.path.basename(tty)).get("seen"))
+
+def tell(tty):
+    """Words are about to be typed there by a program, not by you at that terminal."""
+    write(TOLD + os.path.basename(tty), {"t": time.time()})
+
+def told(tty):
+    return time.time() - read(TOLD + os.path.basename(tty)).get("t", 0) < 3
+
+def names():
+    return read(NAMES)
+
+def rename(id_, name):
+    d = names()
+    d.pop(id_, None)
+    write(NAMES, {**d, id_: name} if name else d)
+
+def gone(tty):
+    if f"wrap-{os.getpid()}" in names():
+        rename(f"wrap-{os.getpid()}", "")
+    try:
+        os.unlink(DIR + os.path.basename(tty))
+    except OSError:
+        pass
+
+def all_():
+    found = []
+    for p in glob.glob(DIR + "*"):
+        try:
+            d = json.load(open(p))
+            os.kill(d["pid"], 0)
+            found.append(d)
+        except ProcessLookupError:
+            os.unlink(p)
+        except (OSError, ValueError, KeyError):
+            pass
+    return found
+
+def waiting():
+    """The ones that need you, the longest wait first: they asked something, or finished and you have not looked."""
+    return sorted((d for d in all_() if not d.get("seen") and d.get("state") in ("waiting", "done")), key=lambda d: (d["state"] != "waiting", d.get("t", 0)))
+
+def go():
+    need = waiting()
+    if not need:
+        return "Nothing needs you"
+    import agents
+    agents.show({"tty": need[0]["tty"].replace("/dev/", "")})
+    return f"{need[0].get('project', '')}: " + ("needs an answer" if need[0]["state"] == "waiting" else "finished") + (f"   ({len(need) - 1} more)" if len(need) > 1 else "")

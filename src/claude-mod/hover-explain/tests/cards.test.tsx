@@ -9,13 +9,13 @@ test('reading a reply', async () => {
   expect(asPath('~/.local/share/x.py', '/Users/j', '/p')).toBe('/Users/j/.local/share/x.py')
   expect(asPath('app/tap.py:12', '/Users/j', '/p')).toBe('/p/app/tap.py')
   expect(asPath('/desk', '/Users/j', '/p')).toBe(undefined)
-  expect(asPath('! wave chat', '/Users/j', '/p')).toBe(undefined)
+  expect(asPath('! leet chat', '/Users/j', '/p')).toBe(undefined)
   expect(about('#!/usr/bin/env python3\n"""Runs a program.\nTwo things:\n\nmore"""\n')).toBe('Runs a program. Two things:')
   expect(about('// A soft halo.\n// Drawn late.\nconst x')).toBe('A soft halo. Drawn late.')
   expect((json('Sure: {"did":"x"}') as any).did).toBe('x')
 })
 
-const world = (on: any, settings = '') => {
+const world = (on: any, settings = '', keys = '') => {
   on('env.get', () => ({ value: '/Users/j' }))
   on('session.root', () => ({ value: '/p' }))
   on('session.id', () => ({ value: 's1' }))
@@ -29,14 +29,14 @@ const world = (on: any, settings = '') => {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('fs.stat', (_: any, e: any) => { if (/missing/.test(e.path)) throw new Error('gone'); return { value: { kind: /\.\w+$/.test(e.path.replace('/.local', '')) ? 'file' : 'dir', size: 2100, mtimeMs: Date.now() - 7200000, isLink: false } } })
   on('fs.list', () => ({ value: [{ name: 'blocks.py', kind: 'file', size: 9, mtimeMs: 1, isLink: false }, { name: 'state', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }))
-  on('fs.read', (_: any, e: any) => ({ value: /wave-settings/.test(e.path) ? settings : '"""Clickable blocks for the terminal."""\nimport os\n' }))
+  on('fs.read', (_: any, e: any) => ({ value: /leet-settings/.test(e.path) ? settings : /leet-keys/.test(e.path) ? keys : '"""Clickable blocks for the terminal."""\nimport os\n' }))
   on('session.messages', () => ({ value: [
-    { role: 'user', text: 'Fix the wave chat command', toolUses: [], uuid: 'u1' },
+    { role: 'user', text: 'Fix the leet chat command', toolUses: [], uuid: 'u1' },
     { role: 'assistant', text: 'I fixed `~/w/blocks.py`.', uuid: 'a1', toolUses: [{ tool_use_id: 't', tool: 'Edit', input: { file_path: '/Users/j/w/blocks.py' } }, { tool_use_id: 't2', tool: 'Bash', input: { command: 'ls' } }] },
   ] }))
-  on('ui.render', ($: any, e: any) => { const { Text } = $.ui.resolve(e); return <Text>engine row</Text> })
+  on('ui.render', ($: any, e: any) => { const { Text } = $.ui.resolve(e); return <Text>{e.component === 'StatusLine' ? e.props.text.replace(/\u001b\[[\d;]*m/g, '') : 'engine row'}</Text> })
 }
-const PROMPT = { plugin: 'hover-explain', component: 'UserMessage', requestId: 'r1', surface: 'terminal', props: { text: 'Fix the wave chat command', origin: { kind: 'composer' }, isExpanded: false } }
+const PROMPT = { plugin: 'hover-explain', component: 'UserMessage', requestId: 'r1', surface: 'terminal', props: { text: 'Fix the leet chat command', origin: { kind: 'composer' }, isExpanded: false } }
 const REPLY = { plugin: 'hover-explain', component: 'AssistantMessage', requestId: 'r2', surface: 'terminal', props: { text: 'See `~/w/blocks.py`, then `DIMMEST`.\n\n- in `~/w` now', isFirstOfReply: true } }
 const PANEL = { plugin: 'hover-explain', component: 'Pane', requestId: 'context', surface: 'terminal', props: { title: 'Context', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } }
 const has = async (ui: any, text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
@@ -105,7 +105,7 @@ test('buttons under the last prompt', async ($: any, on: any) => {
   on('prompt.submit', (_: any, e: any) => { did.push(`send ${e.wait} ${e.text}`); return { text: e.text } })
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
-  await $.turn.start({ text: 'Fix the wave chat command', turnId: 't1' })
+  await $.turn.start({ text: 'Fix the leet chat command', turnId: 't1' })
   const ui = await $.ui.mount(PROMPT)
   await ui.press({ key: 'steer' })
   await ui.input({ key: 'say', text: 'Use Python' })
@@ -137,4 +137,25 @@ test('a picture in the chat stays free to click', async ($: any, on: any) => {
   const ui = await $.ui.mount({ plugin: 'hover-explain', component: 'ToolUse', requestId: 't9', surface: 'terminal', props: { tool_use_id: 't9', tool: 'Read', input: { file_path: '/a/b.png' }, isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false } })
   expect((await ui.find({ type: 'Box', key: 'mark' })) !== undefined).toBe(true)
   expect(await ui.find({ type: 'Box', key: 'call' })).toBe(undefined)
+})
+
+const KEYLIST = 'cmd+p = find | Find anything\n# x\ncmd+opt+r = toggle reading | Reading mode\n'
+test('summary: what was done, why, the effect, and what to ask next', async ($: any, on: any) => {
+  world(on)
+  on('model.complete', () => ({ value: { isAnswered: true, text: '{"did":"Repaired the command","why":"It opens again","effect":"One file is different","terms":[]}' } }))
+  on('model.fork', () => ({ value: { isAnswered: true, text: '[{"title":"Try it","why":"To be sure","prompt":"Run leet chat once"}]' } }))
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'hover-explain', component: 'AbovePrompt', requestId: 'b', surface: 'terminal', props: {} })
+  await band.press({ key: 'summary' })
+  await new Promise(r => setTimeout(r, 50))
+  const pane = await $.ui.mount(PANEL)
+  for (const words of [/Summary of this answer/, /Repaired the command/, /It opens again/, /One file is different/, /What you could ask next/]) expect(await has(pane, words)).toBe(true)
+  expect((await pane.find({ type: 'Button', key: 'act:0' })) !== undefined).toBe(true)
+})
+
+test('the running line of keys goes under the usage meter', async ($: any, on: any) => {
+  world(on, '', KEYLIST)
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'hover-explain', component: 'StatusLine', requestId: 's', surface: 'terminal', props: { text: 'meter', isManaged: false, isWorking: false, maxRows: 5, columns: 100 } })
+  for (const words of [/meter/, /Cmd P/, /Find anything/, /Cmd Option R/]) expect(await has(ui, words)).toBe(true)
 })

@@ -1,0 +1,155 @@
+#!/usr/bin/python3
+"""What Ghostty runs in each tab on Linux: a tmux session whose panes are the
+blocks. tmux cannot tell when a block's x is clicked, so the mouse passes through
+here first: the x closes its block, and turns red under the pointer."""
+import fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time, tty
+
+HOME = os.path.expanduser("~")
+os.environ["PATH"] = HOME + "/.local/bin:" + os.environ["PATH"]
+TMUX = ["tmux", "-L", "leet"]
+SESSION = f"leet-{os.getpid()}"
+MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+panes, looked, hot = [], 0, None
+
+def ask(*args):
+    return subprocess.run(TMUX + list(args), capture_output=True, text=True).stdout
+
+def x_at(x, y, age):
+    """The pane whose x is at this place (counted from 1), if any."""
+    global panes, looked
+    if time.time() - looked > age:
+        panes = [l.split() for l in ask("list-panes", "-t", SESSION, "-F", "#{pane_id} #{pane_right} #{pane_top} #{window_zoomed_flag} #{pane_active}").splitlines()]
+        looked = time.time()
+    for p, right, top, zoomed, active in panes:
+        if (zoomed == "0" or active == "1") and y == int(top) and int(right) - 3 <= x <= int(right) + 1:
+            return p
+
+TOOLS = dict(re.findall(r'^row (\S+)\s+"(.*)"', open(HOME + "/.local/bin/tools").read(), re.M))
+
+def click_tool(x, y):
+    """Start the tool whose name in the list at the top of a terminal was clicked."""
+    f = "#{pane_id} #{pane_tty} #{pane_left} #{pane_right} #{pane_top} #{pane_bottom} #{pane_current_command} #{pane_active} #{window_zoomed_flag} #{pane_in_mode} #{scroll_position}"
+    for l in ask("list-panes", "-t", SESSION, "-F", f).splitlines():
+        p, tty_, left, right, top, bottom, running, active, zoomed, mode, back = (l.split(" ") + ["0"])[:11]
+        if zoomed == "1" and active == "0" or not (int(left) < x <= int(right) + 1 and int(top) < y <= int(bottom) + 1):
+            continue
+        if running != "bash":
+            return
+        row, col = y - 1 - int(top) - int(back or 0), x - 1 - int(left)
+        line = ask("capture-pane", "-p", "-t", p, "-S", str(row), "-E", str(row)).rstrip("\n")
+        cut = re.match(r"\s*↻ .*\[([\w-]{4,})\]\s*$", line)      # a chat that was cut off: go back into it
+        if cut:
+            if mode != "0":
+                ask("send-keys", "-t", p, "-X", "cancel")
+            ask("send-keys", "-t", p, "C-u")
+            ask("send-keys", "-t", p, "leet recover " + cut[1], "Enter")
+            return
+        short = line.split() and all(w in TOOLS for w in line.split())
+        for name, does in TOOLS.items():
+            m = re.search(rf"(?:^| ){re.escape(name)}(?= |$)" if short else rf"(?:^| ){re.escape(name)} +{re.escape(does[:12])}", line)
+            if m and m.start() <= col < m.start() + (11 if short else 38):
+                break
+        else:
+            return
+        if mode != "0":
+            ask("send-keys", "-t", p, "-X", "cancel")
+        if name in ("leet", "files", "web", "sysinfo", "processes", "usage", "attach", "notes", "resume", "computers", "git", "agents", "settings", "picture", "find", "projects", "summary", "review", "undo", "prompts", "handover", "keys", "today", "requests", "check"):
+            what = {"leet": ["bar"], "picture": ["background", "next"]}.get(name, [name])
+            subprocess.Popen([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": tty_},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            ask("send-keys", "-t", p, "C-u")
+            ask("send-keys", "-t", p, {"recover": "leet recover last"}.get(name, name), "Enter")
+        return
+
+def on_mouse(m):
+    """Handle one mouse event; True if tmux should not see it."""
+    global hot, looked
+    b, x, y, press = int(m[1]), int(m[2]), int(m[3]), m[4] == b"M"
+    if b == 0 and press:
+        p = x_at(x, y, 0)
+        if p:
+            on_mouse.closing = p
+            return True
+        on_mouse.down = (x, y)
+    elif b == 0 and on_mouse.closing:                      # let go on the same x: close
+        p, on_mouse.closing = on_mouse.closing, None
+        if x_at(x, y, 0) == p:
+            ask("kill-pane", "-t", p)
+            hot, looked = None, 0
+        return True
+    elif b == 0 and on_mouse.down == (x, y):               # a plain click, not a drag
+        click_tool(x, y)
+    elif b == 35:                                           # only moving
+        p = x_at(x, y, 1)
+        if p != hot:
+            if hot: ask("set-option", "-pu", "-t", hot, "@hot")
+            if p: ask("set-option", "-p", "-t", p, "@hot", "1")
+            hot = p
+    return False
+on_mouse.closing = on_mouse.down = None
+
+subprocess.run([HOME + "/.local/bin/leet", "background"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
+def starts():
+    """Should the widget bar open with this window? leet start off stops that."""
+    try:
+        return not re.search(r"^start off", open(HOME + "/.config/ghostty/leet-settings").read(), re.M)
+    except OSError:
+        return True
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, size)                # before tmux divides the window
+    bar = ["sleep 0.3; exec bash", ";", "split-window", "-d", "-h", "-f", "-l", "13", f"/usr/bin/python3 {HOME}/.local/bin/leet _bar"]
+    os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION] +
+              (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []))
+
+def resize(*_):
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+resize()
+signal.signal(signal.SIGWINCH, resize)
+for s in (signal.SIGHUP, signal.SIGTERM):
+    signal.signal(s, lambda *_: (ask("kill-session", "-t", SESSION), sys.exit(0)))
+old = termios.tcgetattr(0)
+tty.setraw(0)
+
+def write_all(f, d):
+    while d:
+        d = d[os.write(f, d):]
+
+# Windows Terminal sends Alt B as Esc b; Ghostty's settings give each of these keys a code of its own.
+ALT = {b"n": 9010, b"d": 9011, b"D": 9012, b"m": 9013, b"w": 9014, b"A": 9001, b"g": 9002, b"j": 9004, b"u": 9006, b"a": 9005, b"b": 9003,
+       b"p": 9040, b"O": 9041, b";": 9042, b"/": 9043, b"R": 9044, b"\x1a": 9045, b"H": 9046, b"S": 9047, b"T": 9048, b"Q": 9049, b"K": 9050, b"Z": 9051} if os.environ.get("WT_SESSION") else {}
+held = b""
+sys.path.insert(0, HOME + "/.local/share/leet-blocks")
+from textbox import InTmux
+select_all = InTmux(ask, SESSION, lambda d: write_all(1, d))   # Cmd A, Alt A
+try:
+    write_all(1, b"\x1b[?1003h\x1b[?1006h")
+    while True:
+        ready = select.select([0, fd], [], [], 0.03 if held else None)[0]
+        if fd in ready:
+            try:
+                d = os.read(fd, 65536)
+            except OSError:
+                break
+            if not d:
+                break
+            write_all(1, d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b""))
+        if 0 in ready:
+            d = os.read(0, 65536)
+            if not d:
+                break
+            if d[:1] == b"\x1b" and d[1:] in ALT:
+                d = b"\x1b[%d~" % ALT[d[1:]]
+            d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)
+            part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
+            held = part[0] if part else b""
+            write_all(fd, select_all.keys(d[:len(d) - len(held)]))
+        elif held and not ready:
+            write_all(fd, held)
+            held = b""
+finally:
+    write_all(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l")
+    termios.tcsetattr(0, termios.TCSADRAIN, old)
+    ask("kill-session", "-t", SESSION)

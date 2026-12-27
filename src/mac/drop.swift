@@ -2,11 +2,11 @@
 // or a chat. Ghostty itself takes files, links and text; those are left to it. The picture is saved,
 // and its path is put into the block, as when a file is dropped.
 // Started from attach.zsh inside Ghostty, whose Accessibility permission it uses.
-// Build: swiftc -O drop.swift -o ~/.local/bin/wave-drop
+// Build: swiftc -O drop.swift -o ~/.local/bin/leet-drop
 import Cocoa
 
 let bundleID = "com.mitchellh.ghostty"
-let kept = URL(fileURLWithPath: NSHomeDirectory() + "/.local/share/wave-blocks/attached", isDirectory: true)
+let kept = URL(fileURLWithPath: NSHomeDirectory() + "/.local/share/leet-blocks/attached", isDirectory: true)
 func attr(_ e: AXUIElement, _ k: String) -> AnyObject? {
     var v: AnyObject?
     return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil
@@ -180,15 +180,15 @@ final class Drop: NSObject, NSApplicationDelegate {
 }
 
 if CommandLine.arguments.dropFirst().first == "--test" {    // saves a picture from a private pasteboard
-    let b = NSPasteboard(name: .init("wave-drop-test")); b.clearContents()
+    let b = NSPasteboard(name: .init("leet-drop-test")); b.clearContents()
     let i = NSImage(size: NSSize(width: 20, height: 10), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }
     b.setData(i.tiffRepresentation!, forType: .tiff)
-    let plain = NSPasteboard(name: .init("wave-drop-test2")); plain.clearContents(); plain.writeObjects([URL(fileURLWithPath: "/tmp") as NSURL])
+    let plain = NSPasteboard(name: .init("leet-drop-test2")); plain.clearContents(); plain.writeObjects([URL(fileURLWithPath: "/tmp") as NSURL])
     print("picture wanted:", wanted(b), " file left to Ghostty:", !wanted(plain), " trusted:", AXIsProcessTrusted(), " quoted:", quoted("/a b/ü (1).png"))
     receive(b) { print($0.map(\.path)); $0.forEach { try? FileManager.default.removeItem(at: $0) } }
     exit(0)
 }
-let lock = open(NSTemporaryDirectory() + "wave-drop.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+let lock = open(NSTemporaryDirectory() + "leet-drop.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
 if flock(lock, LOCK_EX | LOCK_NB) != 0 { exit(0) }
 signal(SIGHUP, SIG_IGN); _ = setsid()
 let app = NSApplication.shared, drop = Drop()

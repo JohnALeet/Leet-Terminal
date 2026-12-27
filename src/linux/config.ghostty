@@ -9,7 +9,7 @@ cursor-style = block
 cursor-style-blink = false
 mouse-hide-while-typing = true
 shell-integration-features = no-cursor,ssh-env,ssh-terminfo
-theme = Wave Dark
+theme = Leet Dark
 font-family = Hack Nerd Font Mono
 copy-on-select = clipboard
 clipboard-write = allow
@@ -22,9 +22,9 @@ gtk-single-instance = true
 quit-after-last-window-closed = true
 
 # Blocks live in tmux, so that one picture lies behind all of them.
-command = ~/.local/bin/wave-shell
+command = ~/.local/bin/leet-shell
 
-# --- Wave's keys. Windows keeps the Windows key for itself, so Alt stands in for Cmd. ---
+# --- Leet Terminal's keys. Windows keeps the Windows key for itself, so Alt stands in for Cmd. ---
 keybind = alt+n=csi:9010~
 keybind = alt+d=csi:9011~
 keybind = alt+shift+d=csi:9012~
@@ -37,6 +37,19 @@ keybind = alt+u=csi:9006~
 keybind = alt+a=csi:9005~
 keybind = ctrl+shift+a=csi:9005~
 keybind = alt+b=csi:9003~
+# find, projects, prompts, keys, review, undo, handover, summary, today, requests, check, recover
+keybind = alt+p=csi:9040~
+keybind = alt+shift+o=csi:9041~
+keybind = alt+semicolon=csi:9042~
+keybind = alt+slash=csi:9043~
+keybind = alt+shift+r=csi:9044~
+keybind = ctrl+alt+z=csi:9045~
+keybind = alt+shift+h=csi:9046~
+keybind = alt+shift+s=csi:9047~
+keybind = alt+shift+t=csi:9048~
+keybind = alt+shift+q=csi:9049~
+keybind = alt+shift+k=csi:9050~
+keybind = alt+shift+z=csi:9051~
 keybind = alt+shift+n=new_window
 keybind = alt+t=new_tab
 keybind = alt+shift+w=close_tab:this

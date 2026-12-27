@@ -84,3 +84,30 @@ export function reason(said: string): string {
   const plain = said.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>|]/g, '').replace(/\s+/g, ' ').trim()
   return cut(plain.split(/(?<=[.!?:])\s+/).slice(-2).join(' '), 180)
 }
+
+/** What a step changes, on what, and why you would care. Worked out here, from the step itself. */
+export function impact(c: Call): { effect: string; matters: string } {
+  const i = (c.input ?? {}) as Record<string, unknown>, k = kind(c.tool), command = text(i.command)
+  const file = name(text(i.file_path) || text(i.notebook_path) || text(i.path))
+  const undo = 'You can look at it and put it back: Review, Cmd Shift R.'
+  if (c.isErrored) return { effect: 'It did not work, so what it was meant to change may be unchanged or half done.', matters: 'The next steps count on it. Check that Claude noticed and tried again.' }
+  if (k === 'change') return { effect: `Changes ${file || 'a file'} on this computer. Everything that uses that file behaves differently from now on.`, matters: undo }
+  if (k === 'look') return { effect: 'Nothing changes: it only reads.', matters: 'What it finds decides what Claude does next.' }
+  if (command === '') return { effect: 'It hands work to another tool. Your files change only if that tool says so.', matters: 'Its answer decides what Claude does next.' }
+  const says: Array<[RegExp, string, string]> = [
+    [/\bgit\s+push\b/, 'Sends saved work to GitHub, where others with access can see it.', 'This leaves your computer, and taking it back is hard.'],
+    [/\b(rm|rmdir|unlink)\s/, 'Deletes files on this computer.', 'Deleted files do not go to the Trash.'],
+    [/\b(ssh|scp|rsync)\s/, 'Works on another computer, not only this one.', 'Undo here does not reach the other computer.'],
+    [/\bgit\s+commit\b/, 'Saves the changes as a step in the project’s history, on this computer.', 'You can always come back to this point.'],
+    [/\bgit\s+(reset|checkout|restore|clean|rebase|merge)\b/, 'Changes which version of the project’s files you have.', 'Work that was not saved in git could be replaced.'],
+    [/\b(sudo|chmod|chown|launchctl|defaults\s+write)\b/, 'Changes a setting of the computer itself, not only of the project.', 'It can affect other programs too.'],
+    [/\b(brew|npm|pip3?|uv|cargo|pkg|apt(-get)?)\s+(install|add|i|upgrade|sync)\b/, 'Puts new software on this computer, for this project or for everything.', 'The project may need it from now on.'],
+    [/\b(kill|pkill|killall)\s/, 'Stops a program that is running.', 'What that program had not saved is lost.'],
+    [/\b(pytest|test|tests|check|lint|tsc|validate)\b/, 'Runs checks. It should not change your files.', 'It shows whether the last changes work.'],
+    [/\b(curl|wget|gh)\s/, 'Talks to a service on the internet.', 'What it fetches decides what Claude does next.'],
+    [/\b(mv|cp|ln|mkdir|touch|tar|unzip)\s|>\s*[^&\s]|\bsed\s+-i|\btee\b|write\(|\.write/, 'Makes, moves or changes files on this computer.', undo],
+    [/\b(make|build|swiftc|cargo|gcc|clang)\b/, 'Builds the program again from its parts.', 'What you start next is the new version.'],
+  ]
+  const hit = says.find(([re]) => re.test(command))
+  return hit === undefined ? { effect: 'Mostly reads. No change to your files that can be seen from the command.', matters: 'What it finds decides what Claude does next.' } : { effect: hit[1], matters: hit[2] }
+}

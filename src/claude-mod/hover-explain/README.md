@@ -11,7 +11,7 @@ Point at things in Claude Code and a small card explains them. Click for a panel
 - **Under your last prompt:** Stop, Steer (say something while Claude keeps working), Go on, Edit and Delete. Edit and Delete take the chat back to before that prompt; files stay as they are.
 
 ## What it sends and costs
-After an answer that did something, the prompt, the names of changed files and the reply go to Claude Haiku, through your own Claude account, for the explanations. Suggested actions ask the model you are using. Both count toward your limits. `wave context ai-off` stops the first; everything else is worked out on your computer.
+After an answer that did something, the prompt, the names of changed files and the reply go to Claude Haiku, through your own Claude account, for the explanations. Suggested actions ask the model you are using. Both count toward your limits. `leet context ai-off` stops the first; everything else is worked out on your computer.
 
 ## Off
-`wave context buttons-off` hides the buttons under your prompt. For the cards: `/cards`, `wave context off`, or Wave's settings.
+`leet context buttons-off` hides the buttons under your prompt. For the cards: `/cards`, `leet context off`, or Leet Terminal's settings.

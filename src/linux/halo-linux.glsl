@@ -1,82 +1,204 @@
-// A soft dark halo behind every letter, so text stays readable on any picture.
+// Made by build-halo.py from halo.glsl: change that one. For Ghostty on Linux.
+// A soft halo behind every letter, so text stays readable on any picture, and the box you type in.
 // Ghostty draws the empty background half see-through (background-opacity in
-// wave.conf) and letters solid, so how solid a pixel is tells where text is.
+// config.ghostty) and letters solid, so how solid a pixel is tells where text is.
 const float EMPTY = 0.5;      // keep equal to background-opacity
-const float STRENGTH = 0.80;  // 0 = no halo, 1 = black right next to the letters
+const float STRENGTH = 0.80;  // THEME 0 = no halo, 1 = solid right next to the letters
+const vec3 HALO = vec3(0.0);  // THEME the halo's colour
 
 float ink(vec2 p) {
     return clamp((texture(iChannel0, p / iResolution.xy).a - EMPTY) / (1.0 - EMPTY), 0.0, 1.0);
 }
 
-// The text box you are typing in, and the cursor.
-const float BEAT = 2.4;       // seconds for one slow flash of the cursor
-const float GROW = 4.0;       // how much bigger than a letter it is, in pixels on each side
-const vec3 TINT = vec3(0.004, 0.032, 0.006);   // behind the words; Linux gives shaders linear light
-const bool PANES = true;     // blocks drawn inside one terminal, with lines between them (tmux)
+// >>> the text box you are typing in, and the cursor
+const vec3 TINT = vec3(0.07, 0.20, 0.08);   // THEME behind the words you type
+const vec3 WORD = vec3(0.93);               // THEME a letter under the cursor
+const float ROUND = 0.0;      // THEME how round the box's corners are, in pixels
+const vec3 MAIN = vec3(0.43, 0.84, 0.35);    // THEME the main colour
+const bool LIGHT = false;     // THEME dark words on a light ground
+const bool RGB = false;       // THEME greens run through all colours
+const vec3 DEEP[4] = vec3[4](vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01));   // THEME the text box's colours: where it is nearly out,
+const vec3 FIRE[4] = vec3[4](vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05));   // THEME where it glows,
+const vec3 TIP[4] = vec3[4](vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36));    // THEME and where it is hottest
+const vec3 EDGE = vec3(0.43, 0.84, 0.35);   // THEME the box's thin border, before the light that runs round it
+const float EMBERS = 0.62;    // THEME how strongly they show behind the words; 0 = plain
+const int MANY = 1;           // THEME how many effects are in here (1 to 4): each terminal shows its own
+int MINE = 0;                 // which of them this terminal shows: two bits of its cursor's colour say so
+vec3 DP, FR, TP;              // its colours
+const float BEAT = 1.8;       // seconds for one swell of the cursor, like a flame; more = slower
+const float DIMMEST = 0.45;   // how bright it stays at the faintest point; 1 = steady
+const bool PANES = true;      // blocks drawn inside one terminal, with lines between them (tmux)
+const float ROW = 1.15;       // height of a row next to the cursor's (adjust-cell-height)
+const float PAD = 20.0;       // window-padding-x, in pixels
+const int MOST = 14;          // rows the box can grow to
 
 bool solid(vec2 p) { return ink(p) > 0.35; }
 
-// Is this row a line across the screen, as above and below Claude's text box?
-bool rule(float y, float h) {
-    int n = 0;
-    for (int i = 0; i < 5; i++) {
-        float x = iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.1 + 0.17 * float(i));
-        bool on = false;
-        for (int k = -3; k <= 3; k++) on = on || solid(vec2(x, y + float(k)));
-        if (on && !solid(vec2(x, y - h * 0.3)) && !solid(vec2(x, y + h * 0.3))) n++;
-    }
-    return n == 5;
+bool lineAt(float x, float y, float h, float slack) {
+    bool on = false;
+    for (float k = -slack; k <= slack && !on; k += 1.0) on = solid(vec2(x, y + k));
+    return on && !solid(vec2(x, y - h * 0.32)) && !solid(vec2(x, y + h * 0.32));
 }
-
-// Is there a line between blocks from the cursor to here?
-bool across(vec2 p, float w, float top, float h) {
-    float dir = p.x < iCurrentCursor.x ? -1.0 : 1.0, x = iCurrentCursor.x + w * 0.5;
-    for (int i = 0; i < 300; i++) {
-        x += dir * w;
-        if (x < 0.0 || x > iResolution.x || (x - p.x) * dir > 0.0) return false;
-        if (solid(vec2(x, top + 1.0)) && solid(vec2(x, top + h * 0.5)) && solid(vec2(x, top + h - 1.0))) return true;
-    }
+// Is this row a line across the screen, as above and below Claude's text box?
+bool rule(float y, float h, float slack, float from, float to) {
+    for (int i = 0; i < 5; i++)
+        if (!lineAt(from + (to - from) * (0.08 + 0.17 * float(i)), y, h, slack)) return false;
+    return true;
+}
+// Is anything written in this cell?
+bool cell(float x, float y, float w, float h) {
+    for (int i = 0; i < 8; i++)
+        if (ink(vec2(x + w * (0.3 + 0.4 * float(i / 4)), y + h * (-0.27 + 0.18 * float(i - i / 4 * 4)))) > 0.25) return true;
     return false;
 }
+// Where the block with the cursor ends: at a line from top to bottom of the row, or at the window's edge.
+float edgeOf(float dir, float w, float top, float h) {
+    float x = iCurrentCursor.x + w * 0.5;
+    for (int i = 0; i < 300; i++) {
+        x += dir * w;
+        if (x < 0.0) return 0.0;
+        if (x > iResolution.x) return iResolution.x;
+        if (solid(vec2(x, top + 1.0)) && solid(vec2(x, top + h * 0.5)) && solid(vec2(x, top + h - 1.0))) return x;
+    }
+    return x;
+}
+// Linux gives shaders linear light; the colours above and the effects are made for the eye.
+vec3 lin(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(2.2)); }
+vec3 eye(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
+
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// What moves behind the words you type. No effect gets bright right next to a letter (see typing).
+float fbm(vec2 p) { return 0.55 * noise(p) + 0.29 * noise(p * 2.1 + 7.3) + 0.16 * noise(p * 4.3 + 3.1); }
+vec3 ramp(float v) {                                          // cold to hot: nearly nothing, DP, FR, TP, almost white
+    vec3 c = mix(DP * 0.16, DP, smoothstep(0.02, 0.22, v));
+    c = mix(c, FR, smoothstep(0.18, 0.50, v));
+    c = mix(c, TP, smoothstep(0.50, 0.82, v));
+    return mix(c, vec3(1.0, 0.97, 0.86), 0.55 * smoothstep(0.85, 1.0, v));
+}
+float sparks(vec2 p, float size, vec2 drift, float many) {    // small points that travel and go out
+    vec2 g = (p - drift * iTime) / size, at = floor(g);
+    float born = hash(at + 3.7);
+    return step(1.0 - many, born) * (0.5 + 0.5 * sin(iTime * (1.5 + 2.0 * born) + born * 40.0)) * smoothstep(0.13, 0.02, length(fract(g) - vec2(0.3 + 0.4 * hash(at), 0.5)));
+}
+//FX (themes.py puts the chosen effects here; they are in effects.py)
+vec3 fx(int which, vec2 p, vec2 lo, vec2 hi, vec2 u, float tall, float A, float t) { return vec3(0.0); }
+//FX
+vec3 embers(vec2 p, vec2 lo, vec2 hi) {
+    float tall = clamp(hi.y - lo.y, 34.0, 120.0);
+    vec3 c = max(fx(MINE, p, lo, hi, vec2(p.x - lo.x, hi.y - p.y) / tall, tall, (hi.x - lo.x) / tall, iTime), vec3(0.0));
+    if (LIGHT) return mix(vec3(1.0), c, 0.16 + 0.40 * clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0));      // on paper: washes of colour
+    return min(c * min(1.0, 0.50 / max(dot(c, vec3(0.30, 0.59, 0.11)), 0.01)), vec3(1.0));           // never so bright that words drown in it
+}
+// Its border: two lights that chase each other round, each with a tail that cools.
+vec3 chasing(vec2 p, vec2 lo, vec2 hi) {
+    float w = hi.x - lo.x, h = hi.y - lo.y, all = 2.0 * (w + h);
+    float t = p.y - lo.y, b = hi.y - p.y, l = p.x - lo.x, r = hi.x - p.x, m = min(min(t, b), min(l, r));
+    float at = m == t ? l : m == r ? w + t : m == b ? w + h + r : 2.0 * w + h + b;
+    float gap = max(all / 2.0, 1.0);
+    float back = fract((iTime * 520.0 - at) / gap) * gap;       // pixels behind the nearest light
+    float head = exp(-back / 14.0), tail = exp(-back / min(260.0, gap * 0.45));
+    vec3 c = mix(LIGHT ? mix(EDGE, vec3(1.0), 0.25) : EDGE * 0.55, FR, tail);
+    c = mix(c, TP, 0.8 * tail * tail);
+    return mix(c, LIGHT ? DP : vec3(1.0), head);
+}
+
 
 vec4 typing(vec4 under, vec4 c, vec2 p) {
-    float h = iCurrentCursor.w, w = max(iCurrentCursor.z, h * 0.42);
-    vec3 green = iCurrentCursorColor.rgb;
+    float tall = iCurrentCursor.w, w = max(iCurrentCursor.z, tall * 0.42), h = tall * ROW;
+    vec3 raw = iCurrentCursorColor.rgb, accent = raw;
     // wrap.py and attach.zsh turn the cursor grey when you clicked outside the box.
-    if (iFocus == 0 || iCursorVisible == 0 || h < 4.0 || green.g < green.r * 1.4) return under;
-    float top = iCurrentCursor.y - h, bottom = iCurrentCursor.y;
-    if (abs(p.y - bottom) > h * 9.0) return under;
-    float a = top - 3.0, b = bottom + 3.0;
+    float most = max(raw.r, max(raw.g, raw.b)), least = min(raw.r, min(raw.g, raw.b));
+    if (iCursorVisible == 0 || tall < 4.0) return under;
+    bool calm = iFocus == 0 || most - least < 0.05;        // you are in another block, or clicked outside the box
+    MINE = int(mod(floor(raw.b * 255.0 / 4.0 + 0.13), 4.0)); if (MINE >= MANY) MINE -= MANY * (MINE / MANY);
+    DP = DEEP[MINE]; FR = FIRE[MINE]; TP = TIP[MINE];
+    float top = iCurrentCursor.y - tall, mid = iCurrentCursor.y - tall * 0.5;
+    if (abs(p.y - mid) > h * (float(MOST) + 1.0)) return under;
+    vec3 shown = mix(FR, TP, 0.35);                     // accent itself is needed to tell the cursor from letters
+
+    // How many rows of the box are above and below the cursor's?
     int up = 0, down = 0;
-    if (!PANES) {
-        for (int i = 1; i <= 8 && up == 0; i++) if (rule(top - h * (float(i) - 0.5), h)) up = i;
-        for (int i = 1; i <= 8 && down == 0; i++) if (rule(bottom + h * (float(i) - 0.5), h)) down = i;
-        if (up > 0 && down > 0) { a = top - h * (float(up) - 0.5); b = bottom + h * (float(down) - 0.5); }
+    bool box = false;
+    float right = iResolution.x - PAD - 8.0, first = PAD + mod(iCurrentCursor.x - PAD, w);
+    float from = PANES ? edgeOf(-1.0, w, top, tall) : 0.0, to = PANES ? edgeOf(1.0, w, top, tall) : iResolution.x;
+    if (p.x < from || p.x > to) return under;          // another block
+    if (PANES) {                                       // where this block's letters begin and end
+        float x0 = from > 0.0 ? from + w * 0.5 : PAD;
+        first = x0 + mod(iCurrentCursor.x - x0 + w * 0.02, w);
+        if (to < iResolution.x) right = to - w * 0.5 - 2.0;
     }
-    float letter = ink(p);
-    if (p.y >= a && p.y <= b && !(PANES && across(p, w, top, h))) {
-        float edge = (p.y < a + 2.0 || p.y > b - 2.0) ? 0.95 : 0.0;
-        float side = p.x < 6.0 && !PANES ? 1.0 : 0.0;
-        float k = max(0.5, max(edge, side)) * (1.0 - letter * (1.0 - max(edge, side)));
-        vec3 tint = max(edge, side) > 0.0 ? green : TINT;
-        under = mix(under, vec4(tint, 1.0), k);
+    {
+        for (int i = 1; i <= MOST && up == 0; i++) if (rule(mid - h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) up = i;
+        if (up > 0) for (int i = 1; i <= MOST && down == 0; i++) if (rule(mid + h * float(i), h, 3.0 + float(i) * 0.5, from + w, to - w)) down = i;
+        box = up > 0 && down > 0;
+        if (!box) {                                          // a command line: rows above that are full to the edge belong to it
+            up = down = 1;
+            float edge = first + w * (floor((right - first) / w) - 1.0);
+            for (int i = 1; i <= MOST; i++) { if (!cell(edge, mid - h * float(i), w, h)) break; up = i + 1; }
+            for (int i = 0; i <= MOST; i++) { if (!cell(edge, mid + h * float(i), w, h)) break; down = i + 2; }
+        }
     }
-    // The cursor: a thick block that slowly flashes.
-    float beat = smoothstep(-0.35, 0.35, cos(6.2831853 * iTime / BEAT)), glow = 0.25 + 0.75 * beat;
-    vec2 mid = vec2(iCurrentCursor.x + w * 0.5 + 2.0, (top + bottom) * 0.5), d = abs(p - mid) - vec2(w * 0.5 + 2.0, h * 0.5) - GROW;
-    float far = max(d.x, d.y);
-    if (far <= 0.0) {
-        bool block = iCurrentCursor.z >= h * 0.3, inside = p.x >= iCurrentCursor.x && p.x < iCurrentCursor.x + iCurrentCursor.z && p.y >= top && p.y < bottom;
-        // Letters stay readable: Ghostty draws one under a block cursor dark, so it turns light as the block fades.
-        float text = block && inside ? smoothstep(0.15, 0.5, distance(c.rgb, green)) : (distance(c.rgb / max(c.a, 0.01), green) > 0.35 ? letter : 0.0);
-        vec3 face = mix(TINT, green, glow), word = block && inside ? mix(vec3(0.93), vec3(0.05), step(0.55, glow)) : c.rgb;
-        under = vec4(mix(face, word, text), 1.0);
-    } else if (far < 10.0) {
-        float g = 0.45 * glow * (1.0 - far / 10.0) * (1.0 - letter);
-        under = mix(under, vec4(green, 1.0), g);
+    if (calm && !box) return under;
+    float a = mid - h * (float(up) - 0.5) + 1.0, b = mid + h * (float(down) - 0.5) - 1.0;
+
+    if (p.y >= a - 1.0 && p.y <= b + 1.0) {
+        // Left: after the arrow. In a shell the last bits of the cursor's colour say how wide the prompt is.
+        int prompt = 0;                                      // bash does not tell how wide the prompt is
+        float left = first + w * (box ? 2.0 : up == 1 ? float(prompt) : 0.0);
+        vec2 lo = vec2(left - 9.0, a), hi = vec2(right, b);
+        float r = min(ROUND, (b - a) * 0.5);
+        vec2 q = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5 + r;
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;      // below 0 inside the box
+        float body = clamp(0.5 - d, 0.0, 1.0), line = body * clamp(d + 2.5, 0.0, 1.0), letter = ink(p);
+        // Grey words in the box, such as a suggested prompt, must stay readable on what moves behind them.
+        vec3 seen = eye(under.rgb); float bright = max(seen.r, max(seen.g, seen.b)), grey = bright - min(seen.r, min(seen.g, seen.b));
+        if (body > 0.0 && letter > 0.02 && grey < 0.22) under.rgb = lin(LIGHT ? min(seen, vec3(0.36)) : seen * clamp(0.90 / max(bright, 0.05), 1.0, letter > 0.5 && bright > 0.24 ? 3.6 : 1.0));
+        if (calm) {                                          // plain and quiet, with a thin border
+            under = mix(under, vec4(lin(LIGHT ? vec3(1.0) : TINT * 0.45), 1.0), 0.82 * body * (1.0 - letter));
+            return mix(under, vec4(lin(EDGE * 0.85), 1.0), 0.85 * line * (1.0 - letter));
+        }
+        if (body > 0.0 && EMBERS > 0.0) {
+            float by = 0.0;                                  // dim it round the letters, so that every word stays clear
+            for (int i = 0; i < 8; i++) { vec2 dir = vec2(cos(0.7854 * float(i)), sin(0.7854 * float(i))); by += ink(p + dir * 2.5) + 0.7 * ink(p + dir * 5.5); }
+            by = clamp(by / 5.0, 0.0, 1.0);
+            vec3 c = embers(p, lo, hi);
+            under = mix(under, vec4(lin(LIGHT ? mix(c, vec3(1.0), 0.92 * by) : c * (1.0 - 0.94 * by)), 1.0), EMBERS * body * (1.0 - letter));
+        }
+        under = mix(under, vec4(lin(chasing(p, lo, hi)), 1.0), 0.95 * line * (1.0 - letter));
+    }
+
+    // The cursor glows like a candle: three waves that never line up the same way.
+    float t = 6.2831853 * iTime / BEAT;
+    float flame = 0.60 * sin(t) + 0.28 * sin(t * 1.73 + 1.3) + 0.12 * sin(t * 3.91 + 0.7);
+    float glow = mix(DIMMEST, 1.0, 0.5 + 0.5 * flame);
+    vec2 in_ = p - vec2(iCurrentCursor.x, top);
+    if (in_.x >= -2.0 && in_.y >= 0.0 && in_.x < w && in_.y < tall) {
+        bool block = iCurrentCursor.z >= tall * 0.3, on = false;
+        for (int i = 0; i < 20 && !on; i++)                  // is it on a letter?
+            on = block && distance(texture(iChannel0, (vec2(iCurrentCursor.x, top) + vec2(w * (0.2 + 0.2 * float(i - i / 4 * 4)), tall * (0.2 + 0.15 * float(i / 4)))) / iResolution.xy).rgb, accent) > 0.25;
+        if (!on) { if (in_.x >= 0.0) under = vec4(lin(mix(TINT, shown, glow)), 1.0); }
+        else {                                               // then a thin line before it, and the letter as it was
+            float letter = in_.x < 0.0 ? 0.0 : smoothstep(0.25, 0.65, distance(c.rgb, accent));
+            vec3 word = vec3(0.0);                           // as bright as the letters after it: a suggested prompt is grey
+            for (int i = 0; i < 48; i++) {
+                vec4 s = texture(iChannel0, (vec2(iCurrentCursor.x + w * (1.15 + 0.2 * float(i - i / 12 * 12)), top + tall * (0.32 + 0.14 * float(i / 12)))) / iResolution.xy);
+                if (s.a > 0.9 && dot(s.rgb, vec3(1.0)) > dot(word, vec3(1.0))) word = s.rgb;
+            }
+            word = eye(word); float k = max(word.r, max(word.g, word.b));
+            word = LIGHT || k < 0.24 ? WORD : word * max(1.0, 0.90 / k);
+            if (in_.x >= 0.0) under = vec4(lin(mix(TINT, word, letter)), 1.0);
+            if (in_.x < 2.0) under = vec4(lin(mix(TINT, shown, max(0.8, glow))), 1.0);
+        }
     }
     return under;
 }
+
+// <<< the text box
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec4 c = texture(iChannel0, fragCoord / iResolution.xy);
@@ -88,10 +210,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         far += ink(fragCoord + d.yx * 6.0) + 0.6 * ink(fragCoord + d * 10.0);
     }
     float halo = STRENGTH * clamp(near / 12.0 * 1.8 + far / 12.0 * 0.9, 0.0, 1.0);
-
     // Windows shows this window solid, so finish the mixing here.
     vec3 seen = c.rgb / max(c.a, 0.01);
     float dim = halo * (1.0 - ink(fragCoord)) * 0.8;
-    fragColor = vec4(mix(seen, vec3(0.05), dim), 1.0);
+    fragColor = vec4(mix(seen, LIGHT ? lin(HALO) : vec3(0.05), dim), 1.0);
     fragColor = typing(fragColor, c, fragCoord);
 }

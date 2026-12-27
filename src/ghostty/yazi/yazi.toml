@@ -1,4 +1,4 @@
-# Settings for the "files" block only (see COMMANDS in ~/.local/bin/wave).
+# Settings for the "files" block only (see COMMANDS in ~/.local/bin/leet).
 [mgr]
 # Parent folder, file names, preview. Names get more room than usual.
 ratio = [ 1, 5, 2 ]

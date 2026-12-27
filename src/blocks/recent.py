@@ -3,12 +3,12 @@
 says what it was for; a click goes back into it, and its × takes it off the list. Called by tools.zsh:
 
   recent.py COLUMNS ROWS MAPFILE    draws the list; MAPFILE gets "row first-col last-col command"
-Settings (wave recent on|off|5..10) are kept in ~/.config/ghostty/wave-settings.
+Settings (leet recent on|off|5..10) are kept in ~/.config/ghostty/leet-settings.
 """
 import glob, hashlib, json, os, re, shlex, shutil, sys, time
 import blocks
 from ui import cut, width, clean, recolor
-from themes import FRAME, PROJECT
+from themes import FRAME, HOT, PROJECT
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -19,7 +19,7 @@ AMBER = "\x1b[38;2;245;196;70m"
 # ---- what each AI keeps. Every reader gives (time, AI, title, folder, last prompts, command), newest first.
 
 def usable(folder):
-    return bool(folder) and os.path.isdir(folder) and not re.match(r"(/private)?/(tmp|var/folders)/", folder)
+    return not folder.startswith(HOME + "/.cache/") and bool(folder) and os.path.isdir(folder) and not re.match(r"(/private)?/(tmp|var/folders)/", folder)
 
 def newest(pattern):
     found = []
@@ -190,7 +190,7 @@ def about(ai, title, folder, id_):
 
 # ---- drawing
 
-HIDDEN = HOME + "/.cache/wave-blocks/recent-hidden.txt"     # chats you took off the list; the chats themselves stay
+HIDDEN = HOME + "/.cache/leet-blocks/recent-hidden.txt"     # chats you took off the list; the chats themselves stay
 
 def hidden():
     try:
@@ -238,7 +238,7 @@ def ident(command):
 
 def settings():
     try:
-        return dict(l.strip().split(" ", 1) for l in open(HOME + "/.config/ghostty/wave-settings") if " " in l.strip() and l[0] != "#")
+        return dict(l.strip().split(" ", 1) for l in open(HOME + "/.config/ghostty/leet-settings") if " " in l.strip() and l[0] != "#")
     except OSError:
         return {}
 
@@ -274,7 +274,11 @@ def draw(cols, room, hot):
     if n > 0 and cols >= 34:
         fresh = sessions(n + len(off) + len(stars))
         found = [next((r for r in fresh if ident(r[5]) == k), (p["t"], p["ai"], p["title"], p["folder"], [], p["command"])) for k, p in stars.items() if os.path.isdir(p["folder"])][:n]
-        found += [r for r in fresh if ident(r[5]) not in off and ident(r[5]) not in stars][:n - len(found)]
+        rest = [r for r in fresh if ident(r[5]) not in off]
+        newest_ = rest[0] if rest and settings().get("last-first", "on") == "on" else None      # what you worked on last is always top left
+        if newest_:
+            found = [newest_] + [r for r in found if ident(r[5]) != ident(newest_[5])][:n - 1]
+        found += [r for r in rest if ident(r[5]) not in stars and r is not newest_][:n - len(found)]
     if not found:
         return "", 0, []
     each = min(cols // across, 74)
@@ -295,7 +299,7 @@ def draw(cols, room, hot):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
                 a, h, v, b, d, e = "┏━┃┓┗┛" if lit else "╭─│╮╰╯"
                 c_ = "\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else c
-                foot = cut("▶ click to open" if lit else f"{ai} · {blocks.ago(t)}", w - 2)
+                foot = cut("▶ click to open" if lit else f"{ai} · {blocks.ago(t)}" + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
                     yield f"{c_}{v}{O} {style}{text}{O}{' ' * (w - width(text))} {c_}{v}{O} "
@@ -305,9 +309,10 @@ def draw(cols, room, hot):
                 five[k] += text
                 hot.append(f"C {group} {row + k} {left + 1} {text}")
             hot.extend(f"H {group} {row + k} {left + 1} {text}" for k, text in enumerate(window(True)))
+            CARDS.append((group, row, high, left, mark, (t, ai, title, folder, said, command)))
             at = left + w - 1                                # the star's column; the × is three further on
             for x, sign, on, does in ((at, "★" if star else "☆", "1;38;2;20;20;20;48;2;245;196;70", "pin"), (at + 3, "×", "1;38;2;255;255;255;48;2;200;50;45", "hide")):
-                hits.append((row, x - 1, x + 1, f"wave recent {does} {id_}"))
+                hits.append((row, x - 1, x + 1, f"leet recent {does} {id_}"))
                 cold = f"\x1b[0m {AMBER if star and does == 'pin' else S}{sign}{O} "
                 hot += [f"G {row} {x - 1} {x + 1} {group}{does}", f"H {group}{does} {row} {x - 1} \x1b[{on}m {sign} {O}", f"C {group}{does} {row} {x - 1} {cold}"]
             hot += [f"G {row + k} {left + 1} {left + w + 4} {group}" for k in range(high)]
@@ -316,12 +321,154 @@ def draw(cols, room, hot):
         lines += five
     return "\n".join(l.rstrip() for l in lines) + "\n", len(lines), hits
 
+ICONS = dict(claude="\uf0d0", gemini="\uf005", codex="\uf121", qwen="\uf2db", comfy="\uf03d", swarm="\uf0e8", usage="\uf0e4", desktop="\uf108", duet="\uf0ec", chatgpt="\uf086", mac="\uf109", alien="\uf11b", linux="\uf17c", phone="\uf10b",
+    send="\uf1d8", math="\uf1ec", leet="\uf0c9", files="\uf07b", web="\uf0ac", browser="\uf14e", sysinfo="\uf201", processes="\uf0ca", notes="\uf249", attach="\uf0c6", resume="\uf1da", computers="\uf0e8", git="\uf126", changes="\uf126", agents="\uf0c0", find="\uf002", recover="\uf01e", projects="\uf07c",
+    summary="\uf0f6", review="\uf0db", undo="\uf0e2", prompts="\uf02e", handover="\uf064", keys="\uf11c", fast="\uf0e7", reading="\uf02d", settings="\uf013", layout="\uf009", theme="\uf1fc", recent="\uf017", picture="\uf03e", tools="\uf0ad")
+ICONS.update({"all tools": "\uf067", "fewer": "\uf068", "today": "\uf073", "last": "\uf04a", "requests": "\uf046", "check": "\uf0f0", "update": "\uf0ed", "kiro-cli": "\uf120", "kiro app": "\uf135", "wave app": "\uf2d0"})
+
+def cut_off(cols, hot):
+    """At the very top, only when it is needed: the chats that were cut off, each a click away."""
+    import recover
+    try:
+        rows = recover.lost()
+    except Exception:                                      # never keep the start page from opening
+        return "", 0, []
+    if not rows or cols < 40:
+        return "", 0, []
+    w, lines, hits = min(cols, 222 if cols >= 132 else 148) - 6, [], []
+    c, ink = "\x1b[38;2;245;176;66m", "\x1b[1;38;2;255;214;130m"
+    title = "Cut off: go straight back in"
+    lines.append(f"{c}╭─ {O}{ink}{title}{O}{c} " + "─" * max(0, w - width(title) - 1) + f"╮{O}")
+    def line(k, text, plain_, command, off_=""):
+        y, x = len(lines), 3
+        lines.append(f"{c}│{O} {text}{O}{' ' * max(0, w - width(plain_))} {c}│{O}")
+        hits.append((y, x, x + w - (4 if off_ else 0), command))
+        hot.extend([f"G {y} {x} {x + w - (4 if off_ else 0)} r{k}", f"H r{k} {y} {x} \x1b[0;1;38;2;20;20;20;48;2;245;196;70m{plain_[:-1] if off_ else plain_}{O}", f"C r{k} {y} {x} {text}{O}"])
+        if off_:
+            hits.append((y, x + w - 2, x + w, off_))
+    for k, d in enumerate(rows[:3]):
+        what = " ".join(clean(d.get("draft") or d.get("asked") or d.get("title") or "").split())
+        head = f"↻ {os.path.basename(d['folder']).replace('_', ' ')} · {d['app']} · {blocks.ago(d['t'])}  "
+        more = "not sent yet: " if d.get("draft") else "last: "
+        body = cut(more + "“" + what + "”", max(8, w - width(head) - 3))
+        plain_ = head + body + " " * max(1, w - width(head) - width(body) - 1) + "×"
+        line(k, f"{AMBER}{head}{O}{S}{body}{O}{' ' * max(1, w - width(head) - width(body) - 1)}{S}×", plain_, f"leet recover {recover.key(d)}", f"leet recover off {recover.key(d)}")
+    if len(rows) > 1:
+        t = f"↻ All {len(rows)}, each in its own tab"
+        line("all", f"{AMBER}{t}", t, "leet recover all")
+    says = "Your last words wait in the text box. Nothing is sent until you press Return."
+    lines.append(f"{c}╰─ {D}{cut(says, w - 3)}{O}{c} " + "─" * max(0, w - width(cut(says, w - 3)) - 1) + f"╯{O}")
+    return "\n".join(lines) + "\n", len(lines), hits
+
+CARDS = []                                                 # the chats drawn: (group, row, height, column, colour, chat)
+
+def cards(text, shift, cols, hot):
+    """While the mouse is on a chat: a card below it (or above, near the bottom) with what the project is, where you
+    left off, what is next and why it matters. When the mouse leaves, the rows under the card are written again."""
+    import brief
+    base = text.rstrip("\n").split("\n")
+    for group, row, high, left, mark, chat in CARDS:
+        w = min(cols - 6, 104)
+        left = min(left, max(0, cols - w - 5))
+        facts = brief.of(chat)
+        c = "\x1b[0;38;2;%d;%d;%d;48;2;22;28;24m" % FRAME
+        ink, soft, name = "\x1b[0;38;2;226;234;224;48;2;22;28;24m", "\x1b[0;38;2;150;164;152;48;2;22;28;24m", "\x1b[0;1;38;2;110;214;88;48;2;22;28;24m"
+        out = [f"{c}╭─ {name}{cut(clean(chat[2]), w - 3)}{c} " + "─" * max(0, w - width(cut(clean(chat[2]), w - 3)) - 1) + "╮"]
+        for label, key in brief.PARTS:
+            if not facts[key]:
+                continue
+            for k, l in enumerate([x for x in wrap(facts[key], w - 20, 2) if x]):
+                out.append(f"{c}│ {name}{label if k == 0 else '':<20}{ink}{l}{' ' * (w - 20 - width(l))}{c} │")
+        foot = f"{chat[1]} · {blocks.ago(chat[0])} · click to go on with it"
+        out.append(f"{c}╰─ {soft}{foot}{c} " + "─" * max(0, w - width(foot) - 1) + "╯")
+        y = row + shift + high
+        if y + len(out) > len(base):
+            y = row + shift - len(out) if row + shift >= len(out) else max(0, len(base) - len(out))
+        for k, l in enumerate(out[:len(base) - y]):
+            hot.append(f"H {group} {y + k} {left + 1} {l}{O}")
+        for k in range(len(out[:len(base) - y])):
+            hot.append(f"C {group} {y + k} 1 {base[y + k]}{O}\x1b[K")
+
+def menu(items, cols, first, hot, fancy):
+    """The tools, in frames like the chats above: a frame for each group, a rounded button for each tool. What a
+    tool does shows at the bottom of its frame while the mouse is on it. items: ["# Group", "name|about|command", ...]"""
+    ends = lambda c: ("opens the app" if c.startswith("open -a") else "opens beside this block; what is here stays" if c.startswith("leet ") and c not in ("leet recover", "leet browser", "leet recent", "leet theme", "leet fast", "leet last", "leet bar", "leet check", "leet update") else "shows here" if c.startswith("tools") else "runs here, in this block")
+    groups = []
+    for i in items:
+        if i.startswith("# "):
+            groups.append((i[2:], []))
+        elif groups:
+            groups[-1][1].append(i.split("|", 2))
+    groups = [g for g in groups if g[1]]
+    across = 3 if cols >= 132 else 2 if cols >= 76 else 1
+    each = min(cols // across, 74)
+    if each < 24:
+        return "", 0, []
+    left_cap, right_cap = ("\ue0b6", "\ue0b4") if fancy else (" ", " ")
+    pill, bg = max(width(n) for _, g in groups for n, _, _ in g) + (6 if fancy else 4), (34, 46, 40)
+    lines, hits, back = [], [], "48;2;%d;%d;%d" % bg
+    def button(name, lit):
+        colour = HOT if lit else bg
+        cap = "\x1b[0;38;2;%d;%d;%dm" % colour
+        inner = "\x1b[0;1;38;2;17;17;17;48;2;%d;%d;%dm" % HOT if lit else "\x1b[0;1;38;2;214;226;212;" + back + "m"
+        icon = (ICONS.get(name, "\uf111") + " ") if fancy else ""
+        mark = "" if lit or not fancy else "\x1b[0;38;2;110;214;88;" + back + "m"
+        return f"{cap}{left_cap}{mark}{inner if lit else ''}{icon}{inner}{name:<{pill - 3 - width(icon)}}{cap}{right_cap}{O}"
+    for i in range(0, len(groups), across):
+        row = groups[i:i + across]
+        each = min(cols // across, 74) * (across if len(row) == 1 else 1)       # one alone takes the whole width
+        fit = max(1, (each - 5) // (pill + 24))            # a button and a few words on what it does
+        cell = (each - 5) // fit
+        high = max(-(-len(g) // fit) for _, g in row)
+        block = [""] * (high + 2)
+        for j, (title, g) in enumerate(row):
+            left, w = j * each, each - 5
+            mark = PROJECT[(i + j + 3) % len(PROJECT)]
+            c, ink = "\x1b[38;2;%d;%d;%dm" % mark, "\x1b[1;38;2;%d;%d;%dm" % tuple(v + (255 - v) // 3 for v in mark)
+            top = f"{c}╭─ {O}{ink}{title}{O}{c} " + "─" * (w - width(title) - 1) + f"╮{O} "
+            foot = lambda says="": f"{c}╰─ {O}{G}{says}{O}{c} " + "─" * (w - width(says) - 1) + f"╯{O} " if says else f"{c}╰" + "─" * (w + 2) + f"╯{O} "
+            block[0] += top
+            for r in range(high):
+                here = g[r * fit:(r + 1) * fit]
+                short = [cut(a.split(" -- ")[0], cell - pill - 1) for _, a, _ in here]
+                body = "".join(button(n, False) + f" {S}{a}{O}" + " " * (cell - pill - width(a)) for (n, _, _), a in zip(here, short))
+                block[r + 1] += f"{c}│{O} {body}{' ' * (w - cell * len(here))} {c}│{O} "
+                for k, (name, about, command) in enumerate(here):
+                    y, x = first + len(lines) + r + 1, left + 3 + k * cell
+                    key, last = f"t{y}.{x}", first + len(lines) + high + 1
+                    wide, says = pill - 1 + width(short[k]), about.split(" -- ")[-1] + ": " + ends(command)
+                    hits.append((y, x, x + wide, command))
+                    hot += [f"G {y} {x} {x + wide} {key}", f"H {key} {y} {x} {button(name, True)}", f"C {key} {y} {x} {button(name, False)}",
+                            f"H {key} {last} {left + 1} {foot('▶ ' + cut(says, w - 6))}", f"C {key} {last} {left + 1} {foot()}"]
+            block[-1] += foot()
+        lines += block
+    return "\n".join(l.rstrip() for l in lines) + "\n", len(lines), hits
+
 def main():
     cols, room, where = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-    if settings().get("recent", "on") != "on":
-        return
-    hot = []
-    out, rows, hits = draw(cols, room, hot)
+    items = [l for l in sys.stdin.read().split("\n") if l] if len(sys.argv) > 4 else []       # the tools, from tools.zsh
+    fancy = os.environ.get("TERM_PROGRAM") == "ghostty"
+    need = menu(items, cols, 0, [], fancy)[1] if items else 0
+    hot, out, rows, hits = [], "", 0, []
+    top, high, above = cut_off(cols, hot)
+    if settings().get("recent", "on") == "on":
+        late = []
+        out, rows, hits = draw(cols, max(0, room - need - high), late)
+        for l in late:                                     # everything below moves down by the rows of "cut off"
+            kind, a, b = l.split(" ", 2)
+            hot.append(f"G {int(a) + high} {b}" if kind == "G" else f"{kind} {a} {int(b.split(' ', 1)[0]) + high} {b.split(' ', 1)[1]}")
+    out, rows, hits = top + out, rows + high, above + [(y + high, a, b, c) for y, a, b, c in hits]
+    if items:
+        more, n, h = menu(items, cols, rows, hot, fancy)
+        out, rows, hits = out + more, rows + n, hits + h
+    if CARDS and settings().get("context", "on") == "on":
+        try:
+            cards(out, high, cols, hot)
+            if settings().get("context-ai", "on") == "on" and settings().get("fast") != "on":
+                import subprocess                          # the AI's words, for the next time
+                subprocess.Popen([sys.executable, HERE + "/brief.py", "fill"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:                                  # the page itself matters more
+            pass
     with open(where, "w") as f:
         f.write(f"{rows}\n" + "".join("%d %d %d %s\n" % h for h in hits))
     with open(where + ".hot", "w") as f:

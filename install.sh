@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 MODE=${1:-all}; SRC=$PWD/src
-BIN=$HOME/.local/bin BLOCKS=$HOME/.local/share/wave-blocks CONF=$HOME/.config/ghostty
+BIN=$HOME/.local/bin BLOCKS=$HOME/.local/share/leet-blocks CONF=$HOME/.config/ghostty
 KEEP=$HOME/.leet-terminal-backup/$(date +%Y%m%d-%H%M%S)
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!  \033[0m %s\n' "$*"; }
@@ -62,7 +62,7 @@ line() {                                                   # line FILE TEXT: add
 say "Commands and blocks"
 for f in "$SRC"/blocks/*; do put "$f" "$BLOCKS/$(basename "$f")"; done
 putpy "$SRC/bin/ai-usage" "$BIN/ai-usage"
-# Python, not sh: wave starts it as "python3 ~/.local/bin/notes".
+# Python, not sh: leet starts it as "python3 ~/.local/bin/notes".
 printf '#!%s\nimport os, sys\nos.execv("%s", ["%s", "%s/notes.py"] + sys.argv[1:])\n' "$PY" "$PY" "$PY" "$BLOCKS" > "$BIN/notes"
 for c in attach resume computers agents; do printf '#!/bin/sh\nexec %s %s/blocks.py %s "$@"\n' "$PY" "$BLOCKS" $c > "$BIN/$c"; done
 printf '#!/bin/sh\nexec %s %s/blocks.py git "$@"\n' "$PY" "$BLOCKS" > "$BIN/changes"
@@ -72,29 +72,34 @@ line "$rc" 'export PATH="$HOME/.local/bin:$PATH"'
 
 if [ -n "$FULL" ]; then
   say "Themes, wallpapers and settings"
-  putpy "$SRC/bin/wave" "$BIN/wave"
-  (cd "$SRC/ghostty" && find . -type f) | while read -r f; do put "$SRC/ghostty/${f#./}" "$CONF/${f#./}"; done
+  putpy "$SRC/bin/leet" "$BIN/leet"
+  (cd "$SRC/ghostty" && find . -type f) | while read -r f; do
+    case $f in ./leet-keys|./leet-computers)                 # you may have changed these: yours stay, ours go beside them
+      [ -e "$CONF/$f" ] && ! cmp -s "$SRC/ghostty/$f" "$CONF/$f" && { cp "$SRC/ghostty/$f" "$CONF/$f.new"; continue; } ;;
+    esac
+    put "$SRC/ghostty/${f#./}" "$CONF/${f#./}"
+  done
   if [ "$OS" = mac ]; then
     say "The Mac helper (wallpaper, close buttons, tab menu)"
     if have swiftc; then
-      swiftc -O "$SRC/mac/closer.swift" -o "$BIN/wave-closer.new" 2>/dev/null && mv "$BIN/wave-closer.new" "$BIN/wave-closer"
-      swiftc -O "$SRC/mac/drop.swift" -o "$BIN/wave-drop.new" 2>/dev/null && mv "$BIN/wave-drop.new" "$BIN/wave-drop"
+      swiftc -O "$SRC/mac/closer.swift" -o "$BIN/leet-closer.new" 2>/dev/null && mv "$BIN/leet-closer.new" "$BIN/leet-closer"
+      swiftc -O "$SRC/mac/drop.swift" -o "$BIN/leet-drop.new" 2>/dev/null && mv "$BIN/leet-drop.new" "$BIN/leet-drop"
       mkdir -p "$KEEP"; cp "$SRC/mac/agents.swift" "$KEEP/main.swift"
-      swiftc -O "$KEEP/main.swift" -o "$BIN/wave-agents.new" 2>/dev/null && mv "$BIN/wave-agents.new" "$BIN/wave-agents"; rm "$KEEP/main.swift"
+      swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents"; rm "$KEEP/main.swift"
     else warn "Skipped: install Apple's command line tools, then run this again."; fi
     main="$HOME/Library/Application Support/com.mitchellh.ghostty/config"
     [ -e "$main.ghostty" ] && main="$main.ghostty"
-    line "$main" "config-file = $CONF/wave.conf"
-    line "$HOME/.zshrc" '[ -f ~/.config/ghostty/wave.zsh ] && source ~/.config/ghostty/wave.zsh'
+    line "$main" "config-file = $CONF/leet.conf"
+    line "$HOME/.zshrc" '[ -f ~/.config/ghostty/leet.zsh ] && source ~/.config/ghostty/leet.zsh'
   else
-    putpy "$SRC/linux/wave-shell" "$BIN/wave-shell"; putpy "$SRC/linux/tools" "$BIN/tools"
-    put "$SRC/linux/tmux.conf" "$CONF/tmux.conf"; put "$SRC/linux/halo-linux.glsl" "$CONF/halo-linux.glsl"
+    putpy "$SRC/linux/leet-shell" "$BIN/leet-shell"; putpy "$SRC/linux/tools" "$BIN/tools"
+    put "$SRC/linux/tmux.conf" "$CONF/tmux.conf"; put "$SRC/linux/halo-linux.glsl" "$CONF/halo-linux.glsl"; put "$SRC/linux/shader_now.py" "$CONF/shader_now.py"
     line "$HOME/.bashrc" '[[ $- == *i* && -t 1 && -z "$BASH_EXECUTION_STRING" && "$_TOOLS_SHOWN" != "$(tty)" ]] && { export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools; }'
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
     line "$CONF/config" "config-file = leet-linux.conf"
   fi
-  want="pixel dark"; grep -q '^theme ' "$CONF/wave-settings" 2>/dev/null && want=again     # keep a theme you chose
-  "$PY" "$BIN/wave" theme $want || warn "The theme could not be set yet. Try later: wave theme pixel"
+  want="pixel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
+  "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme pixel"
 fi
 
 if have claude; then

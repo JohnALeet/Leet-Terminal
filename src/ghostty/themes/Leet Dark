@@ -1,0 +1,24 @@
+# Wave Terminal's "Default Dark" terminal colours, with Leet Terminal's green accent.
+background = #111111
+foreground = #c1c1c1
+cursor-color = #58c142
+cursor-text = #111111
+selection-background = #3a4a38
+selection-foreground = #f7f7f7
+split-divider-color = #3a3a3a
+palette = 0=#757575
+palette = 1=#cc685c
+palette = 2=#76c266
+palette = 3=#cbca9b
+palette = 4=#85aacb
+palette = 5=#cc72ca
+palette = 6=#74a7cb
+palette = 7=#c1c1c1
+palette = 8=#727272
+palette = 9=#cc9d97
+palette = 10=#a3dd97
+palette = 11=#cbcaaa
+palette = 12=#9ab6cb
+palette = 13=#cc8ecb
+palette = 14=#b7b8cb
+palette = 15=#f0f0f0

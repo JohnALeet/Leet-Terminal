@@ -10,7 +10,7 @@ GREEN, TEXT, DIM, BOLD = "38;2;110;214;88", "38;2;222;230;220", "38;2;150;164;15
 AMBER, RED, BLUE = "38;2;236;190;92", "38;2;240;112;100", "38;2;120;180;240"
 TILE, TILE_ON, PANEL = "48;2;36;45;38", "48;2;52;122;48", "48;2;27;33;29"
 PICKED = "48;2;48;98;160"                                # selected words
-PHONE = "com.termux" in os.environ.get("PREFIX", "") or bool(os.environ.get("WAVE_TOUCH"))
+PHONE = "com.termux" in os.environ.get("PREFIX", "") or bool(os.environ.get("LEET_TOUCH"))
 KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "Z": "backtab",
         "3~": "delete", "5~": "pageup", "6~": "pagedown", "9005~": "selectall", "1~": "home", "4~": "end"}
 CTRL = {"\r": "enter", "\n": "enter", "\t": "tab", "\x7f": "backspace", "\x08": "backspace", "\x1b": "esc"}

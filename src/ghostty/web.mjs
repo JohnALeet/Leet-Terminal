@@ -1,18 +1,18 @@
-// A real web page inside a Ghostty block, like Wave's web widget.
+// A real web page inside a Ghostty block, like Leet Terminal's web widget.
 // Runs the installed Google Chrome without a window, over a private pipe, and
-// draws its picture with the Kitty graphics protocol. Started by `wave web`.
+// draws its picture with the Kitty graphics protocol. Started by `leet web`.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const LINUX = process.platform === "linux", TMUX = !!process.env.TMUX;
-// The browser chosen with `wave browser`.
+// The browser chosen with `leet browser`.
 let BROWSER = "Google Chrome";
-try { BROWSER = /^browser (.+)$/m.exec(fs.readFileSync(path.join(os.homedir(), ".config/ghostty/wave-settings"), "utf8"))?.[1].trim() ?? BROWSER; } catch {}
+try { BROWSER = /^browser (.+)$/m.exec(fs.readFileSync(path.join(os.homedir(), ".config/ghostty/leet-settings"), "utf8"))?.[1].trim() ?? BROWSER; } catch {}
 const CHOSEN = !LINUX && BROWSER !== "Google Chrome";
 const CHROME = LINUX ? "/usr/bin/google-chrome" : `/Applications/${BROWSER}.app/Contents/MacOS/${BROWSER}`;
-const LOG = process.env.WAVE_WEB_LOG;
+const LOG = process.env.LEET_WEB_LOG;
 const log = (...a) => LOG && fs.appendFileSync(LOG, a.join(" ") + "\n");
 const out = (s, cb) => process.stdout.write(s, cb);
 const clean = (s) => String(s).replace(/[\x00-\x1f\x7f-\x9f]/g, "");
@@ -34,7 +34,7 @@ function profile() {
     }
   }
 }
-if (!fs.existsSync(CHROME)) { console.error(`${BROWSER} is not installed. Choose another with: wave browser`); process.exit(1); }
+if (!fs.existsSync(CHROME)) { console.error(`${BROWSER} is not installed. Choose another with: leet browser`); process.exit(1); }
 const version = LINUX ? /\d+/.exec(spawnSync(CHROME, ["--version"]).stdout.toString())[0] : spawnSync("/usr/bin/defaults", ["read", `/Applications/${BROWSER}.app/Contents/Info`, "CFBundleShortVersionString"]).stdout.toString().split(".")[0];
 const chrome = spawn(CHROME, [
   "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile()}`,

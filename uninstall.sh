@@ -4,10 +4,10 @@ set -eu
 for f in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.config/ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"; do
   [ -f "$f" ] || continue
   cp -p "$f" "$f.before-uninstall"
-  grep -vF -e 'ghostty/wave.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'config-file = leet-linux.conf' -e 'ghostty/wave.conf' "$f.before-uninstall" > "$f" || true
+  grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'config-file = leet-linux.conf' -e 'ghostty/leet.conf' -e 'ghostty/wave.conf' -e 'ghostty/wave.zsh ] && source' "$f.before-uninstall" > "$f" || true
 done
 echo "Off. Open a new terminal window. To remove the files too:"
-echo "  rm -r ~/.local/share/wave-blocks ~/.claude/skills/hover-explain"
-echo "  rm ~/.local/bin/{wave,wave-closer,wave-drop,wave-shell,tools,notes,attach,resume,computers,agents,changes,ai-usage,wave-agents}"
+echo "  rm -r ~/.local/share/leet-blocks ~/.claude/skills/hover-explain"
+echo "  rm ~/.local/bin/{leet,leet-closer,leet-drop,leet-shell,tools,notes,attach,resume,computers,agents,changes,ai-usage,leet-agents}"
 echo "The line that puts ~/.local/bin on your PATH stays in ~/.zshrc or ~/.bashrc: other programs may use it."
 echo "Your notes are in ~/Notes. Copies of files from before the install are in ~/.leet-terminal-backup."

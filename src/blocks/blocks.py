@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Wave's clickable blocks: resume, computers, git, settings. Started by wave."""
+"""Leet Terminal's clickable blocks: resume, computers, git, settings. Started by leet."""
 import glob, json, os, re, shlex, shutil, socket, subprocess, sys, threading, time
 from ui import UI, width, cut, GREEN, TEXT, DIM, BOLD, AMBER, RED, BLUE, TILE, TILE_ON
 
 HOME = os.path.expanduser("~")
 BIN = HOME + "/.local/bin/"
-WRAP = "python3 " + HOME + "/.local/share/wave-blocks/wrap.py "
+WRAP = "python3 " + HOME + "/.local/share/leet-blocks/wrap.py "
 
 def out(*args, cwd=None, wait=20):
     """(worked, what it printed)"""
@@ -26,13 +26,14 @@ def become(command, folder=None):
         os.execv("/bin/zsh", ["zsh", "-lic", command])
     os.execvp("bash", ["bash", "-ic", command])
 
-def tab(command, folder):
-    """Run a command in a new tab. False where this terminal has no tabs of its own."""
+def tab(command, folder, blocks=""):
+    """Run a command in a new tab, with these blocks beside it. False where this terminal has no tabs of its own."""
     if os.environ.get("SSH_CONNECTION"):
         return False
     if sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty":
         # With the widget bar, if new tabs have it; a normal shell once the program ends.
-        inner = f"wave _solo 2>/dev/null && ( wave _start <$TTY >/dev/null 2>&1 & ); {command}; exec /bin/zsh -l"
+        more = f"; leet _blocks {blocks}" if blocks else ""
+        inner = f"( {{ leet _solo 2>/dev/null && leet _start{more} }} <$TTY >/dev/null 2>&1 & ); {command}; exec /bin/zsh -l"
         return out("/usr/bin/osascript", "-e", """on run argv
             tell application "Ghostty"
               set cfg to new surface configuration
@@ -45,21 +46,21 @@ def tab(command, folder):
               end if
             end tell
           end run""", "/bin/zsh -lic " + shlex.quote(inner), folder)[0]
-    if os.environ.get("TMUX") and "/wave," in os.environ["TMUX"]:
-        return out("tmux", "-L", "wave", "new-window", "-c", folder, "exec bash -ic " + shlex.quote(command + "; exec bash"))[0]
+    if os.environ.get("TMUX") and "/leet," in os.environ["TMUX"]:
+        return out("tmux", "-L", "leet", "new-window", "-c", folder, "exec bash -ic " + shlex.quote(command + "; exec bash"))[0]
     return False
 
 def chat_command(id_, copy=False):
     return "claude --resume " + shlex.quote(id_) + " --fork-session" * copy
 
 def this_chat(id_):
-    """wave chat, typed inside Claude as ! wave chat: a copy of that chat in a new tab."""
+    """leet chat, typed inside Claude as ! leet chat: a copy of that chat in a new tab."""
     id_ = id_ or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     found = glob.glob(HOME + f"/.claude/projects/*/{glob.escape(id_)}.jsonl") if id_ else []
     if id_ and not found:                                  # Claude saves a chat only after its first message
-        sys.exit("This chat has nothing to copy yet. Send Claude a message first, then type:  ! wave chat")
+        sys.exit("This chat has nothing to copy yet. Send Claude a message first, then type:  ! leet chat")
     if not found:
-        sys.exit("Type this inside a Claude chat:  ! wave chat")
+        sys.exit("Type this inside a Claude chat:  ! leet chat")
     folder = (chat(found[0]) or ("", os.getcwd()))[1]
     command = chat_command(id_, copy=True)
     if tab(command, folder):
@@ -325,7 +326,7 @@ class Computers(Page):
 
 # ------------------------------------------------------------------- git
 
-PROJECTS = HOME + "/.cache/wave-blocks/projects.json"      # {folder: when you last opened it here}
+PROJECTS = HOME + "/.cache/leet-blocks/projects.json"      # {folder: when you last opened it here}
 
 def visited():
     try:
@@ -582,11 +583,11 @@ class Git(Page):
 
 # ---------------------------------------------------------------- attach
 
-KEPT = HOME + "/.local/share/wave-blocks/attached/"        # pictures and text that had no file of their own
+KEPT = HOME + "/.local/share/leet-blocks/attached/"        # pictures and text that had no file of their own
 WSL = os.path.isdir("/mnt/c/Windows")
 PHONE = "com.termux" in os.environ.get("PREFIX", "")
 WIN = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-TMUX = ["tmux", "-L", "wave"]
+TMUX = ["tmux", "-L", "leet"]
 
 def powershell(script, wait=600):
     r = subprocess.run([WIN, "-NoProfile", "-STA", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script], cwd="/mnt/c/Users",
@@ -656,7 +657,7 @@ class Attach(Page):
             except OSError:
                 continue
             name = os.path.basename(p).lower()
-            dull = "/Library/" in p or "/node_modules/" in p or "/." in p and words[0] not in "/~"
+            dull = "/Library/" in p or p.startswith(("/Applications/", "/usr/", "/System/")) or "/node_modules/" in p or "/." in p and words[0] not in "/~"
             rows.append(((dull, first not in name, not name.startswith(first), -t), t, p))
         if me == self.asked:
             rows.sort()
@@ -709,8 +710,8 @@ class Attach(Page):
         """Put the paths where the user was typing, then close."""
         from wrap import written
         text = text or written(paths)
-        if os.environ.get("WAVE_OUT"):                     # typed at a prompt: the shell puts it there
-            with open(os.environ["WAVE_OUT"], "w") as f:
+        if os.environ.get("LEET_OUT"):                     # typed at a prompt: the shell puts it there
+            with open(os.environ["LEET_OUT"], "w") as f:
                 f.write(text)
         elif self.target and sys.platform == "darwin":
             out("/usr/bin/osascript", "-e", """on run argv
@@ -728,7 +729,7 @@ class Attach(Page):
             pane = self.target or os.environ["TMUX_PANE"]
             subprocess.run(TMUX + ["set-buffer", "-b", "attach", "--", text])
             # A moment later, so that a program started from this very prompt has ended.
-            subprocess.Popen(["sh", "-c", f"sleep 0.3; tmux -L wave paste-buffer -p -d -b attach -t '{pane}'; tmux -L wave select-pane -t '{pane}'"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["sh", "-c", f"sleep 0.3; tmux -L leet paste-buffer -p -d -b attach -t '{pane}'; tmux -L leet select-pane -t '{pane}'"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
             self.ui.copy(text)
             self.ui.choose("Copied. Paste it where you need it.", [("OK", 1)])
@@ -860,20 +861,24 @@ class Attach(Page):
 # -------------------------------------------------------------- settings
 
 class Settings(Page):
-    title = "Settings"
+    title, all_, effects_ = "Settings", False, False
+    MAIN = ("Theme", "Light or dark", "Fast mode", "Tell me when", "A new wallpaper", "Colour scheme", "What moves", "Kinds of wallpaper", "Wallpaper strength", "Wallpaper", "How many chats", "Menus", "Helper AI", "Web browser")
 
     def load(self):
         import importlib.machinery, importlib.util
-        l = importlib.machinery.SourceFileLoader("wave_settings", BIN + "wave")
+        l = importlib.machinery.SourceFileLoader("wave_settings", BIN + "leet")
         m = importlib.util.module_from_spec(importlib.util.spec_from_loader("wave_settings", l))
         sys.dont_write_bytecode = True
         l.exec_module(m)
-        self.wave = m
+        self.leet = m
 
     def lines(self, w):
         import notes
-        W, s, rows = self.wave, self.wave.settings(), []
+        W, s, rows = self.leet, self.leet.settings(), []
+        full = s.get("menu", "simple") == "full" or self.all_
         def group(name, about, choices):
+            if not full and not name.startswith(self.MAIN):    # simple mode: the rest is one click away
+                return
             rows.append(([(name, "1;" + BOLD)], None))
             rows.append(([(cut(about, w), DIM)], None))
             line, used = [], 0
@@ -884,6 +889,7 @@ class Settings(Page):
                 line.append((("● " if on else "") + label, GREEN if on else TEXT, action))
                 used += width(label) + 3 + 2 * on
             rows.extend([(line, None), ([], None)])
+        group("Menus", "Simple: the main tools and settings, the rest one click away. Full: everything at once.", [(n.capitalize(), ("menu", n), n == s.get("menu", "simple")) for n in ("simple", "full")])
         have, now = [b for b in W.IN_BLOCK + W.OWN_WINDOW if os.path.isdir(f"/Applications/{b}.app")], s.get("browser", "Google Chrome")
         have and group("Web browser", "Shows pages inside a block." if now in W.IN_BLOCK else "Opens its own window. Chrome, Brave, Edge and Chromium can show pages in a block.", [(b, ("browser", b), b == now) for b in have])
         on = s.get("start", "on")
@@ -894,9 +900,46 @@ class Settings(Page):
             group("Buttons on the title bar", "+ opens a tab, the other one shows or hides the widget bar.", [("On", ("tab-buttons", "on"), b == "on" and t == "on"), ("Off", ("tab-buttons", "off"), b != "on" or t != "on")])
         th, tm = s.get("theme", "pixel"), s.get("theme-mode", "dark")
         group("Theme", "Pixel: pixel art and green. Clean: calm and minimal. Leet: falling code, and greens that run through all colours.", [(n.capitalize(), ("theme", n), n == th) for n in ("pixel", "clean", "leet")])
+        folder = W.themes().active()
+        if folder:
+            rows.insert(-1, ([(f"You are in {os.path.basename(folder)}, which has its own look: changes here count only for it.", AMBER)], None))
+        s = {**s, **{k: v for k, v in W.themes().effective(s).items() if k in W.themes().KEPT}}
         group("Light or dark", "Auto follows the Mac. Leet is always dark.", [(n.capitalize(), ("theme", n), n == tm) for n in ("dark", "light", "auto")])
         mine = sorted(k[6:] for k, v in s.items() if k.startswith("saved-") and v != "-")
         group("Your saved looks", "Keeps the theme, light or dark, and the wallpaper you see now.", [("+ Save what I have now", ("theme", "save"), False)] + [(n, ("theme", n), False) for n in mine] + [(f"× {n}", ("theme", "forget", n), False) for n in mine])
+        group("Try a look for a minute", "It goes back by itself, unless you choose it in that time.", [(n, ("theme", "try", n), False) for n in mine + ["clean", "leet", "pixel"]])
+        fm, parts = s.get("fast", "off"), W.fast_parts(s)
+        group("Fast mode (Cmd Option S)", "Quicker, and easier on the battery. With battery it turns on when you unplug, and off again.", [(n, ("fast", v), v == fm) for n, v in (("On", "on"), ("Off", "off"), ("On battery", "battery"))])
+        group("What fast mode turns down", "Click to choose. ● is turned down while fast mode is on, and comes back afterwards.", [(x[0], ("fast", p), p in parts) for p, x in W.FAST.items()])
+        for p, x in W.FAST.items():
+            full and rows.insert(-1, ([(cut(f"  {x[0]}: {x[1]}", w), DIM)], None))
+        group("Reading mode (Cmd Option R)", "Hides the wallpaper, the borders and the bar.", [("On", ("toggle", "reading", "on"), s.get("reading") == "on"), ("Off", ("toggle", "reading", "off"), s.get("reading") != "on")])
+        for key, name, about in (("alerts", "Tell me when an AI needs me", "A Mac notification; click it to go to that chat. Also a number on the agents button. Cmd Shift I goes there."),
+                                 ("last-first", "Your last session is always top left", "In the list of a new terminal, before the ones you keep with a star."),
+                                 ("tab-names", "Names on tabs", "The project, with a dot: blue is working, orange needs you, green has finished."),
+                                 ("snapshots", "Remember files before each prompt", "So you can look at what an AI changed, and undo it. Kept 14 days on this computer only."),
+                                 ("review-auto", "Open the review when an AI has changed files", "Otherwise Cmd Shift R opens it."),
+                                 ("errors", "Marks on failed and slow commands", "Type why after a failed one and an AI explains it."),
+                                 ("ticker", "The running line of keys", "Under the usage meter in Claude, and in the usage block.")):
+            v = s.get(key, W.SWITCHES[key][1])
+            group(name, about, [("On", (key, "on"), v == "on"), ("Off", (key, "off"), v != "on")])
+        import ask
+        group("A new wallpaper every…", "In random order; none comes back before you have seen them all. Cmd Option ] shows the next one now, Cmd Option Q keeps the one you see.", [(n, ("wallpaper-every", m), s.get("wallpaper-every", "30") == m) for m, n in W.CHANGES.items()])
+        sch = s.get("scheme", "auto")
+        group("Colour scheme", "Wallpaper: the cursor, buttons, frames and lines take the colours of each new wallpaper. Theme: always the theme's own.", [("Wallpaper", ("scheme", "auto"), sch == "auto"), ("Theme", ("scheme", "theme"), sch != "auto")])
+        fx = s.get("textbox-effect", "auto")
+        nice, shown = lambda n: n.replace("-", " ").capitalize(), ", ".join(W.themes().chosen(s)).replace("-", " ") or "nothing"
+        group("What moves in the text box (Cmd Option E: the next)", f"Auto: what suits the wallpaper, another one in each terminal. Now: {shown}.", [(n, ("textbox-effect", k), k == fx) for n, k in (("Auto", "auto"), ("Surprise me", "surprise"), ("Nothing", "none"))])
+        for g, names in W.effects().items():
+            if full or fx in names or self.effects_:
+                group(f"What moves: {g}", "Choose one for every terminal, or a changing one from this group.", [("Any of these", ("textbox-effect", g.lower().replace(" ", "-")), fx == g.lower().replace(" ", "-"))] + [(nice(n), ("textbox-effect", n), n == fx) for n in names])
+        if not (full or self.effects_):
+            rows[-1:] = [([(f"See all {sum(map(len, W.effects().values()))} effects", GREEN, ("effects",))], None), ([], None)]
+        box = s.get("textbox", "auto")
+        group("The text box's colours", "Auto: the colours of the wallpaper you see.", [(n.capitalize(), ("textbox", n), n == box) for n in W.BOXES])
+        if ask.have():
+            who = ask.helper()
+            group("Helper AI", "Answers the short questions: why, and Summary. Auto: the AI you are working with.", [("Auto", ("helper", "auto"), s.get("helper", "auto") == "auto")] + [(h[1], ("helper", h[0]), s.get("helper") == h[0]) for h in ask.have()])
         c, ai = s.get("context", "on"), s.get("context-ai", "on")
         group("Explaining cards in Claude", "Point at a prompt, a file or a highlighted word to see what it is. Click it for more.", [("On", ("context", "on"), c == "on"), ("Off", ("context", "off"), c != "on")])
         group("Let a small Claude model write the explanations", "One short question after each answer; it uses a little of your Claude limit. Off: only what your computer can tell.", [("On", ("context-ai", "on"), ai == "on" and c == "on"), ("Off", ("context-ai", "off"), ai != "on" or c != "on")])
@@ -909,37 +952,60 @@ class Settings(Page):
         off, all_ = W.hidden(), [n for n, _ in W.WIDGETS + W.MORE if n not in ("more", "back")]
         group("Buttons on the widget bar", "Click to add or remove one. On the bar, drag them to move them; hold one over the terminal to go back a page. (picture shows the next wallpaper.)",
               [(n, ("button", n), n not in off) for n in all_] + [("↺ First order", ("bar", ""), False)])
+        there, some = W.kinds(l.split()[0] for l in open(W.BG_DIR + W.themed()["pictures"]) if l.strip() and l[0] != "#"), W.chosen_kinds(s)
+        if there:
+            group("Kinds of wallpaper in this theme", "Choose one or more. Cmd Option K goes through them.", [("All", ("kind", ""), not some)] + [(k.capitalize(), ("kind", k), k in some) for k in there])
         k = s.get("wallpaper", "normal")
         group("Wallpaper", W.background()[:-4].replace("-", " "), [("‹ Previous", ("skip", -1), False), ("Next ›", ("skip", 1), False)])
         group("Wallpaper strength", "How clearly it shows behind the words.", [(n.capitalize(), ("wallpaper", n), n == k) for n in W.STRENGTH])
         d = notes.default()
         group("Delete new notes by themselves", "Each note's ◷ button changes that one note.", [(("Never" if t == "never" else "After " + t), ("notes", t), t == d) for t in notes.TIMES + ([] if d in notes.TIMES else [d])])
+        if not full:
+            rows.append(([("Show all settings", GREEN, ("all",))], None))
         return rows
 
     def do(self, a):
-        if a[0] == "layout":
+        if a[0] == "all":
+            self.all_ = True
+        elif a[0] == "effects":
+            self.effects_ = True
+        elif a[0] == "layout":
             Layout(self.ui).run()
         elif a[0] == "button":
-            off = set(self.wave.hidden()) ^ {a[1]}
-            self.wave.save_setting("bar-hidden", " ".join(sorted(off)) or "none")
+            off = set(self.leet.hidden()) ^ {a[1]}
+            self.leet.save_setting("bar-hidden", " ".join(sorted(off)) or "none")
         elif a[0] == "theme":
             import contextlib, io
             with contextlib.redirect_stdout(io.StringIO()):
-                self.wave.theme(list(a[1:]))
+                self.leet.theme(list(a[1:]))
+        elif a[0] == "toggle":
+            if self.leet.settings().get(a[1], "off") != a[2]:
+                self.leet.toggle(a[1])
+        elif a[0] == "kind":
+            on = set(self.leet.chosen_kinds(self.leet.themes().effective(self.leet.settings()))) ^ {a[1]} if a[1] else set()
+            self.leet.save_look("pictures", ",".join(k for k in self.leet.KINDS if k in on) or "-")
+            self.leet.save_look("pin", "-")
+            self.leet.background()
+        elif a[0] == "fast":
+            self.say(self.leet.fast(a[1]))
+        elif a[0] in ("textbox", "textbox-effect", "scheme"):
+            self.leet.save_look(*a)
+            self.leet.themes().apply(self.leet.save_setting)
+        elif a[0] == "wallpaper":
+            self.leet.save_look(*a)
+            self.leet.background()
         elif a[0] == "unhide":
             import recent
             recent.hide("")
             self.say("They are back in the next new terminal.")
         elif a[0] == "skip":
-            self.wave.background(a[1])
+            self.leet.background(a[1])
         elif a[0] == "notes":
             import notes
             notes.set_default(a[1])
             notes.sync_soon()
         else:
-            self.wave.save_setting(*a)
-            if a[0] == "wallpaper":
-                self.wave.background()
+            self.leet.save_setting(*a)
 
 class Layout(Settings):
     """Pick a block in the list, then click where it should open on the little screen."""
@@ -950,11 +1016,11 @@ class Layout(Settings):
         return [("Undo all: every block automatic", "clear")]
 
     def names(self):
-        return [n for n, _ in self.wave.WIDGETS + self.wave.MORE if n in self.wave.COMMANDS]
+        return [n for n, _ in self.leet.WIDGETS + self.leet.MORE if n in self.leet.COMMANDS]
 
     def screen(self, w):
         """The new tab as it will look, drawn small: locked blocks, and the chosen one in green."""
-        W, wide, high = self.wave, min(w - 2, 54), 13
+        W, wide, high = self.leet, min(w - 2, 54), 13
         area, main, boxes = (0, 0, wide, high), (0, 0, wide, high), {}
         order = W.locked_blocks() + [self.chosen] * (self.chosen not in W.locked_blocks() and W.layout(self.chosen)[0] != "auto")
         for n in order:
@@ -984,7 +1050,7 @@ class Layout(Settings):
         return out_
 
     def lines(self, w):
-        W, rows = self.wave, []
+        W, rows = self.leet, []
         place, size, locked = W.layout(self.chosen)
         rows.append(([("1  Choose a block:", "1;" + BOLD)], None))
         line, used = [], 0
@@ -1007,7 +1073,7 @@ class Layout(Settings):
         return rows
 
     def do(self, a):
-        W = self.wave
+        W = self.leet
         place, size, locked = W.layout(self.chosen)
         if a == "clear":
             if self.ui.choose("Make every block automatic, with no locks?", [("Yes", 1), ("No", 0)]):
@@ -1059,7 +1125,7 @@ class Agents(Page):
         if a in ("all", "now", "need"):
             self.only = None if a == "all" else a
         elif a == "float":
-            out(BIN + "wave", "agents-panel")
+            out(BIN + "leet", "agents-panel")
         elif a[0] == "tell":
             words = self.ui.ask(f"Tell {a[1]['name']}", hint="Return sends it")
             words and self.say(self.a.tell(a[1], words))
@@ -1081,7 +1147,9 @@ def main():
     name = sys.argv[1] if name == "blocks.py" else name
     if name == "chat":
         return this_chat("".join(sys.argv[2:3]))
-    kind = {"resume": Resume, "computers": Computers, "git": Git, "changes": Git, "attach": Attach, "settings": Settings, "layout": Layout, "agents": Agents}[name]
+    import more
+    import agents, check, today, wishes
+    kind = {**more.PAGES, "today": today.Today, "requests": wishes.page(), "check": check.Check, "resume": Resume, "computers": Computers, "git": Git, "changes": Git, "attach": Attach, "settings": Settings, "layout": Layout, "agents": agents.page()}[name]
     with UI(name) as ui:
         after = kind(ui).run()
     if after:

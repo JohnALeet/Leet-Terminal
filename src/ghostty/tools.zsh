@@ -1,5 +1,5 @@
 # The clickable list of tools at the top of each new terminal, in any terminal app.
-# Type "tools" to see it again. Sourced from wave.zsh.
+# Type "tools" to see it again. Sourced from leet.zsh.
 # To change it, edit this list: name | what it does | command.
 # A line starting with # is a heading.
 _tools_list=(
@@ -8,29 +8,47 @@ _tools_list=(
   "codex|OpenAI's Codex|codex"
   "gemini|Google's Gemini|gemini"
   "kiro-cli|Kiro in the terminal|kiro-cli"
-  "usage|Claude limits and tokens|wave usage"
-  "# Apps"
-  "wave app|Open Wave Terminal|open -a Wave"
-  "# Ghostty blocks"
-  "wave|Widget bar (Cmd B)|wave bar"
-  "files|Browse files|wave files"
-  "web|Web page in a block|wave web"
-  "browser|Choose Wave's browser|wave browser"
-  "sysinfo|Processor, memory, network|wave sysinfo"
-  "processes|What is running|wave processes"
-  "notes|Your notes, all computers|wave notes"
-  "attach|Files, pictures (Cmd U)|wave attach"
-  "resume|Go on with a Claude chat|wave resume"
-  "computers|Open, send files (Cmd G)|wave computers"
-  "git|Changes, commit, push|wave git"
-  "agents|AI agents at work|wave agents"
-  "settings|Browser, wallpaper, start|wave settings"
-  "layout|Shape: places, sizes, locks|wave layout"
-  "theme|pixel, clean or leet|wave theme"
-  "recent|Last chats: on, off, 5-10|wave recent"
-  "picture|Next background|wave background next"
-  "tools|Show this list again|tools"
+  "usage|Claude limits and tokens|leet usage"
+  "# AI at work"
+  "find|Find anything (Cmd P)|leet find"
+  "today|Your day, and what is next -- Everything you and the AIs did today, where the project stands, and what to do next|leet today"
+  "recover|Back into a cut off chat -- Goes back into a chat that was interrupted, with the words you had not sent|leet recover"
+  "last|Your last chat again -- Goes back into the chat you left last (Cmd Option J)|leet last"
+  "requests|Ideas to do later -- Your list of requests: write an idea down while an AI works, and tick it off later|leet requests"
+  "projects|Open with its layout|leet projects"
+  "summary|What was just done|leet summary"
+  "review|What an AI changed|leet review"
+  "undo|Put an AI's changes back|leet undo"
+  "prompts|Your saved prompts|leet prompts"
+  "handover|Chat to another AI|leet handover"
+  "agents|AI agents at work|leet agents"
+  "resume|Go on with a Claude chat|leet resume"
+  "# Open"
+  "files|Browse files|leet files"
+  "web|Web page in a block|leet web"
+  "notes|Your notes, all computers|leet notes"
+  "attach|Files, pictures (Cmd U)|leet attach"
+  "git|Changes, commit, push|leet git"
+  "computers|Open, send files (Cmd G)|leet computers"
+  "sysinfo|Processor, memory, network|leet sysinfo"
+  "processes|What is running|leet processes"
+  "# Look and settings"
+  "settings|Browser, wallpaper, start|leet settings"
+  "theme|pixel, clean or leet|leet theme"
+  "picture|Next background|leet background next"
+  "fast|Quicker, saves power -- Fast mode, and what it turns off|leet fast"
+  "reading|Reading mode on, off|leet reading"
+  "layout|Shape: places, sizes, locks|leet layout"
+  "check|Is everything working? -- Tests every button, key and computer, and says what to do about what is broken|leet check"
+  "update|Update your computers -- Puts this version on your other computers. There is a way back|leet update"
+  "keys|All shortcut keys (Cmd /)|leet keys"
+  "recent|Last chats: on, off, 5-10|leet recent"
+  "browser|Choose Leet Terminal's browser|leet browser"
+  "leet|Widget bar (Cmd B)|leet bar"
+  "fewer|Only the main tools -- Shows the short list again|tools fewer"
 )
+# The short list. Everything else is behind "all tools". The full list from the start: leet menu full
+_tools_main=(claude kiro-cli gemini codex find today recover requests projects files notes attach git computers settings)
 for _t in claude codex gemini kiro-cli; do                 # only the AI programs you have
   (( $+commands[$_t] )) || _tools_list=("${(@)_tools_list:#$_t|*}")
 done; unset _t
@@ -39,22 +57,30 @@ for _t in $_tools_list; do                              # only the apps this Mac
 done; unset _t
 
 if [[ $TERM_PROGRAM != ghostty ]]; then                 # the blocks exist only in Ghostty
-  _tools_list=(${_tools_list[1,${_tools_list[(i)# Ghostty blocks]}-1]}
+  _tools_list=(${_tools_list[1,${_tools_list[(i)# AI at work]}-1]}
     "notes|Your notes, all computers|notes" "resume|Go on with a Claude chat|resume"
-    "attach|Choose a file for this line|attach" "computers|Open one, or send files|computers" "changes|Git: commit and push|changes" "tools|Show this list again|tools")
-  _tools_list=(${_tools_list/%\|wave usage/|ai-usage})
+    "attach|Choose a file for this line|attach" "computers|Open one, or send files|computers" "changes|Git: commit and push|changes" "fewer|Only the main tools|tools fewer")
+  _tools_list=(${_tools_list/%\|leet usage/|ai-usage})
   [[ $TERM_PROGRAM == waveterm ]] && _tools_list=(${_tools_list:#wave app\|*})
 fi
 
 # Draw the list and remember where each name is: "row from the top, first and last column".
 _tools_draw() {
-  local item full=1 w cols col row g=$'\e[1;38;2;110;214;88m' h=$'\e[1;38;2;240;245;238m' s=$'\e[38;2;176;188;176m' o=$'\e[0m'
-  local -a f above
+  # Which tools: the main ones, or all of them, by group.
+  local t mode=simple; [[ "$(<~/.config/ghostty/leet-settings)" == *$'\n'"menu full"* ]] 2>/dev/null && mode=full
+  local -a _show; _show=($_tools_list)
+  if [[ ${_tools_all:-$mode} == simple ]]; then
+    _show=("# Tools")
+    for t in $_tools_main; do _show+=(${(M)_tools_list:#$t\|*}); done
+    _show+=("all tools|Everything else, by group|tools all")
+  fi
+  local item g=$'\e[1;38;2;110;214;88m' h=$'\e[1;38;2;240;245;238m' s=$'\e[38;2;176;188;176m' o=$'\e[0m'
+  local -a above
   [[ -r ~/.config/ghostty/colours.zsh ]] && { source ~/.config/ghostty/colours.zsh; g=$_c_green h=$_c_head s=$_c_soft }
-  # Your last chats, with any AI, come first. Turn off: wave recent off. How many: wave recent 5 (to 10)
+  # Your last chats, with any AI, come first. Turn off: leet recent off. How many: leet recent 5 (to 10)
   local chats="" over=0 map=$(mktemp -t recent) line
-  if [[ -r ~/.local/share/wave-blocks/recent.py ]]; then
-    chats=$(/usr/bin/python3 ~/.local/share/wave-blocks/recent.py ${_tools_wide:-$COLUMNS} $(( ${_tools_high:-$LINES} - 10 )) $map 2>/dev/null; print -n .)
+  if [[ -r ~/.local/share/leet-blocks/recent.py ]]; then
+    chats=$(/usr/bin/python3 ~/.local/share/leet-blocks/recent.py ${_tools_wide:-$COLUMNS} $(( ${_tools_high:-$LINES} - 3 )) $map tools 2>/dev/null <<<"${(F)_show}"; print -n .)
     chats=${chats%.}
     { read -r over; while read -r line; do above+=("$line"); done } <$map
     typeset -gA _tools_group=() _tools_hot=() _tools_cold=()
@@ -68,35 +94,19 @@ _tools_draw() {
     done <$map.hot
   fi
   command rm -f $map $map.hot; over=${over:-0}
-  while true; do
-    (( w = full ? 38 : 11, cols = ${_tools_wide:-$COLUMNS} / w, cols = cols < 1 ? 1 : cols > (full ? 3 : 7) ? (full ? 3 : 7) : cols ))
-    row=$over col=0 _tools_at=($above)
-    local out=""
-    for item in $_tools_list; do
-      if [[ $item == \#* ]]; then
-        (( full )) || continue
-        (( col )) && { out+=$'\n'; (( row++ )); col=0 }
-        out+="$h${item#\# }$o"$'\n'; (( row++ )); continue
-      fi
-      f=("${(@s:|:)item}")
-      (( col == cols )) && { out+=$'\n'; (( row++ )); col=0 }
-      _tools_at+=("$row $(( col * w + 1 )) $(( col * w + w - 1 )) $f[3]")
-      line="$row $(( col * w + 1 )) $(( col * w + w - 1 ))"; _tools_group[$line]=t$row.$col; line=t$row.$col
-      _tools_hot[$line]="$row $(( col * w + 1 )) $o"$'\e[1;38;2;17;17;17;48;2;112;221;90m'" ${(r:10:)f[1]}$o"$'\n'
-      _tools_cold[$line]="$row $(( col * w + 1 )) $o $g${(r:10:)f[1]}$o"$'\n'
-      if (( full )); then out+=" $g${(r:10:)f[1]}$o$s${(r:27:)f[2]}$o"; else out+=" $g${(r:10:)f[1]}$o"; fi
-      (( col++ ))
-    done
-    out+=$'\n'; (( row++ ))
-    out+="${s}Click a name, or type as usual.$o"$'\n'; (( row++ ))
-    (( full && row + 2 > ${_tools_high:-$LINES} )) || break
-    full=0                                            # a small block: names only
-  done
+  local out="" row=$over; _tools_at=($above)
+  if (( ! over )); then                               # no Python here, or a very narrow block: the names only
+    for item in $_show; do [[ $item == \#* ]] || out+="$g${item%%|*}$o  "; done; out+=$'\n'; (( row += $#out / COLUMNS + 1 ))
+  fi
+  out+="${s}Point at a button to see what it does, click it, or type as usual.$o"$'\n'; (( row++ ))
   print -rn -- "$chats$out"
   _tools_rows=$row _tools_live=1
   unset _tools_wide _tools_high
 }
-tools() { _tools_draw }
+tools() {                                                 # tools: the list again. tools all, tools fewer
+  [[ $1 == all ]] && _tools_all=full; [[ $1 == fewer ]] && _tools_all=simple
+  _tools_draw
+}
 
 # The names can be clicked until the prompt under the list is used.
 _tools_mouse_on() {
@@ -147,11 +157,16 @@ _tools_click() {
     a=("${(@s: :)at}")
     (( e[3] == p[1] - _tools_rows + a[1] && e[2] >= a[2] && e[2] <= a[3] )) || continue
     at="${at#* * * }"
-    if [[ $at == "wave recent "(hide|pin)" "* ]]; then     # the × or ☆ on a chat: do it, and draw the list again
+    if [[ $at == "tools "* ]]; then                      # more or fewer tools, in the same place
+      [[ $at == *all ]] && _tools_all=full || _tools_all=simple
+      _tools_over= _tools_base=; print -n '\e[H\e[2J\e[3J' >$TTY; _tools_draw; _tools_live=2; zle reset-prompt
+      return
+    fi
+    if [[ $at == ("leet recent "(hide|pin)|"leet recover off")" "* ]]; then     # the × or ☆ on a chat: do it, and draw the list again
       ${=at} >/dev/null; _tools_over= _tools_base=; print -n '\e[H\e[2J\e[3J' >$TTY; _tools_draw; _tools_live=2; zle reset-prompt
       return
     fi
-    if [[ $at == wave\ * && $at != "wave browser" && $at != "wave recent" && $at != "wave theme" ]]; then                      # opens beside this block; the list stays
+    if [[ $at == leet\ * && $at != "leet recover"* && $at != "leet browser" && $at != "leet recent" && $at != "leet theme" && $at != "leet fast" && $at != "leet check" && $at != "leet update" ]]; then                      # opens beside this block; the list stays
       ${=at} <$TTY >/dev/null 2>&1
     else
       BUFFER=$at; zle accept-line

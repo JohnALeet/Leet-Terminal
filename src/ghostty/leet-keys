@@ -1,0 +1,67 @@
+# Leet Terminal's own keys. KEYS = what it runs (leet ...) | what it does
+# Change a line and it works within a few seconds. Lines with "-" are Ghostty's or Claude's own keys, only shown in lists.
+# Find and go
+cmd+p = find | Find anything: chats, projects, files, notes, commands
+cmd+shift+o = projects | Open a project with its layout
+cmd+shift+i = next | Go to the chat that needs you
+cmd+; = prompts | Your saved prompts
+cmd+/ = keys | All shortcut keys
+cmd+opt+, = settings | Settings
+cmd+opt+j = last | Back into your last chat, in a new tab
+cmd+opt+u = recover-list | Chats that were cut off
+# AI
+cmd+shift+a = - | Open an AI block
+cmd+u = - | Attach files, pictures or a note
+cmd+shift+r = review | Review what an AI changed
+cmd+opt+z = undo | Undo what an AI changed
+cmd+shift+h = handover | Hand this chat to another AI
+cmd+shift+e = - | Explain the command that failed
+cmd+shift+y = today | Today: what was done, and what is next
+cmd+shift+u = requests | Requests: ideas for later
+cmd+opt+h = check | Is everything working?
+cmd+shift+s = summary | Summary: what was just done, and what to ask next
+# Turn on and off
+cmd+opt+r = toggle reading | Reading mode
+cmd+opt+e = toggle effect | Next effect in the text box
+cmd+opt+s = toggle fast | Fast mode: quicker, saves power
+cmd+opt+- = glow down | Dim the text box effect
+cmd+opt+= = glow up | Brighten the text box effect
+cmd+opt+0 = glow reset | Text box effect as it was
+cmd+opt+o = toggle motion | Moving light: on, or standing still
+cmd+opt+b = toggle prompt-buttons | Buttons under your last prompt in Claude
+cmd+opt+v = toggle tab-names | Project names on tabs
+cmd+opt+q = toggle pin | Keep this wallpaper, or let them change
+cmd+opt+1 = kind farhallow | Farhallow wallpapers only, and back
+cmd+opt+2 = kind sci-fi | Sci-fi wallpapers only, and back
+cmd+opt+3 = kind places | Real places only, and back
+cmd+opt+l = toggle light | Light or dark
+cmd+opt+t = toggle theme | Next theme
+cmd+opt+k = toggle kind | Next kind of wallpaper
+cmd+opt+p = toggle wallpaper | Wallpaper on or off
+cmd+opt+c = toggle context | Explaining cards in Claude
+cmd+opt+n = toggle alerts | "Needs you" alerts
+cmd+opt+f = toggle ticker | This running line of keys
+cmd+opt+g = agents-panel | Floating list of agents
+cmd+opt+] = background next | Next wallpaper
+cmd+opt+[ = background previous | Wallpaper before
+# Blocks and tabs
+cmd+b = - | Widget bar on or off
+cmd+m = - | Make one block big, and back
+cmd+n = - | New block
+cmd+d = - | Split to the right
+cmd+t = - | New tab
+cmd+w = - | Close the block
+cmd+[ = - | Tab before
+cmd+] = - | Next tab
+f2 = - | Rename the tab
+cmd+` = - | Drop-down terminal, from any app
+cmd+g = - | Your other computers
+cmd+j = - | Notes
+# In a terminal
+cmd+up = - | Jump to the prompt before
+cmd+down = - | Jump to the next prompt
+cmd+a = - | Select only what you are typing
+cmd+f = - | Find in this terminal
+cmd+k = - | Clear the screen
+ctrl+r = - | Search old commands
+ctrl+t = - | Put a file's name on the line

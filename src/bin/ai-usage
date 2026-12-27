@@ -270,6 +270,29 @@ def page(db, cols):
         out += ["", rgb(SOFT, f"Limits as of {span(now - newest)} ago" if now - newest > 90 else "Limits up to date")]
     return out
 
+def ticker(width, step=None):
+    """A running line of shortcut keys. Off: leet toggle ticker"""
+    try:
+        if re.search(r"(?m)^ticker off", open(HOME + "/.config/ghostty/leet-settings").read()):
+            return ""
+        keys = re.findall(r"(?m)^(\S+) = .*? \| (.+)$", open(HOME + "/.config/ghostty/leet-keys").read())
+    except OSError:
+        return ""
+    names = {"cmd": "Cmd", "opt": "Option", "shift": "Shift", "ctrl": "Ctrl", "up": "↑", "down": "↓"}
+    cells = []                                             # (letter, is it part of a key?)
+    for k, what in keys:
+        cells += [(c, True) for c in " ".join(names.get(p, p.upper()) for p in k.split("+"))] + [(c, False) for c in "  " + what + "   ·   "]
+    if not cells or width < 20:
+        return ""
+    at = int(time.time() * 5 if step is None else step) % len(cells)
+    out, last = "", None
+    for i in range(width):
+        c, key = cells[(at + i) % len(cells)]
+        if key != last:
+            out, last = out + f"\x1b[38;2;{'110;214;88' if key else '150;160;150'}m", key
+        out += c
+    return out + "\x1b[39m"
+
 def live(once=False):
     db = store()
     if not db.execute("select 1 from file limit 1").fetchone():
@@ -282,14 +305,18 @@ def live(once=False):
     tty.setcbreak(0)
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     signal.signal(signal.SIGWINCH, lambda *_: None)
-    looked = time.time()
+    looked, drawn, was, tick = time.time(), 0, None, ""
     try:
         while True:
             size = shutil.get_terminal_size()
-            lines = page(db, size.columns)[: size.lines - 1]
+            if time.time() - drawn > 3 or size != was:
+                drawn, was = time.time(), size
+                body = page(db, size.columns)
+            tick = ticker(size.columns - 4)
+            lines = body[: size.lines - 1 - 2 * bool(tick)] + ["", tick] * bool(tick)
             sys.stdout.write("\x1b[?2026h\x1b[?7l\x1b[H" + "".join(f"\r\x1b[2K  {l}\x1b[0m\n" for l in [""] * (size.lines > len(lines) + 2) + lines) + "\x1b[J\x1b[?2026l")
             sys.stdout.flush()
-            if select.select([0], [], [], 3)[0] and os.read(0, 64) in (b"q", b"\x1b"):
+            if select.select([0], [], [], 0.2 if tick else 3)[0] and os.read(0, 64) in (b"q", b"\x1b"):
                 return
             if time.time() - looked > 10:
                 looked = time.time()

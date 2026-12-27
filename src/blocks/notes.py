@@ -24,7 +24,7 @@ LINE = "38;2;48;60;50"
 COLORS = ["38;2;110;214;88", "38;2;104;176;240", "38;2;236;190;92", "38;2;226;128;168", "38;2;172;142;240", "38;2;86;206;190", "38;2;240;146;96"]
 HOME = os.path.expanduser("~")
 ROOT = os.environ.get("NOTES_DIR", HOME + "/Notes")
-STATE = os.environ.get("NOTES_STATE", HOME + "/.local/share/wave-blocks/state")
+STATE = os.environ.get("NOTES_STATE", HOME + "/.local/share/leet-blocks/state")
 DEFAULT = ".default-delete"                                # holds "never" or a length of time
 SELF = os.path.realpath(__file__)
 TIMES = ["never", "1 day", "1 week", "1 month", "3 months", "1 year"]
@@ -204,7 +204,7 @@ def search(words):
     return sorted(out, key=lambda r: r[0].lower())
 
 # ------------------------------------------------------------------- sync
-# The MacBook Air keeps the main copy. Each other computer remembers what every note
+# One computer (the hub) keeps the main copy. Each other computer remembers what every note
 # was at the last exchange, so the Air can tell who changed what. When both sides
 # changed a note, both versions are kept.
 
@@ -294,7 +294,7 @@ def peer(get, put):
     os.replace(file + ".new", file)
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3"]
-THERE = "python3 .local/share/wave-blocks/notes.py "
+THERE = "python3 .local/share/leet-blocks/notes.py "
 
 def talk(command, side):
     """Run the other computer's half through ssh and ours here."""
@@ -1199,7 +1199,12 @@ def open_app():
     tidy()
     sync_soon()
     with UI("notes") as ui:
-        App(ui).run()
+        app = App(ui)
+        first = os.environ.pop("NOTES_FIRST", "")              # opened from "find anything"
+        if first:
+            app.look(True)
+            app.sel = first if first in app.cache else app.sel
+        app.run()
 
 # --------------------------------------------------------------- commands
 
