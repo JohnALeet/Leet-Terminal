@@ -153,7 +153,7 @@ func leet(_ args: [String], then: ((String) -> Void)? = nil) {
         p.arguments = args
         p.environment = ProcessInfo.processInfo.environment.merging(["LEET_TTY": tty]) { $1 }
         p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-        guard let then else { try? p.run(); return }
+        guard let then = then else { try? p.run(); return }
         let said = Pipe(); p.standardOutput = said
         guard (try? p.run()) != nil else { return }
         let text = String(decoding: said.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -259,7 +259,7 @@ final class Grip: NSView {
 var ghosttyPID: pid_t = 0
 func ghosttyApp() -> NSRunningApplication? {
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
-    if let app { ghosttyPID = app.processIdentifier }
+    if let app = app { ghosttyPID = app.processIdentifier }
     return app
 }
 
@@ -288,7 +288,7 @@ final class Backdrops {
     }
 
     private func paint(_ w: NSWindow, fade: Bool) {
-        guard let picture, let layer = w.contentView?.layer?.sublayers?.first else { return }
+        guard let picture = picture, let layer = w.contentView?.layer?.sublayers?.first else { return }
         if fade { let t = CATransition(); t.type = .fade; t.duration = 1.5; layer.add(t, forKey: "fade") }
         w.contentView?.layer?.backgroundColor = base
         layer.contents = picture.0; layer.opacity = picture.1
@@ -543,7 +543,7 @@ final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, N
         attachButton.frame = NSRect(x: w - 114, y: 8, width: 100, height: 30); v.addSubview(attachButton)
         show(Clips.recent(), "Recent files. Click one, or Cmd click several, then Attach.")
         initialFirstResponder = field
-        away = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in if let self, !self.choosing { self.close() } }
+        away = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in if let self = self, !self.choosing { self.close() } }
     }
 
     private func show(_ new: [URL], _ words: String) { files = new; table.reloadData(); status.stringValue = words; attachButton.isEnabled = false }
@@ -682,7 +682,7 @@ final class Clips {
             if mine.contains(where: { $0 == nil }) || Date().timeIntervalSince(asked) > 15 { learn(panes) }
             let top = NSScreen.screens.first?.frame.maxY ?? 0, scale = NSScreen.main?.backingScaleFactor ?? 2
             for (pane, b) in zip(panes, mine) {
-                guard let b, !b.ours else { continue }
+                guard let b = b, !b.ours else { continue }
                 let fd = Darwin.open(b.tty, O_RDONLY | O_NOCTTY | O_NONBLOCK)
                 guard fd >= 0 else { continue }
                 var z = winsize(); let ok = ioctl(fd, TIOCGWINSZ, &z); Darwin.close(fd)
@@ -703,7 +703,7 @@ final class Clips {
             guard let v = p.contentView as? ClipButton else { continue }
             guard i < spots.count else { if p.isVisible { v.lit(false); p.orderOut(nil) }; continue }
             let (f, b) = spots[i]
-            v.action = { [weak self, weak p] in if let self, let p { self.menu(b.id, NSPoint(x: p.frame.minX, y: p.frame.maxY + 4)) } }
+            v.action = { [weak self, weak p] in if let self = self, let p = p { self.menu(b.id, NSPoint(x: p.frame.minX, y: p.frame.maxY + 4)) } }
             v.over = { [weak self, weak p] on in self?.hint(on ? p : nil) }
             if p.frame != f { p.setFrame(f, display: true) }
             if !p.isVisible { p.orderFrontRegardless() }
@@ -714,7 +714,7 @@ final class Clips {
     /// "Attach files", just above the button while the mouse is on it.
     private func hint(_ over: NSPanel?) {
         tip?.orderOut(nil); tip = nil
-        guard let over, finder == nil else { return }
+        guard let over = over, finder == nil else { return }
         let label = NSTextField(labelWithString: "Click to attach a file, picture or folder   ⌘U")
         label.font = .systemFont(ofSize: 12, weight: .medium); label.textColor = .white; label.sizeToFit()
         let v = NSView(frame: NSRect(x: 0, y: 0, width: label.frame.width + 20, height: 26)); v.wantsLayer = true
@@ -842,7 +842,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             else if let t = closer.tap { CGEvent.tapEnable(tap: t, enable: true) }   // macOS paused it
             return Unmanaged.passUnretained(event)
         }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        if let tap { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes) }
+        if let tap = tap { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes) }
     }
 
     /// While the mouse button is down a window may be moving: keep the picture with it.
@@ -962,7 +962,7 @@ final class Closer: NSObject, NSApplicationDelegate {
 
     func menu(_ point: CGPoint) {
         let other = tab(at: point).flatMap { attr($0, "AXValue") as? Int == 1 ? nil : $0 }
-        if let other { AXUIElementPerformAction(other, "AXPress" as CFString) }   // it is about the tab you clicked
+        if let other = other { AXUIElementPerformAction(other, "AXPress" as CFString) }   // it is about the tab you clicked
         DispatchQueue.main.asyncAfter(deadline: .now() + (other == nil ? 0 : 0.35)) {
             self.update()
             let m = NSMenu(); m.autoenablesItems = false
@@ -995,7 +995,7 @@ final class Closer: NSObject, NSApplicationDelegate {
 
     /// Keep the two buttons at the right end of the title bar.
     func placeTabs(_ window: AXUIElement?, _ panes: [Pane]) {
-        guard let window, let first = panes.map({ $0.frame.minY }).min() else { titleBar = .zero; tabs?.orderOut(nil); return }
+        guard let window = window, let first = panes.map({ $0.frame.minY }).min() else { titleBar = .zero; tabs?.orderOut(nil); return }
         let w = frame(window), high = first - w.minY
         titleBar = high > 12 && high < 90 ? CGRect(x: w.minX, y: w.minY, width: w.width, height: high) : .zero
         barIsOpen = panes.count > 1 && panes.contains { $0.frame.width < 170 && $0.frame.height > w.height * 0.4 }
@@ -1024,7 +1024,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         let v = Grip(frame: NSRect(x: 0, y: 0, width: 18, height: 34)), p = makePanel(v)
         v.toolTip = "Drag to resize"
         v.grab = { [weak self, weak p] in
-            guard let self, let p, self.dragging == nil else { return }
+            guard let self = self, let p = p, self.dragging == nil else { return }
             p.ignoresMouseEvents = true           // let the mouse through to Ghostty's own edge
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             let spot = CGPoint(x: p.frame.midX, y: top - p.frame.midY)
@@ -1046,7 +1046,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         var now: [Pane] = [], edges: [CGRect] = [], window: AXUIElement?
         let front = testing ? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
                             : NSWorkspace.shared.frontmostApplication
-        if let front, front.bundleIdentifier == bundleID {
+        if let front = front, front.bundleIdentifier == bundleID {
             let app = AXUIElementCreateApplication(front.processIdentifier)
             AXUIElementSetMessagingTimeout(app, 0.3)
             if let w = element(app, "AXFocusedWindow") { window = w; (now, edges) = layout(w) }
