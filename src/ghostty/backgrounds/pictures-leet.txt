@@ -1,4 +1,1 @@
 leet-rain.png 0.30
-leet-deep.png 0.30
-leet-fine.png 0.30
-leet-name.png 0.30

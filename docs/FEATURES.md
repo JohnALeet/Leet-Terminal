@@ -1,12 +1,14 @@
 # Every feature
 
-The full set is on the Mac. See [what works where](../README.md#what-works-where) for the rest.
+The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) for the rest.
 
 **Projects and chats**
 
 | Feature | How |
 | --- | --- |
 | Start page with a card for each project, or that project's chats | Open a terminal |
+| Back to the main menu, from anywhere | **‹ Menu** in the title bar, **menu** on the tool bar, `Cmd Shift M`, or `leet back` |
+| The main menu's buttons keep working after you type commands | Click one |
 | Go back into a chat, in its own tab | `resume`, or `leet last` for the latest |
 | Copy a Claude chat into a new tab | `! leet chat`, inside the chat |
 | Get back a chat that was cut off, with your unsent words | `leet recover` |
@@ -68,7 +70,7 @@ The full set is on the Mac. See [what works where](../README.md#what-works-where
 | --- | --- |
 | Pixel, Clean and Leet themes: dark, light, or following the Mac | `leet theme clean light` |
 | Save your own look | `leet theme save NAME` |
-| 24 wallpapers in three themes. A new one every 2 hours; choose another time in the settings | `Cmd Opt ]` for the next one |
+| 8 wallpapers in three themes, and [170 more](INSTALL.md#more-wallpapers) in an add-on. A new one every 2 hours; choose another time in the settings | `Cmd Opt ]` for the next one |
 | One kind of wallpaper, such as mining or places | `leet kind mining`, `leet kind places` |
 | Terminal colours taken from the wallpaper | `leet scheme auto` |
 | 59 effects, 25 borders and 18 colour sets for the tool bar | `leet widgets` |
@@ -79,13 +81,29 @@ The full set is on the Mac. See [what works where](../README.md#what-works-where
 | --- | --- |
 | Test every button, key, page and computer | `leet check` |
 | Update your other computers, or give them the same look | `leet update`, `leet update look` |
-| Save power now, or as much as possible | `leet fast on`, `leet fast max` |
-| Save power whenever you unplug, or never by itself (under 20% battery it always does otherwise) | `leet fast battery`, `leet fast never` |
-| Go back to normal saving, or to the full look | `leet fast normal`, `leet fast off` |
-| The question when you unplug a Mac | `leet fast ask on`, `leet fast ask off` |
 | Reading mode: calmer, without the moving parts | `Cmd Opt R` |
 | Change the shortcut keys | Edit `~/.config/ghostty/leet-keys` |
+| On a phone: the menu says so when the computer it needs is asleep | Open Termux |
 | Shorter lists of tools and settings | `leet menu simple` |
 | Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
+
+## Battery
+
+| Feature | How |
+| --- | --- |
+| Save power now, or as much as possible | `leet fast on`, `leet fast max` |
+| Save power whenever you unplug (Mac) | `leet fast battery`, or `leet fast max battery` for the most |
+| Never by itself (otherwise it always does under 20% battery) | `leet fast never` |
+| Go back to normal saving, or to the full look | `leet fast normal`, `leet fast off` |
+| The question when you unplug a Mac | `leet fast ask on`, `leet fast ask off` |
+
+- The battery and the time it will be empty are next to Claude's session, week and context meters.
+- Tool bars in other tabs and windows stand still, and so does everything while you use another app.
+
+## The moving parts
+
+![Six of the text box effects, moving](effects.gif)
+
+<img src="bar.gif" alt="The tool bar in six looks, moving" width="700">
 
 Back to the [README](../README.md).

@@ -1,12 +1,3 @@
 land-grand-canyon.png 0.36
-realm-jademist.png 0.32
-realm-skymeadow.png 0.32
-realm-gloamwood.png 0.47
-realm-bladewaste.png 0.40
-realm-redrock-reach.png 0.32
-delve-glowcap-gallery.png 0.44
+realm-northlight-hills.png 0.42
 delve-amethyst-vault.png 0.43
-delve-sky-breach.png 0.44
-delve-deep-forge.png 0.46
-delve-powder-store.png 0.46
-delve-last-lift-home.png 0.46

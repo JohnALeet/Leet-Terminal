@@ -1,4 +1,2 @@
-clean-light-cloud.jpg 0.45
 clean-light-dawn.jpg 0.45
 clean-light-silk.jpg 0.45
-clean-light-paper.jpg 0.45

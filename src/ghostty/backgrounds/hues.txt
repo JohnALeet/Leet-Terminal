@@ -1,25 +1,9 @@
 # name, then one or two hues (0-360) that stand out in it, or -. Made by hues.py
-clean-dark-aurora.jpg 215 -
-clean-dark-ember.jpg 15 335
 clean-dark-midnight.jpg 225 265
 clean-dark-silk-night.jpg 235 275
-clean-light-cloud.jpg 215 335
 clean-light-dawn.jpg 225 -
-clean-light-paper.jpg -
 clean-light-silk.jpg 275 225
 delve-amethyst-vault.png 265 -
-delve-deep-forge.png 15 -
-delve-glowcap-gallery.png 195 -
-delve-last-lift-home.png 5 -
-delve-powder-store.png 5 -
-delve-sky-breach.png 225 -
 land-grand-canyon.png 15 225
-leet-deep.png -
-leet-fine.png 135 -
-leet-name.png 135 -
 leet-rain.png 135 -
-realm-bladewaste.png 15 -
-realm-gloamwood.png 245 -
-realm-jademist.png 165 115
-realm-redrock-reach.png 25 205
-realm-skymeadow.png 215 105
+realm-northlight-hills.png 195 155

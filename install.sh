@@ -3,7 +3,8 @@
 #   ./install.sh            everything this computer can use
 #   ./install.sh --tools    only the commands (notes, git, attach, chats), for any terminal
 #   ./install.sh --check    say what is missing and change nothing
-#   ./install.sh --moving   also download the moving wallpapers (about 11 MB; Mac)
+#   ./install.sh --wallpapers   also download the wallpaper add-on: 170 more (8 MB)
+#   ./install.sh --moving       the add-on, and the moving versions (84 MB more; they move on a Mac)
 # Files it would replace are first copied to ~/.leet-terminal-backup/DATE.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,9 +18,10 @@ case "$(uname -s)" in
   Linux) OS=linux; [ -n "${TERMUX_VERSION:-}" ] && OS=android ;;
   *) echo "This installer runs on macOS, Linux, Windows (inside WSL) and Android (inside Termux)."; exit 1 ;;
 esac
-case "$MODE" in all|--tools|--check|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --moving]"; exit 1 ;; esac
+case "$MODE" in all|--tools|--check|--wallpapers|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --wallpapers | --moving]"; exit 1 ;; esac
 FULL=1; if [ "$OS" = android ] || [ "$MODE" = --tools ]; then FULL=; fi
-MOVING_URL=https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-3/moving-wallpapers-3.tar.gz
+ADDON=${LEET_ADDON:-https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-4}      # for tests: file:///some/folder
+ADDON_SUM=62f6d34ed441eb7489c309c621ae2a2d9088f40d0fea44da14a7175c08393b03 MOVING_SUM=5c78c78b6ffdb0dd8937a13a9f72f1e2a4b27825105c93327407a4ab09f3863d
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- what is needed, and what only some blocks use
@@ -80,11 +82,42 @@ if [ -n "$FULL" ]; then
   say "Themes, wallpapers and settings"
   putpy "$SRC/bin/leet" "$BIN/leet"
   (cd "$SRC/ghostty" && find . -type f) | while read -r f; do
+    case $f in ./backgrounds/*.txt) continue ;; esac         # the lists of wallpapers: below
     case $f in ./leet-keys|./leet-computers)                 # you may have changed these: yours stay, ours go beside them
       [ -e "$CONF/$f" ] && ! cmp -s "$SRC/ghostty/$f" "$CONF/$f" && { cp "$SRC/ghostty/$f" "$CONF/$f.new"; continue; } ;;
     esac
     put "$SRC/ghostty/${f#./}" "$CONF/${f#./}"
   done
+  add() {                                                  # add FILE SUM: unpack one part of the add-on
+    local t; t=$(mktemp)
+    if curl -fL# "$ADDON/$1" -o "$t" && [ "$("$PY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$t")" = "$2" ] && tar -xzf "$t" -C "$CONF/backgrounds"; then rm -f "$t"
+    else rm -f "$t"; warn "The add-on didn't arrive whole, so nothing of $1 was used. Try again later with: ./install.sh $MODE"; return 1; fi
+  }
+  case $MODE in --wallpapers|--moving)
+    say "The wallpaper add-on"; add wallpapers.tar.gz "$ADDON_SUM" || true
+    if [ "$MODE" = --moving ]; then say "The moving versions (84 MB)"; add wallpapers-moving.tar.gz "$MOVING_SUM" || true; fi ;;
+  esac
+  # The lists say which wallpapers take turns. Your own changes stay: a line is added once, and one you delete stays away.
+  "$PY" - "$SRC/ghostty/backgrounds" "$CONF/backgrounds" <<'P'
+import glob, os, re, sys
+ours, there = sys.argv[1:]
+def read(p):
+    try: return open(p, encoding="utf-8").read().splitlines()
+    except OSError: return []
+name = lambda l: re.split(r"\.png|\.jpg|:|\s", l)[0]
+known = there + "/offered.txt"
+offered, first = set(read(known)), not os.path.exists(known)
+for p in sorted(glob.glob(ours + "/*.txt")):
+    f = os.path.basename(p); yours, base, more = read(there + "/" + f), read(p), read(there + "/addon/" + f)
+    have = {name(l) for l in yours if l[:1] != "#"}
+    if first and yours: offered |= {f + " " + name(l) for l in base if l[:1] != "#"}      # from before this list was kept
+    new = [l for l in base + more if l.strip() and (not yours if l[0] == "#" else name(l) not in have and f + " " + name(l) not in offered)]
+    if new or not yours:
+        with open(there + "/" + f + ".new", "w", encoding="utf-8") as o: o.write("".join(l + "\n" for l in yours + new))
+        os.replace(there + "/" + f + ".new", there + "/" + f)
+    offered |= {f + " " + name(l) for l in base + more if l.strip() and l[0] != "#"}
+with open(known, "w", encoding="utf-8") as o: o.write("".join(l + "\n" for l in sorted(offered)))
+P
   if [ "$OS" = mac ]; then
     say "The Mac helper (wallpaper, close buttons, tab menu)"
     if have swiftc; then
@@ -120,11 +153,6 @@ if [ -n "$FULL" ]; then
   fi
   if [ ! -e "$CONF/leet-settings" ]; then                  # a new install starts calm: the light stands still
     printf '# Leet Terminal'"'"'s settings.\nmotion off\n' > "$CONF/leet-settings"
-  fi
-  if [ "$MODE" = --moving ]; then
-    say "Moving wallpapers (about 11 MB)"
-    t=$(mktemp); if curl -fL# "$MOVING_URL" -o "$t" && tar -xzf "$t" -C "$CONF/backgrounds"; then say "They move from the next wallpaper on."
-    else warn "Couldn't download them. The wallpapers stay still; try again later with: ./install.sh --moving"; fi; rm -f "$t"
   fi
   want="pixel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
   "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme pixel"

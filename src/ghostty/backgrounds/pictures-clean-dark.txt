@@ -1,4 +1,2 @@
 clean-dark-midnight.jpg 0.42
-clean-dark-aurora.jpg 0.42
-clean-dark-ember.jpg 0.42
 clean-dark-silk-night.jpg 0.42
