@@ -653,8 +653,11 @@ class Find(Attach):
             self.things += [("Do", f"Theme: {n} (yours)", "", ("leet", "theme " + n)), ("Do", f"Try {n} for a minute", "goes back by itself", ("leet", "theme try " + n))]
         for n in ("sci-fi", "warhammer", "fantasy", "horror", "old-west", "neon-80s", "art", "places", "all"):
             self.things.append(("Do", f"Wallpapers: {n.replace('-', ' ')}" + " only" * (n != "all"), "", ("leet", "wallpapers " + n)))
-        for t in ("pixel", "clean", "leet"):
+        for t in ("pixel", "clean", "leet", "steel"):
             self.things.append(("Do", f"Theme: {t}", "", ("leet", "theme " + t)))
+        if themes.minimal():
+            for n, v in themes.BOXES.items():
+                self.things.append(("Do", f"Text box: {n}", v[3], ("leet", "box " + n)))
         threading.Thread(target=self.gather, args=(recent,), daemon=True).start()
 
     def gather(self, recent):

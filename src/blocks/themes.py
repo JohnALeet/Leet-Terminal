@@ -3,6 +3,7 @@
   pixel   the pixel-art pictures, green, a nerdy font            (dark and light)
   clean   calm, minimal pictures, blue, rounded, a plain font    (dark and light)
   leet    falling code, and greens that glow through all colours (dark only)
+  steel   minimal: steel gray with one warm light. No boxes, no icons, a quiet text box (dark and light)
 
 auto follows the Mac's own light or dark mode. apply() writes what Ghostty reads
 (theme-now.conf and halo-NAME.glsl); recolor() turns the blocks' colours into the theme's."""
@@ -11,7 +12,7 @@ import colorsys, glob, hashlib, json, os, re, subprocess, sys
 HOME = os.path.expanduser("~")
 DIR = HOME + "/.config/ghostty/"
 SETTINGS = DIR + "leet-settings"
-MODES = {"pixel": ("dark", "light"), "clean": ("dark", "light"), "leet": ("dark",)}
+MODES = {"pixel": ("dark", "light"), "clean": ("dark", "light"), "leet": ("dark",), "steel": ("dark", "light")}
 
 # background, words, accent (its last two bits must be 0: attach.zsh uses them), 16 colours
 LOOKS = {
@@ -30,6 +31,12 @@ LOOKS = {
     "leet-dark": dict(back="020604", text="d2ecd4", accent="00f040", ink="001004", select="0b4a1c", line="124a20", font="Hack Nerd Font Mono",
         palette="5f7a64 ff5f56 3df06a d8f06a 52b4ff d77bff 46f0d0 c4dcc6 86a88b ff8a84 7dff9b eaff9c 8fd0ff e6a6ff 90ffe8 f0fff2",
         shader=dict(STRENGTH="0.85", HALO="vec3(0.0)", TINT="vec3(0.02, 0.10, 0.04)", WORD="vec3(0.90, 1.0, 0.92)", ROUND="0.0", MAIN="vec3(0.30, 0.95, 0.40)", LIGHT="false", RGB="true"), pictures="pictures-leet.txt", base="000000", k=1),
+    "steel-dark": dict(back="16181b", text="d9dcdf", accent="88a0b4", ink="16181b", select="34404b", line="2a2e33", font="Menlo",
+        palette="7b848d cd938c a3b99f cfb88c 93acc4 b5a4c1 94b7b9 c4c8cc 959ca4 d9a59e b3c8af dcc79d a8bfd4 c5b6d0 a8c9cb eef0f2",
+        shader=dict(STRENGTH="0.35", HALO="vec3(0.075, 0.082, 0.092)", TINT="vec3(0.13, 0.15, 0.17)", WORD="vec3(0.93, 0.94, 0.95)", ROUND="8.0", MAIN="vec3(0.53, 0.63, 0.71)", LIGHT="false", RGB="false", QUIET="true"), pictures="pictures-steel-dark.txt", base="16181b", k=1),
+    "steel-light": dict(back="eef0f2", text="262a2e", accent="446880", ink="ffffff", select="c3d0da", line="cfd4d9", font="Menlo",
+        palette="262a2e 97443c 456740 7a5a1c 3d6285 70517f 2f686c 555c63 5f666d a24c43 4e7249 82611f 476e93 7b5b8a 38747a 15181b",
+        shader=dict(STRENGTH="0.45", HALO="vec3(0.935, 0.942, 0.95)", TINT="vec3(0.86, 0.89, 0.915)", WORD="vec3(0.12)", ROUND="8.0", MAIN="vec3(0.27, 0.41, 0.50)", LIGHT="true", RGB="false", QUIET="true"), pictures="pictures-steel-light.txt", base="eef0f2", k=1),
 }
 FRAMES = {"clean": ((120, 160, 210), (150, 170, 200), (110, 150, 220)), "leet": ((255, 60, 60), (255, 190, 40), (60, 255, 90), (50, 200, 255), (110, 90, 255), (255, 70, 210))}
 
@@ -108,16 +115,20 @@ FRAME, HOT, TILE = (252, 255, 214), (112, 221, 90), (52, 122, 48)
 MARKS = {";".join(map(str, c)) for c in PROJECT + [FRAME, HOT, TILE]}
 MOVES = sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty" and not os.environ.get("TMUX")
 
+def minimal():
+    """The steel theme has a layout of its own: words and space, no boxes."""
+    return now().startswith("steel")
+
 _made = {}
 def shade(m):
     """One colour of a block, as it is in the pixel-dark look, in the look in use."""
-    if MOVES and ";".join(m.group(2, 3, 4)) in MARKS:
+    if MOVES and not minimal() and ";".join(m.group(2, 3, 4)) in MARKS:
         return m[0]
     if m[0] not in _made:
         name, mode = _seen[1].split("-")
         h, l, s = colorsys.rgb_to_hls(*(min(255, int(m[i])) / 255 for i in (2, 3, 4)))
         green = 0.2 < h < 0.45
-        if _seen[2] is not None and name != "leet" and green and s >= 0.05:      # the wallpaper's colour in place of green
+        if _seen[2] is not None and name not in ("leet", "steel") and green and s >= 0.05:      # the wallpaper's colour in place of green
             h, green = _seen[2] / 360, False
             if m[1] == "38" and 0.55 < h < 0.95 and s > 0.3 and mode == "dark":
                 l = max(l, 0.70)                           # blue and violet need more light to read as well
@@ -126,8 +137,15 @@ def shade(m):
                 h, s = 0.63, s * 0.35                      # greys with no green in them
             elif green:
                 h, s = 0.585, max(s, 0.85) if m[1] == "38" else min(s, 0.6)
+        if name == "steel":                                 # one steel hue; what should be seen is a muted, warm one
+            if green or s < 0.25 or 0.45 <= h < 0.95:
+                h, s = 0.575, min(s, 0.6) * (0.35 if green or s >= 0.25 else 0.15)
+                if m[1] == "38" and mode == "dark" and l < 0.62:
+                    l = max(l, 0.56)                        # small words stay readable
+            else:
+                s = min(s, 0.75) * 0.6
         if mode == "light":
-            l = max(0.08, min(0.40, 1 - l)) if m[1] == "38" else 1 - l * 0.5
+            l = max(0.08, min(0.33 if name == "steel" else 0.40, 1 - l)) if m[1] == "38" else 1 - l * 0.5
         _made[m[0]] = f"{m[1]};2;" + ";".join(str(round(255 * v)) for v in colorsys.hls_to_rgb(h, l, s))
     return _made[m[0]]
 
@@ -161,6 +179,8 @@ def chosen(s):
     want = s.get("textbox-effect", "auto")
     if want in ("none", "off"):
         return []
+    if want in ("auto", "-") and choose(s).startswith("steel"):
+        return [e for e in [box(s)[2]] if e]
     if want in fx.ALL:
         return [want]
     import random
@@ -187,7 +207,7 @@ def hues(s):
 
 def dressed(s, look):
     """This look in the colours of the wallpaper: cursor, selection, lines, frames, buttons. leet scheme theme: always the theme's own."""
-    L, h = dict(LOOKS[look]), hues(s) if s.get("scheme", "auto") == "auto" and not look.startswith("leet") else None
+    L, h = dict(LOOKS[look]), hues(s) if s.get("scheme", "auto") == "auto" and not look.startswith(("leet", "steel")) else None
     if not h:
         return L, "-"
     light = look.endswith("-light")
@@ -200,6 +220,26 @@ def dressed(s, look):
     L.update(accent=hexa(main, 252), select=hexa(rgb(0.82 if light else 0.26, 0.45)), line=hexa(rgb(0.78 if light else 0.26, 0.22)))
     L["shader"] = {**L["shader"], "MAIN": vec(main), "TINT": vec(rgb(0.88 if light else 0.13, 0.5))}
     return L, str(h[0])
+
+# ---- the steel theme's text box: ready themes (shape, effect, colours), and the parts to mix yourself
+SHAPES = {"line": "a thin line all round", "underline": "one line below", "corners": "only the four corners", "side": "a bar on the left",
+          "bevel": "a raised plate: light above, dark below", "inset": "set into the page: a soft shadow above", "bare": "no line at all"}
+TONES = {"steel": (207, .30, 205, .10), "graphite": (215, .09, 210, .04), "frost": (203, .38, 192, .16), "brass": (207, .24, 38, .46), "copper": (212, .24, 20, .58), "sage": (165, .20, 95, .22)}
+BOXES = {"still": ("line", None, "steel", "a thin line, nothing moves"), "brushed": ("bevel", "brushed-steel", "steel", "a steel plate; a sheen passes slowly"),
+         "glass": ("bevel", "glass", "frost", "a pane of glass that catches the light now and then"), "lamplight": ("line", "lamplight", "brass", "a warm light that follows your typing"),
+         "echo": ("line", "echo", "steel", "each key sends out one faint ring"), "horizon": ("underline", "horizon", "copper", "the last light along the bottom edge"),
+         "dusk": ("side", "dusk", "copper", "slow haze, steel and warm"), "blueprint": ("corners", "blueprint", "frost", "a fine grid with a passing light"),
+         "contour": ("corners", "contour-lines", "sage", "the lines of a map, drifting"), "graphite": ("inset", "graphite", "graphite", "fine dots that swell and fade"),
+         "filament": ("bare", "filament", "brass", "a glowing wire at the bottom"), "blinds": ("inset", "blinds", "brass", "light through blinds"), "carbon": ("bevel", "carbon-fibre", "graphite", "woven carbon with a slow sheen")}
+SUITS = {"plate": "brushed", "fold": "glass", "arc": "horizon", "hills": "dusk", "room": "lamplight", "blinds": "blinds"}
+
+def box(s):
+    """(name, shape, effect or None, colours) of the text box in the steel theme: your choice, or what suits the wallpaper."""
+    name = s.get("box-theme", "auto")
+    if name not in BOXES:
+        name = SUITS.get(picture().rsplit(".", 1)[0].rsplit("-", 1)[-1], "still")
+    shape, effect_, tone, _ = BOXES[name]
+    return name, s["box-shape"] if s.get("box-shape") in SHAPES else shape, effect_, s["textbox"] if s.get("textbox") in TONES else tone
 
 def embers(s, look):
     """The shader's colours for the text box: of the wallpaper you see, of a name you chose, or of the theme; an effect may have its own."""
@@ -224,6 +264,13 @@ def embers(s, look):
         even = min(1.25, max(0.55, (0.42 / max(k, 0.05)) ** 0.45)) if v > 0.9 and not light else 1
         return "vec3(%.3f, %.3f, %.3f)" % tuple(min(1, c * even) for c in (r, g, b))
     these = chosen(s)
+    if look.startswith("steel"):                            # muted: steel, and at most one warm tip
+        ha, sa, hb, sb = TONES[box(s)[3]] if want not in HUES else (h[0], .42, h[1], .42)
+        c = lambda hue, s_, v: "vec3(%.3f, %.3f, %.3f)" % colorsys.hsv_to_rgb(hue / 360 % 1, s_, v)
+        all4 = lambda v: "vec3[4](" + ", ".join([v] * 4) + ")"
+        glow = 0.0 if want == "plain" or not these else (0.90 if light else 0.72) * int(s.get("glow", "100") or 100) / 100
+        return dict(DEEP=all4(c(ha, min(1, sa * 1.3), 0.30)), FIRE=all4(c(ha, min(1, sa * (1.5 if light else 1.0)), 0.62 if light else 0.80)), TIP=all4(c(hb, sb, 0.95 if light and sb > .3 else 0.70 if light else 0.96)),
+                    MANY=str(len(these) or 1), EDGE=c(ha, sa, 0.55), EMBERS=f"{glow:.2f}", FORM=str(1 + list(SHAPES).index(box(s)[1])))
     three = []
     for n in these or ["fire"]:
         own = fx.ALL[n][2] if want in ("-", "auto") else None
@@ -231,7 +278,7 @@ def embers(s, look):
         three.append((rgb(a, 0.95 * k, 0.40), rgb(a, 0.88 * k, 1.0 if not light else 0.92), rgb(b, 0.60 * k, 1.0)))
     three = (three * 4)[:4]
     pack = lambda i: "vec3[4](" + ", ".join(t[i] for t in three) + ")"
-    return dict(DEEP=pack(0), FIRE=pack(1), TIP=pack(2), MANY=str(len(these) or 1), EDGE=rgb(*((h[1], 0.65, 0.75) if want != "fire" else (108, 0.58, 0.84))),
+    return dict(DEEP=pack(0), FIRE=pack(1), TIP=pack(2), MANY=str(len(these) or 1), FORM="0", EDGE=rgb(*((h[1], 0.65, 0.75) if want != "fire" else (108, 0.58, 0.84))),
                 EMBERS="0.0" if want == "plain" or not these else f"{0.80 * int(s.get('glow', '100') or 100) / 100:.2f}")
 
 def shading(shader, s, look):
@@ -259,7 +306,7 @@ def apply(save):
     s = settings()
     look = choose(effective(s))
     calm = s.get("reading", "off") == "on" or s.get("effects", "on") == "off" or s.get("saver") == "on"      # reading mode, maximum saving: no borders, no glow
-    moving = "false" if s.get("motion", "on") == "off" else "true"
+    moving = "false" if s.get("motion", "on") == "off" or look.startswith("steel") and not chosen(effective(s)) else "true"
     L, hue = dressed(effective(s), look)
     if s.get("scheme-hue", "-") != hue:
         save("scheme-hue", hue)

@@ -162,25 +162,25 @@ func leet(_ args: [String], then: ((String) -> Void)? = nil) {
 }
 func newTab() { DispatchQueue.global().async { _ = osa("tell application id \"com.mitchellh.ghostty\" to new tab in front window") } }
 
-/// Two buttons at the right end of the title bar: a new tab, and the widget bar on or off.
+/// Three buttons at the right end of the title bar: back to the main menu, a new tab, and the widget bar on or off.
 final class TabButtons: NSView {
-    static let one: CGFloat = 26
+    static let one: CGFloat = 26, back: CGFloat = 66
     static let open: CGFloat = 66                          // the second button while the bar is closed: it says Tools
-    static func width(_ barIsOpen: Bool) -> CGFloat { one + (barIsOpen ? one : open) }
+    static func width(_ barIsOpen: Bool) -> CGFloat { back + one + (barIsOpen ? one : open) }
     var barIsOpen = false { didSet { if oldValue != barIsOpen { needsDisplay = true } } }
     var menuAt: () -> Void = {}
     private var hover = -1, down = -1
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private func which(_ e: NSEvent) -> Int {
         let p = convert(e.locationInWindow, from: nil)
-        return bounds.contains(p) ? min(1, Int(p.x / TabButtons.one)) : -1
+        return !bounds.contains(p) ? -1 : p.x < TabButtons.back ? 2 : p.x < TabButtons.back + TabButtons.one ? 0 : 1
     }
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self))
     }
     private func point(_ i: Int) {
-        if i != hover { hover = i; needsDisplay = true; toolTip = i == 0 ? "New tab (Cmd T)" : i == 1 ? (barIsOpen ? "Hide the tools" : "Bring the tools back") : nil }
+        if i != hover { hover = i; needsDisplay = true; toolTip = i == 0 ? "New tab (Cmd T)" : i == 1 ? (barIsOpen ? "Hide the tools" : "Bring the tools back") : i == 2 ? "Back to the main menu (Cmd Shift M)" : nil }
     }
     override func mouseEntered(with event: NSEvent) { point(which(event)) }
     override func mouseMoved(with event: NSEvent) { point(which(event)) }
@@ -189,14 +189,14 @@ final class TabButtons: NSView {
     override func mouseUp(with event: NSEvent) {
         let hit = which(event) == down ? down : -1
         down = -1; needsDisplay = true
-        if hit == 0 { newTab() } else if hit == 1 { leet(["bar"]) }
+        if hit == 0 { newTab() } else if hit == 1 { leet(["bar"]) } else if hit == 2 { leet(["back"]) }
     }
     override func rightMouseDown(with event: NSEvent) { menuAt() }
     override func draw(_ dirty: NSRect) {
         let green = NSColor(red: 110 / 255, green: 214 / 255, blue: 88 / 255, alpha: 1)
-        for i in 0..<2 {
-            let named = i == 1 && !barIsOpen
-            let r = NSRect(x: CGFloat(i) * TabButtons.one + 2, y: (bounds.height - 20) / 2, width: named ? TabButtons.open - 4 : 22, height: 20)
+        for i in 0..<3 {
+            let named = i == 2 || i == 1 && !barIsOpen
+            let r = NSRect(x: (i == 2 ? 0 : TabButtons.back + CGFloat(i) * TabButtons.one) + 2, y: (bounds.height - 20) / 2, width: i == 2 ? TabButtons.back - 4 : named ? TabButtons.open - 4 : 22, height: 20)
             let back = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
             NSColor(white: 0.16, alpha: 0.92).setFill(); back.fill()
             (down == i ? green.withAlphaComponent(0.55) : hover == i ? green.withAlphaComponent(0.3) : NSColor(white: 1, alpha: 0.06)).setFill(); back.fill()
@@ -207,6 +207,12 @@ final class TabButtons: NSView {
                 p.move(to: NSPoint(x: c.x - 4.5, y: c.y)); p.line(to: NSPoint(x: c.x + 4.5, y: c.y))
                 p.move(to: NSPoint(x: c.x, y: c.y - 4.5)); p.line(to: NSPoint(x: c.x, y: c.y + 4.5))
                 ink.setStroke(); p.stroke()
+            } else if i == 2 {                                            // an arrow to the left, and its name
+                let p = NSBezierPath(); p.lineWidth = 1.7; p.lineCapStyle = .round; p.lineJoinStyle = .round
+                p.move(to: NSPoint(x: c.x + 2, y: c.y - 4.5)); p.line(to: NSPoint(x: c.x - 2.5, y: c.y)); p.line(to: NSPoint(x: c.x + 2, y: c.y + 4.5))
+                ink.setStroke(); p.stroke()
+                let t = NSAttributedString(string: "Menu", attributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium), .foregroundColor: ink])
+                t.draw(at: NSPoint(x: r.minX + 21, y: r.midY - t.size().height / 2))
             } else {                                                      // a window with a bar of buttons at its right
                 let w = NSBezierPath(roundedRect: NSRect(x: c.x - 6.5, y: c.y - 5, width: 13, height: 10), xRadius: 2, yRadius: 2)
                 ink.setStroke(); w.lineWidth = 1.3; w.stroke()
@@ -221,7 +227,7 @@ final class TabButtons: NSView {
     }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
-    override func accessibilityLabel() -> String? { "New tab, and widget bar" }
+    override func accessibilityLabel() -> String? { "Back to the main menu, new tab, and widget bar" }
 }
 
 /// A grip on the edge between two blocks. Ghostty can already drag that edge, but
@@ -519,6 +525,16 @@ func textBoxRow(_ text: String, rows: Int) -> Int? {
     if let i = lines.indices.last(where: { isArrow($0) && isLine($0 - 1) }) { return i }
     guard let end = lines.indices.last(where: { !lines[$0].trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
     return (max(0, end - 2)...end).last(where: isArrow)
+}
+
+/// The main menu (tools.zsh), if it is in the words of a block: how many rows from its last line to the last words
+/// of all, both counted. A row that went on in the next one is one line here.
+func menuRows(_ text: String, last words: String, cols: Int) -> Int? {
+    var lines = text.components(separatedBy: "\n")
+    while let l = lines.last, l.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
+    let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard cols > 0, words.count > 7, let foot = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == words }) else { return nil }
+    return lines[foot...].reduce(0) { $0 + max(1, ($1.count + cols - 1) / cols) }
 }
 
 /// Attach: a search bar, the recent files under it, and the other ways to choose. A Mac window, not a terminal.
@@ -979,12 +995,14 @@ final class Closer: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private var lone: [Pane] = []                          // the only block of a tab: no x, but clicks count there too
     /// Tell the program in a block where it was clicked, so Cmd A knows if you are in the text box.
     /// Each terminal that wants to know has a pipe named after it (attach.zsh, wrap.py).
     func tell(_ point: CGPoint) {
         let start = pressed, drag = hypot(point.x - start.x, point.y - start.y) >= 4     // a drag marks words: both ends are told
         guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID,
-              let f = shown.first(where: { $0.frame.contains(drag ? start : point) })?.frame else { return }
+              let pane = (shown + lone).first(where: { $0.frame.contains(drag ? start : point) }) else { return }
+        let f = pane.frame
         if clips.contains(NSPoint(x: point.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - point.y)) { return }
         let dir = NSHomeDirectory() + "/.cache/leet-blocks/clicks/"
         guard let pipes = try? FileManager.default.contentsOfDirectory(atPath: dir), !pipes.isEmpty else { return }
@@ -993,12 +1011,27 @@ final class Closer: NSObject, NSApplicationDelegate {
             let tty = osa("tell application id \"com.mitchellh.ghostty\" to return tty of focused terminal of selected tab of front window")
             let name = (tty as NSString).lastPathComponent
             guard pipes.contains(name) else { return }
+            var list = ""
+            if !drag, let words = try? String(contentsOfFile: NSHomeDirectory() + "/.cache/leet-blocks/menu/" + name, encoding: .utf8), words.count > 7,
+               let text = attr(pane.text, "AXValue") as? String, !self.scrolledUp(pane.text) {
+                let t = open(tty, O_RDONLY | O_NOCTTY | O_NONBLOCK); var z = winsize()
+                if t >= 0 { if ioctl(t, TIOCGWINSZ, &z) == 0, let n = menuRows(text, last: words, cols: Int(z.ws_col)) { list = "list \(n)\n" }; Darwin.close(t) }
+            }
             let fd = open(dir + name, O_WRONLY | O_NONBLOCK)
             guard fd >= 0 else { unlink(dir + name); return }      // nobody listens any more
             let first = drag ? start : point
-            let line = "\(first.x - f.minX) \(first.y - f.minY) \(f.width) \(f.height) \(scale)" + (drag ? " \(point.x - f.minX) \(point.y - f.minY)" : "") + "\n"
+            let line = list + "\(first.x - f.minX) \(first.y - f.minY) \(f.width) \(f.height) \(scale)" + (drag ? " \(point.x - f.minX) \(point.y - f.minY)" : "") + "\n"
             _ = line.withCString { write(fd, $0, strlen($0)) }; Darwin.close(fd)
         }
+    }
+
+    /// You scrolled back in this block: what is on the screen isn't where the shell thinks it is.
+    func scrolledUp(_ text: AXUIElement) -> Bool {
+        guard let around = element(text, "AXParent") else { return false }
+        for e in children(around) + (element(around, "AXParent").map(children) ?? []) where role(e) == "AXScrollBar" {
+            if let v = (attr(e, "AXValue") as? NSNumber)?.doubleValue, v > 0.001, v < 0.999 { return true }
+        }
+        return false
     }
 
     func released(at point: CGPoint) {
@@ -1067,6 +1100,8 @@ final class Closer: NSObject, NSApplicationDelegate {
                 let i = Item(title, run); i.state = on == true ? .on : .off; m.addItem(i)
             }
             func ghostty(_ action: String) { DispatchQueue.global().async { _ = osa("on run argv\ntell application id \"com.mitchellh.ghostty\" to perform action (item 1 of argv) on focused terminal of selected tab of front window\nend run", [action]) } }
+            add("Back to the main menu") { leet(["back"]) }
+            m.addItem(.separator())
             add("Widget bar", self.barIsOpen) { leet(["bar"]) }
             add("Widget bar in every new tab", setting("start", "on") == "on") { leet(["start", setting("start", "on") == "on" ? "off" : "on"]) }
             m.addItem(.separator())
@@ -1078,7 +1113,7 @@ final class Closer: NSObject, NSApplicationDelegate {
             add("Shape of your tabs…") { leet(["layout"]) }
             add("Settings…") { leet(["settings"]) }
             m.addItem(.separator())
-            add("Show the + and widget buttons", setting("tab-buttons", "on") == "on") { leet(["tabs", setting("tab-buttons", "on") == "on" ? "buttons-off" : "buttons-on"]) }
+            add("Show these buttons on the title bar", setting("tab-buttons", "on") == "on") { leet(["tabs", setting("tab-buttons", "on") == "on" ? "buttons-off" : "buttons-on"]) }
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             m.popUp(positioning: nil, at: NSPoint(x: point.x, y: top - point.y), in: nil)
         }
@@ -1176,6 +1211,7 @@ final class Closer: NSObject, NSApplicationDelegate {
         if setting("motion", "on") == "on", setting("saver", "off") != "on" { tellBars(window, now.count) }
         clips.called(); clips.update(now)
         if !showGrips { edges = [] }
+        lone = now.count == 1 ? now : []
         if now.count < 2 { now = []; edges = [] }              // a lone block has the tab's own x
         shown = now
         while buttons.count < now.count { buttons.append(makeButton(buttons.count)) }
@@ -1264,8 +1300,11 @@ if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "--rows" {      
     let t = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     print(textBoxRow(t, rows: Int(CommandLine.arguments.last!) ?? 40).map(String.init) ?? "none"); exit(0)
 }
+if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "--menu-rows" {    // for tests: a screen, its columns, the menu's last line
+    print(menuRows(String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self), last: CommandLine.arguments[3], cols: Int(CommandLine.arguments[2]) ?? 80).map(String.init) ?? "none"); exit(0)
+}
 if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--picture" {   // for checking its looks
-    let v: NSView = CommandLine.arguments[2].contains("clip") ? ClipButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24)) : CommandLine.arguments[2].contains("tabs") ? TabButtons(frame: NSRect(x: 0, y: 0, width: 52, height: 24)) : CommandLine.arguments.count > 4 ? Grip(frame: NSRect(x: 0, y: 0, width: 18, height: 34)) : CloseButton(frame: NSRect(x: 0, y: 0, width: size, height: size))
+    let v: NSView = CommandLine.arguments[2].contains("clip") ? ClipButton(frame: NSRect(x: 0, y: 0, width: 24, height: 24)) : CommandLine.arguments[2].contains("tabs") ? TabButtons(frame: NSRect(x: 0, y: 0, width: TabButtons.width(false), height: 24)) : CommandLine.arguments.count > 4 ? Grip(frame: NSRect(x: 0, y: 0, width: 18, height: 34)) : CloseButton(frame: NSRect(x: 0, y: 0, width: size, height: size))
     if CommandLine.arguments.count == 4 { (v as? CloseButton)?.hover = true; (v as? ClipButton)?.hover = true }
     let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.frame.width) * 10, pixelsHigh: Int(v.frame.height) * 10, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     r.size = v.bounds.size; v.cacheDisplay(in: v.bounds, to: r)

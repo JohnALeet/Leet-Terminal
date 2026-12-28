@@ -1,0 +1,6 @@
+steel-light-plate.jpg 0.6
+steel-light-fold.jpg 0.6
+steel-light-arc.jpg 0.6
+steel-light-hills.jpg 0.6
+steel-light-room.jpg 0.6
+steel-light-blinds.jpg 0.6

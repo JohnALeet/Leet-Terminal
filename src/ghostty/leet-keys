@@ -2,6 +2,7 @@
 # Change a line and it works within a few seconds. Lines with "-" are Ghostty's or Claude's own keys, only shown in lists.
 # Find and go
 cmd+p = find | Find anything: chats, projects, files, notes, commands
+cmd+shift+m = back | Back to the main menu
 cmd+shift+o = projects | Open a project with its layout
 cmd+shift+i = next | Go to the chat that needs you
 cmd+; = prompts | Your saved prompts
@@ -18,9 +19,11 @@ cmd+shift+h = handover | Hand this chat to another AI
 cmd+shift+e = - | Explain the command that failed
 cmd+shift+y = today | Today: what was done, and what is next
 cmd+shift+u = requests | Requests: ideas for later
+cmd+opt+y = queue | Job queue: Claude works when your limit has room
 cmd+opt+h = check | Is everything working?
 cmd+shift+s = summary | Summary: what was just done, and what to ask next
 # Turn on and off
+cmd+r = toggle reload | Reload Leet Terminal; chats go on
 cmd+opt+r = toggle reading | Reading mode
 cmd+opt+e = toggle effect | Next effect in the text box
 cmd+opt+s = toggle fast | Fast mode: quicker, saves power

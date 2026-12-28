@@ -88,6 +88,15 @@ def this_chat(id_):
     else:
         print(f"This terminal has no tabs I can open. In a new one, type:\n  cd {shlex.quote(folder)} && {command}")
 
+class Again(Exception):
+    """leet reload: this page starts afresh."""
+
+def reloaded():
+    try:
+        return os.stat(HOME + "/.cache/leet-blocks/reload").st_mtime_ns
+    except OSError:
+        return 0
+
 class Page:
     """A heading, a row of buttons and a list that scrolls."""
     title, every = "", 60
@@ -143,10 +152,13 @@ class Page:
 
     def run(self):
         """Returns the command that should take over the block, if any."""
-        loaded = time.time()
+        loaded, stamp, wrote = time.time(), reloaded(), False
         while self.after is None:
             self.draw()
             e = self.ui.event(0.5)
+            wrote = wrote or e[0] in ("text", "paste")        # words you typed here are not thrown away
+            if reloaded() != stamp and not wrote and e[0] not in ("click", "drag"):
+                raise Again
             if self.typed(e):
                 continue
             if time.time() - loaded > self.every:
@@ -882,7 +894,7 @@ class Attach(Page):
 
 class Settings(Page):
     title, all_, effects_ = "Settings", False, False
-    MAIN = ("Theme", "The bar's buttons", "Light or dark", "Fast mode", "Tell me when", "A new wallpaper", "Colour scheme", "What moves", "Kinds of wallpaper", "Wallpaper strength", "Wallpaper", "How many chats", "Menus", "Helper AI", "Web browser")
+    MAIN = ("Text box theme", "Theme", "The bar's buttons", "Light or dark", "Fast mode", "Tell me when", "A new wallpaper", "Colour scheme", "What moves", "Kinds of wallpaper", "Wallpaper strength", "Wallpaper", "How many chats", "Menus", "Helper AI", "Web browser")
 
     def load(self):
         import importlib.machinery, importlib.util
@@ -919,7 +931,7 @@ class Settings(Page):
             group("Tabs: right-click a tab for a menu", "Turns the widget bar on or off, opens or renames a tab. Option with the click: Ghostty's own menu.", [("On", ("tabs", "on"), t == "on"), ("Off", ("tabs", "off"), t != "on")])
             group("Buttons on the title bar", "+ opens a tab, the other one shows or hides the widget bar.", [("On", ("tab-buttons", "on"), b == "on" and t == "on"), ("Off", ("tab-buttons", "off"), b != "on" or t != "on")])
         th, tm = s.get("theme", "pixel"), s.get("theme-mode", "dark")
-        group("Theme", "Pixel: pixel art and green. Clean: calm and minimal. Leet: falling code, and greens that run through all colours.", [(n.capitalize(), ("theme", n), n == th) for n in ("pixel", "clean", "leet")])
+        group("Theme", "Pixel: pixel art. Clean: calm. Leet: falling code. Steel: minimal, steel gray, quiet.", [(n.capitalize(), ("theme", n), n == th) for n in ("pixel", "clean", "leet", "steel")])
         folder = W.themes().active()
         if folder:
             rows.insert(-1, ([(f"You are in {os.path.basename(folder)}, which has its own look: changes here count only for it.", AMBER)], None))
@@ -927,7 +939,7 @@ class Settings(Page):
         group("Light or dark", "Auto follows the Mac. Leet is always dark.", [(n.capitalize(), ("theme", n), n == tm) for n in ("dark", "light", "auto")])
         mine = sorted(k[6:] for k, v in s.items() if k.startswith("saved-") and v != "-")
         group("Your saved looks", "Keeps the theme, light or dark, and the wallpaper you see now.", [("+ Save what I have now", ("theme", "save"), False)] + [(n, ("theme", n), False) for n in mine] + [(f"× {n}", ("theme", "forget", n), False) for n in mine])
-        group("Try a look for a minute", "It goes back by itself, unless you choose it in that time.", [(n, ("theme", "try", n), False) for n in mine + ["clean", "leet", "pixel"]])
+        group("Try a look for a minute", "It goes back by itself, unless you choose it in that time.", [(n, ("theme", "try", n), False) for n in mine + ["steel", "clean", "leet", "pixel"]])
         fm, parts = s.get("fast", "off"), W.fast_parts(s)
         group("Fast mode (Cmd Option S)", "Quicker, and easier on the battery. It turns on by itself under 20% battery, or whenever you unplug, or never.", [(n, ("fast", v), v == fm) for n, v in (("On", "on"), ("When battery is low", "off"), ("When unplugged", "battery"), ("Never", "never"))])
         group("How much it saves", "Most: a plain look, and everything rests until you use it.", [("Normal", ("fast", "normal"), "saver" not in parts), ("Most", ("fast", "saver") if "saver" not in parts else ("fast", "again"), "saver" in parts)])
@@ -951,6 +963,11 @@ class Settings(Page):
         sch = s.get("scheme", "auto")
         group("Colour scheme", "Wallpaper: the cursor, buttons, frames and lines take the colours of each new wallpaper. Theme: always the theme's own.", [("Wallpaper", ("scheme", "auto"), sch == "auto"), ("Theme", ("scheme", "theme"), sch != "auto")])
         fx = s.get("textbox-effect", "auto")
+        T = W.themes()
+        if T.choose(s).startswith("steel"):
+            b, (name_, shape_, _, tone_) = s.get("box-theme", "auto"), T.box(s)
+            group("Text box theme (Cmd Option E: the next)", f"Now: {name_}, {T.BOXES[name_][3]}. Auto: what suits the wallpaper.", [(n.capitalize(), ("box-theme", n), n == b) for n in ("auto", *T.BOXES)])
+            group("The text box's shape", f"Auto: the theme's own. Now: {shape_}, {T.SHAPES[shape_]}.", [(n.capitalize(), ("box-shape", n), n == s.get("box-shape", "auto")) for n in ("auto", *T.SHAPES)])
         nice, shown = lambda n: n.replace("-", " ").capitalize(), ", ".join(W.themes().chosen(s)).replace("-", " ") or "nothing"
         group("What moves in the text box (Cmd Option E: the next)", f"Auto: what suits the wallpaper, another one in each terminal. Now: {shown}.", [(n, ("textbox-effect", k), k == fx) for n, k in (("Auto", "auto"), ("Surprise me", "surprise"), ("Nothing", "none"))])
         for g, names in W.effects().items():
@@ -959,7 +976,7 @@ class Settings(Page):
         if not (full or self.effects_):
             rows[-1:] = [([(f"See all {sum(map(len, W.effects().values()))} effects", GREEN, ("effects",))], None), ([], None)]
         box = s.get("textbox", "auto")
-        group("The text box's colours", "Auto: the colours of the wallpaper you see.", [(n.capitalize(), ("textbox", n), n == box) for n in W.BOXES])
+        group("The text box's colours", "Auto: the colours of the wallpaper you see.", [(n.capitalize(), ("textbox", n), n == box) for n in W.BOXES[:1] + (W.TONES if T.choose(s).startswith("steel") else ()) + W.BOXES[1:]])
         import widgets
         now_ = widgets.style()
         for what, name, about in (("effect", "The bar's buttons: what moves", "Auto: what suits the wallpaper. Now: " + (", ".join(now_["fills"]) or "nothing") + "."),
@@ -1026,7 +1043,9 @@ class Settings(Page):
             self.say(self.leet.fast(*a[1:]))
         elif a[0].startswith("widget-"):
             self.leet.save_look(*a)
-        elif a[0] in ("textbox", "textbox-effect", "scheme"):
+        elif a[0] == "box-theme":
+            self.leet.set_box(a[1])
+        elif a[0] in ("textbox", "textbox-effect", "scheme", "box-shape"):
             self.leet.save_look(*a)
             self.leet.themes().apply(self.leet.save_setting)
         elif a[0] == "wallpaper":
@@ -1186,10 +1205,18 @@ def main():
     if name == "chat":
         return this_chat("".join(sys.argv[2:3]))
     import more
-    import agents, check, today, wishes
-    kind = {**more.PAGES, "today": today.Today, "requests": wishes.page(), "check": check.Check, "resume": Resume, "computers": Computers, "git": Git, "changes": Git, "attach": Attach, "settings": Settings, "layout": Layout, "agents": agents.page()}[name]
+    import agents, check, jobs, today, wishes
+    kind = {**more.PAGES, "today": today.Today, "requests": wishes.page(), "queue": jobs.page(), "check": check.Check, "resume": Resume, "computers": Computers, "git": Git, "changes": Git, "attach": Attach, "settings": Settings, "layout": Layout, "agents": agents.page()}[name]
+    me, again = os.path.abspath(sys.argv[0]), False
     with UI(name) as ui:
-        after = kind(ui).run()
+        try:
+            after = kind(ui).run()
+        except Exception as e:
+            if type(e).__name__ != "Again":                 # its class is there twice when this file is the program itself
+                raise
+            again = True
+    if again:
+        os.execv(sys.executable, [sys.executable, me] + sys.argv[1:])
     if after:
         become(*after)
 

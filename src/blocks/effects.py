@@ -139,6 +139,21 @@ train="""float s = u.x - t * K0, o = floor(s / K1), f = fract(s / K1), h = hash(
  c += TP * 0.5 * K2 * exp(-abs(y - 0.30) * 60.0) * b + TP * exp(-abs(y - 0.08) * 40.0) * noise(vec2(u.x * 9.0 + t * 30.0, 1.0)) * K3;""",
 checker="""vec2 m = vec2((fract(u.x / K2) - 0.5) * K2, y - 0.5); float r = length(m), b = 1.0 - K1 * exp(-r * r * 6.0) * (0.6 + 0.4 * sin(t * 1.3)); vec2 g = (m * b) * K0 + vec2(t * K3, 0.3 * sin(t * 0.7)); float v = step(0.5, fract((floor(g.x) + floor(g.y)) * 0.5)); c = mix(ramp(0.07), ramp(0.50) * (0.6 + 0.5 * exp(-r * 2.0)), v);""",
 snake="""c = ramp(0.07 + 0.02 * step(0.9, max(fract(p.x / K0), fract(p.y / K0)))); vec2 g = floor(p / K0); float R = max(2.0, floor((hi.y - lo.y) / K0)), W = floor((hi.x - lo.x) / K0), r = g.y - floor(lo.y / K0), x = g.x - floor(lo.x / K0), a = mod(r, 2.0) < 1.0 ? r * W + x : r * W + W - 1.0 - x, h = floor(t * K1), n = R * W; for (int i = 0; i < 3; i++) { float b = mod(h + float(i) * n / 3.0 - a, n); if (b < K2) c = mix(FR, TP, 1.0 - b / K2) * (0.9 - 0.5 * b / K2) * step(0.08, min(fract(p.x / K0), fract(p.y / K0))); } vec2 f = floor(p / K0 / 9.0); if (all(equal(mod(g, 9.0), floor(vec2(hash(f + floor(t * 0.1)), hash(f + 3.0)) * 9.0)))) c = TP * K3;""",
+# --- steel: slow and quiet. iCurrentCursor and iTimeCursorChange let two of them follow what you type.
+brushed="""float g = 0.55 * noise(vec2(p.x / 95.0, p.y * 0.9)) + 0.45 * noise(vec2(p.x / 24.0 + 7.0, p.y * 1.7)), s = (fract(t * K0) * (A + 9.0) - 4.5 - u.x + 0.5 * y) / K2; c = ramp(0.09 + K1 * g) + TP * K3 * exp(-s * s) * (0.35 + 0.65 * g);""",
+sheen="""float k = smoothstep(0.0, 1.0, clamp(fract(t * K0) * K1, 0.0, 1.0)), s = k * (A + 6.0) - 3.0 - u.x + 0.7 * y; c = ramp(0.11 + 0.11 * y * y) + FR * 0.10 * smoothstep(0.52, 0.50, 1.0 - y) + TP * (K2 * exp(-s * s * 2.2) + K3 * exp(-(s - 1.3) * (s - 1.3) * 16.0));""",
+lamp="""float k = 1.0 - exp(-max(iTime - iTimeCursorChange, 0.0) * 9.0); vec2 m = mix(iPreviousCursor.xy, iCurrentCursor.xy, k) + vec2(4.0, -0.5 * iCurrentCursor.w); if (abs(iPreviousCursor.y - iCurrentCursor.y) > 200.0) m = iCurrentCursor.xy;
+ float d = length((p - m) * vec2(1.0, 1.5)) / tall; c = ramp(0.09 + 0.05 * noise(q * 0.7)) + mix(FR, TP, exp(-d * 0.9)) * K0 * (0.94 + 0.06 * sin(t * 0.9)) * (0.75 * exp(-d * d / K1) + 0.25 * exp(-d / K2));""",
+echo="""float a = max(iTime - iTimeCursorChange, 0.0), d = length(p - iCurrentCursor.xy - vec2(4.0, -0.5 * iCurrentCursor.w)); c = ramp(0.10 + 0.06 * noise(q * 0.6 + t * 0.05));
+ for (int i = 0; i < 2; i++) { float r = (a - 0.16 * float(i)) * K0; c += mix(TP, FR, float(i)) * K1 * step(0.0, r) * exp(-abs(d - r) / K2) * exp(-a * K3); } c += TP * 0.10 * exp(-d / 40.0);""",
+horizon="""float n = 0.55 + 0.45 * noise(vec2(u.x * 0.45 - t * K0, t * 0.05)), s = (u.x - A * (0.5 + 0.32 * sin(t * K0 * 0.8))) / K1; c = ramp(0.08 + 0.10 * (1.0 - y)) + mix(FR, TP, 0.95) * n * (K2 * exp(-y * 3.6) + K3 * exp(-y * 20.0)) * (0.35 + 0.65 * exp(-s * s));""",
+dusk="""float a = fbm(vec2(u.x * K0 - t * K1, y * 0.7 + t * 0.02)), b = fbm(vec2(u.x * K0 * 0.7 + t * K1 * 0.6 + 9.0, y * 0.9)); c = ramp(0.08 + 0.24 * smoothstep(0.30, 0.75, a)) + TP * K2 * smoothstep(0.42, 0.80, b) * (1.0 - 0.6 * y);""",
+lattice="""vec2 g = abs(fract((p - lo) / K0 + 0.5) - 0.5) * K0, h = abs(fract((p - lo) / (K0 * 4.0) + 0.5) - 0.5) * K0 * 4.0; float a = smoothstep(1.1, 0.4, min(g.x, g.y)), b = smoothstep(1.2, 0.5, min(h.x, h.y)), s = fract(t * K1) * (A + 8.0) - 4.0 - u.x - y; c = ramp(0.09) + FR * (0.10 * a + 0.13 * b) + TP * max(a * 0.5, b) * K2 * exp(-s * s / K3);""",
+contour="""vec2 w = u * vec2(K0, K0 * 1.3) + vec2(t * K1, 3.0); float z = fbm(w) * K2, z2 = fbm(w + vec2(K0, 0.0) / tall) * K2, z3 = fbm(w + vec2(0.0, K0 * 1.3) / tall) * K2, r = length(vec2(z2 - z, z3 - z)) + 1e-3, l = smoothstep(1.3, 0.3, abs(fract(z) - 0.5) / r); c = ramp(0.08 + 0.05 * z / K2) + mix(FR, TP, step(0.75, fract(floor(z) * 0.25 + 0.01))) * K3 * l;""",
+halftone="""vec2 g = (fract(vec2(p.x + p.y, p.x - p.y) / K0) - 0.5) * K0; float n = smoothstep(0.25, 0.80, fbm(vec2(u.x * 0.55 - t * K1, y * 0.8 + t * 0.04))); c = ramp(0.08) + mix(FR, TP, n) * K3 * (0.25 + 0.75 * n) * smoothstep(0.7, -0.5, length(g) - 0.4 - K2 * n);""",
+filament="""float d = abs(p.y - hi.y + K2), k = 0.5 - 0.5 * cos(t * K0), s = abs(abs(u.x - A * 0.5) - A * 0.5 * k); c = ramp(0.08 + 0.04 * noise(q * 0.7)) + FR * 0.22 * smoothstep(1.4, 0.4, d) + mix(FR, TP, exp(-s)) * exp(-s / K1) * (0.95 * smoothstep(1.8, 0.4, d) + K3 * exp(-d / 9.0));""",
+louvre="""float s = abs(fract((u.x + y * 0.55) / K0) - 0.5) * 2.0, n = smoothstep(0.25, 0.75, noise(vec2(u.x * 0.30 - t * K1, t * 0.06))); c = ramp(0.09 + 0.05 * y) + mix(FR, TP, 0.75) * K2 * (0.30 + 0.70 * n) * smoothstep(K3, K3 + 0.45, s);""",
+carbon="""vec2 g = p / K0, o = floor(g), f = fract(g); float k = step(mod(o.x + o.y, 4.0), 1.5), v = k > 0.5 ? sin(f.y * 3.1416) : sin(f.x * 3.1416), s = (fract(t * K1) * (A + 9.0) - 4.5 - u.x + (k > 0.5 ? 0.6 : -0.6)) / 1.7; c = ramp(0.07 + K2 * (0.35 + 0.65 * v) * (0.55 + 0.45 * k)) + TP * K3 * exp(-s * s) * v;""",
 )
 L = """
 # Fire
@@ -356,6 +371,19 @@ mercury: blobs .8 .5 .26 .9 | 210 200 .15
 dna: helix 2.6 1.1 .38 1.3
 rope: helix 5 .4 .22 2.6 | 35 42 .6
 quicksilver-gears: gears .6 2.2 9 .5 | 210 200 .2
+# Steel
+brushed-steel: brushed .055 .26 1.5 .30
+glass: sheen .075 2.6 .20 .22
+lamplight: lamp .62 3.2 5.5 0
+echo: echo 150 .55 7 1.9
+horizon: horizon .10 6 .60 .75
+dusk: dusk .42 .05 .30 0
+blueprint: lattice 13 .06 .42 3
+contour-lines: contour .50 .03 5.5 .32
+graphite: halftone 7 .07 2.0 .30
+filament: filament .35 1.1 5 .22
+blinds: louvre 1.5 .05 .26 .30
+carbon-fibre: carbon 6 .06 .20 .26
 # Strange
 confetti: tumble -14 40 1 1
 hearts: hearts 40 22 3 .5 | 345 335

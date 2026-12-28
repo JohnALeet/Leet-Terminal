@@ -7,3 +7,15 @@ delve-amethyst-vault.png 265 -
 land-grand-canyon.png 15 225
 leet-rain.png 135 -
 realm-northlight-hills.png 195 155
+steel-dark-plate.jpg -
+steel-dark-fold.jpg -
+steel-dark-arc.jpg -
+steel-dark-hills.jpg -
+steel-dark-room.jpg -
+steel-dark-blinds.jpg -
+steel-light-plate.jpg -
+steel-light-fold.jpg -
+steel-light-arc.jpg -
+steel-light-hills.jpg -
+steel-light-room.jpg -
+steel-light-blinds.jpg -

@@ -15,6 +15,7 @@ _tools_list=(
   "recover|Back into a cut off chat -- Goes back into a chat that was interrupted, with the words you had not sent|leet recover"
   "last|Your last chat again -- Goes back into the chat you left last (Cmd Option J)|leet last"
   "requests|Ideas to do later -- Your list of requests: write an idea down while an AI works, and tick it off later|leet requests"
+  "queue|Jobs for later -- Claude does these by itself, one at a time, when your limit has room again|leet queue"
   "projects|Open with its layout|leet projects"
   "summary|What was just done|leet summary"
   "review|What an AI changed|leet review"
@@ -34,11 +35,12 @@ _tools_list=(
   "processes|What is running|leet processes"
   "# Look and settings"
   "settings|Browser, wallpaper, start|leet settings"
-  "theme|pixel, clean or leet|leet theme"
+  "theme|pixel, clean, leet, steel|leet theme"
   "picture|Next background|leet background next"
   "fast|Quicker, saves power -- Fast mode, and what it turns off|leet fast"
   "reading|Reading mode on, off|leet reading"
   "layout|Shape: places, sizes, locks|leet layout"
+  "reload|Load it all afresh (Cmd R) -- Theme, text box, buttons, bar and menus start afresh. Your chats and programs go on|leet reload"
   "check|Is everything working? -- Tests every button, key and computer, and says what to do about what is broken|leet check"
   "update|Update your computers -- Puts this version on your other computers. There is a way back|leet update"
   "keys|All shortcut keys (Cmd /)|leet keys"
@@ -48,7 +50,7 @@ _tools_list=(
   "fewer|Only the main tools -- Shows the short list again|tools fewer"
 )
 # The short list. Everything else is behind "all tools". The full list from the start: leet menu full
-_tools_main=(claude kiro-cli gemini codex find today recover requests projects files notes attach git computers settings)
+_tools_main=(claude kiro-cli gemini codex find today recover requests queue projects files notes attach git computers settings)
 for _t in claude codex gemini kiro-cli; do                 # only the AI programs you have
   (( $+commands[$_t] )) || _tools_list=("${(@)_tools_list:#$_t|*}")
 done; unset _t
@@ -98,9 +100,11 @@ _tools_draw() {
   if (( ! over )); then                               # no Python here, or a very narrow block: the names only
     for item in $_show; do [[ $item == \#* ]] || out+="$g${item%%|*}$o  "; done; out+=$'\n'; (( row += $#out / COLUMNS + 1 ))
   fi
-  out+="${s}Point at a button to see what it does, click it, or type as usual.$o"$'\n'; (( row++ ))
+  local foot="Point at a button to see what it does, click it, or type as usual."
+  (( $#foot >= COLUMNS )) && foot="Click a button, or type as usual."
+  foot=${foot[1,COLUMNS-1]}; out+="$s$foot$o"$'\n'; (( row++ )); _tools_foot "$foot"
   print -rn -- "$chats$out"
-  _tools_rows=$row _tools_live=1
+  _tools_rows=$row _tools_live=1 _tools_cols=$COLUMNS
   unset _tools_wide _tools_high
 }
 tools() {                                                 # tools: the list again. tools all, tools fewer
@@ -108,7 +112,51 @@ tools() {                                                 # tools: the list agai
   _tools_draw
 }
 
-# The names can be clicked until the prompt under the list is used.
+# leet-closer finds the list on the screen by its last line, which must fit on one row. This tells it that line.
+_tools_foot() { [[ -d ~/.cache/leet-blocks/menu && -n $TTY ]] && print -r -- "$1" >| ~/.cache/leet-blocks/menu/${TTY:t}; return 0 }
+
+# Empty the screen. What you did before stays above it, once there is something: scroll up.
+_tools_wipe() {
+  if (( ${_tools_used:-0} )); then print -n "\e[${LINES};1H${(pl:LINES::\n:)}\e[H\e[2J" >$TTY
+  else print -n '\e[H\e[2J\e[3J' >$TTY; fi
+}
+# Back to the main menu: leet back, and the Menu buttons. What you were typing stays.
+_tools_home() {
+  _tools_used=1 _tools_over= _tools_base=
+  [[ $PWD == $HOME ]] || builtin cd -- $HOME             # there it shows every project; "cd -" goes back
+  (( $+functions[_x_project] )) && { local REPLY; _x_project; _x_title "$REPLY" }
+  _tools_wipe; _tools_draw; _tools_live=1; _tools_mouse_on
+  zle reset-prompt
+}
+# Do what the button at this row of the list and this column says.
+_tools_press() {
+  local at; local -a a
+  for at in $_tools_at; do
+    a=("${(@s: :)at}")
+    (( $1 == a[1] && $2 >= a[2] && $2 <= a[3] )) || continue
+    at="${at#* * * }"
+    if [[ $at == "tools "* ]]; then                      # more or fewer tools, in the same place
+      [[ $at == *all ]] && _tools_all=full || _tools_all=simple
+      _tools_over= _tools_base=; _tools_wipe; _tools_draw; _tools_live=1; _tools_mouse_on; zle reset-prompt
+      return 0
+    fi
+    if [[ $at == ("leet recent "(hide|pin)|"leet recover off")" "* ]]; then     # the × or ☆ on a chat: do it, and draw the list again
+      ${=at} >/dev/null; _tools_over= _tools_base=; _tools_wipe; _tools_draw; _tools_live=1; _tools_mouse_on; zle reset-prompt
+      return 0
+    fi
+    if [[ $at == leet\ * && $at != "leet recover"* && $at != "leet browser" && $at != "leet recent" && $at != "leet theme" && $at != "leet fast" && $at != "leet check" && $at != "leet update" ]]; then                      # opens beside this block; the list stays
+      ${=at} <$TTY >/dev/null 2>&1
+    else
+      [[ -n $BUFFER ]] && zle push-input                # what you were typing comes back at the next prompt
+      BUFFER=$at; zle accept-line
+    fi
+    return 0
+  done
+  return 1
+}
+
+# While the list is fresh, this terminal follows the mouse itself, so buttons light up. After the first command
+# the mouse is Ghostty's again, to mark words and scroll; leet-closer then says where you clicked (attach.zsh).
 _tools_mouse_on() {
   if (( ${_tools_live:-0} == 1 )); then _tools_live=2; _tools_over= _tools_base=; print -n '\e[?1003h\e[?1006h' >$TTY
   elif (( ${_tools_live:-0} )); then _tools_mouse_off; fi  # a second prompt, after Ctrl C
@@ -132,7 +180,11 @@ _tools_where() {                                          # the screen row of th
   local k pos=""
   print -n '\e[6n' >$TTY
   while read -t 1 -k 1 k; do [[ $k == R ]] && break; pos+=$k; done
-  p=("${(@s:;:)${pos##*\[}}"); _tools_base=$(( p[1] - _tools_rows ))
+  p=("${(@s:;:)${pos##*\[}}")
+  local before=${LBUFFER%$'\n'*} up=0                     # rows of typing above the cursor
+  [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - p[2] + COLUMNS) / COLUMNS ))
+  (( up < 0 )) && up=0
+  _tools_base=$(( p[1] - up - _tools_rows ))
 }
 
 # A click arrives as ESC [ < button ; column ; row, then M (down) or m (up).
@@ -141,7 +193,7 @@ _tools_click() {
   while read -t 1 -k 1 k; do [[ $k == [Mm] ]] && break; ev+=$k; done
   e=("${(@s:;:)ev}")
   if (( e[1] == 35 )); then                           # the mouse moved
-    [[ -z $BUFFER ]] || return
+    [[ $BUFFER == "$_tools_typed" ]] || { _tools_typed=$BUFFER _tools_base= }     # a longer line may have moved the list
     [[ -n $_tools_base ]] || _tools_where
     local r=$(( e[3] - _tools_base )) x=$e[2] now="" kind
     for at in $_tools_at; do
@@ -151,28 +203,9 @@ _tools_click() {
     _tools_light "$now"; return
   fi
   (( e[1] >= 64 )) && { _tools_mouse_off; return }    # scrolling: hand the mouse back to Ghostty
-  [[ $k == m && $e[1] == 0 ]] || return
+  [[ $k == m && $e[1] == 0 ]] && (( ${_tools_live:-0} == 2 )) || return
   _tools_where                                        # where is the prompt now?
-  for at in $_tools_at; do
-    a=("${(@s: :)at}")
-    (( e[3] == p[1] - _tools_rows + a[1] && e[2] >= a[2] && e[2] <= a[3] )) || continue
-    at="${at#* * * }"
-    if [[ $at == "tools "* ]]; then                      # more or fewer tools, in the same place
-      [[ $at == *all ]] && _tools_all=full || _tools_all=simple
-      _tools_over= _tools_base=; print -n '\e[H\e[2J\e[3J' >$TTY; _tools_draw; _tools_live=2; zle reset-prompt
-      return
-    fi
-    if [[ $at == ("leet recent "(hide|pin)|"leet recover off")" "* ]]; then     # the × or ☆ on a chat: do it, and draw the list again
-      ${=at} >/dev/null; _tools_over= _tools_base=; print -n '\e[H\e[2J\e[3J' >$TTY; _tools_draw; _tools_live=2; zle reset-prompt
-      return
-    fi
-    if [[ $at == leet\ * && $at != "leet recover"* && $at != "leet browser" && $at != "leet recent" && $at != "leet theme" && $at != "leet fast" && $at != "leet check" && $at != "leet update" ]]; then                      # opens beside this block; the list stays
-      ${=at} <$TTY >/dev/null 2>&1
-    else
-      BUFFER=$at; zle accept-line
-    fi
-    return
-  done
+  _tools_press $(( e[3] - _tools_base )) $e[2]
 }
 
 if [[ -o interactive && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]]; then
@@ -181,6 +214,8 @@ if [[ -o interactive && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]]; th
   autoload -Uz add-zsh-hook add-zle-hook-widget
   add-zle-hook-widget line-init _tools_mouse_on
   add-zle-hook-widget line-finish _tools_mouse_off
+  _tools_was_used() { [[ -n $BUFFER ]] && _tools_used=1; return 0 }
+  add-zle-hook-widget line-finish _tools_was_used
   if [[ $_TOOLS_SHOWN != $TTY ]]; then                # once in each terminal
     export _TOOLS_SHOWN=$TTY
     # Where the widget bar opens beside this block, wait until it has: then the list fits from the start.
@@ -201,7 +236,7 @@ if [[ -o interactive && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]]; th
     # The block changed size while only the list is on it: draw the list again to fit.
     _tools_refit() {
       (( ${_tools_live:-0} == 2 )) && [[ -z $BUFFER ]] || return 0
-      _tools_over= _tools_base=; print -n '\e[H\e[2J\e[3J' >$TTY; _tools_draw; _tools_live=2; zle reset-prompt
+      _tools_over= _tools_base=; _tools_wipe; _tools_draw; _tools_live=1; _tools_mouse_on; zle reset-prompt
     }
     zle -N _tools_refit
     TRAPWINCH() { zle && zle _tools_refit; return 0 }

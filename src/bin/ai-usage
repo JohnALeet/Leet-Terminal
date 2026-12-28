@@ -336,6 +336,8 @@ def live(once=False):
     signal.signal(signal.SIGWINCH, lambda *_: None)
     looked, drawn, was, tick = time.time(), 0, None, ""
     try:
+        stamp_ = lambda: os.path.getmtime(p_) if os.path.exists(p_ := os.path.expanduser("~/.cache/leet-blocks/reload")) else 0
+        born_ = stamp_()
         while True:
             size = shutil.get_terminal_size()
             if time.time() - drawn > 3 or size != was:
@@ -345,6 +347,10 @@ def live(once=False):
             lines = body[: size.lines - 1 - 2 * bool(tick)] + ["", tick] * bool(tick)
             sys.stdout.write("\x1b[?2026h\x1b[?7l\x1b[H" + "".join(f"\r\x1b[2K  {l}\x1b[0m\n" for l in [""] * (size.lines > len(lines) + 2) + lines) + "\x1b[J\x1b[?2026l")
             sys.stdout.flush()
+            if stamp_() != born_:                                # leet reload
+                sys.stdout.write("\x1b[?7h\x1b[?25h\x1b[?1049l"); sys.stdout.flush()
+                termios.tcsetattr(0, termios.TCSADRAIN, old)
+                os.execv(sys.executable, [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:])
             if select.select([0], [], [], 0.2 if tick else 3)[0] and os.read(0, 64) in (b"q", b"\x1b"):
                 return
             if time.time() - looked > 10:

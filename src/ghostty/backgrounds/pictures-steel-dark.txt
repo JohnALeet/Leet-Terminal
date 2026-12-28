@@ -1,0 +1,6 @@
+steel-dark-plate.jpg 0.6
+steel-dark-fold.jpg 0.6
+steel-dark-arc.jpg 0.6
+steel-dark-hills.jpg 0.6
+steel-dark-room.jpg 0.6
+steel-dark-blinds.jpg 0.6

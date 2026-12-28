@@ -79,10 +79,24 @@ if [[ -o interactive && -r $_wrap ]]; then
   _over_paste() { _over; zle _over_was_paste }
   _over_delete() { _over || zle _over_was_delete }
   for _p in self-insert:insert bracketed-paste:paste backward-delete-char:delete; do
-    zle -A ${_p%:*} _over_was_${_p#*:}; zle -N ${_p%:*} _over_${_p#*:}
+    (( $+widgets[_over_was_${_p#*:}] )) || zle -A ${_p%:*} _over_was_${_p#*:}; zle -N ${_p%:*} _over_${_p#*:}
   done; unset _p
+  # leet reload: these files again, in a shell that waits for you. What you typed, the folder and the history stay.
+  _leet_again() {
+    source ~/.config/ghostty/leet.zsh
+    _above=1; _measure; _region 0
+    if (( ${_tools_live:-0} == 2 )) && [[ -z $BUFFER ]]; then
+      _tools_over= _tools_base=; _tools_wipe; _tools_draw; _tools_live=1; _tools_mouse_on
+    fi
+    zle reset-prompt
+  }
+  _stamp() { local -a s; zstat -A s +mtime ~/.cache/leet-blocks/reload 2>/dev/null; REPLY=$s }
   _clicked() {
     local l reply r ch row top; IFS= read -r -u $1 l || return
+    [[ $l == reload ]] && { _stamp; [[ $REPLY == $_leet_stamp ]] || { _leet_stamp=$REPLY; _leet_again }; return }
+    [[ $l == menu ]] && { (( $+functions[_tools_home] )) && _tools_home; return }     # leet back
+    [[ $l == list\ <-> ]] && { _list=${l#* }; return }  # the main menu is on the screen: its last line is this many rows up
+    local list=$_list; _list=
     local -a n=(${=l}); (( $#n == 5 || $#n == 7 )) || return
     print -n '\e[16t\e[6n' >$TTY
     IFS= read -rs -t 1 -d R r <$TTY || return
@@ -95,6 +109,10 @@ if [[ -o interactive && -r $_wrap ]]; then
     _typed_rows
     top=$(( row - up - (reply - BUFFERLINES) ))
     local at=$(( int((n[2] * n[5] - (n[4] * n[5] - LINES * ch) / 2.0) / ch) + 1 ))
+    if [[ -n $list && ${_tools_live:-0} == 0 && $_tools_cols == $COLUMNS ]] && (( at < top )); then     # a button of the main menu
+      local -F cw=$match[2] side=$(( (n[3] * n[5] - match[2] * COLUMNS) / 2.0 ))
+      _tools_press $(( at - (top + reply - list) + _tools_rows - 1 )) $(( int((n[1] * n[5] - side) / cw) + 1 )) && return
+    fi
     _region $(( at < top || at >= top + reply ))
   }
   _select_all_or_above() {
@@ -108,11 +126,21 @@ if [[ -o interactive && -r $_wrap ]]; then
     zmodload zsh/mathfunc
     _clicks=~/.cache/leet-blocks/clicks/${TTY:t}
     [[ -p $_clicks ]] || { command mkdir -p -m 700 $_clicks:h && command mkfifo -m 600 $_clicks }
-    [[ -p $_clicks ]] && exec {_click_fd}<>$_clicks && zle -N _clicked && zle -F -w $_click_fd _clicked
+    zmodload -F zsh/stat b:zstat; (( $+_leet_stamp )) || { () { local REPLY; _stamp; typeset -g _leet_stamp=$REPLY } }
+    [[ -p $_clicks && -z $_click_fd ]] && exec {_click_fd}<>$_clicks && zle -N _clicked && zle -F -w $_click_fd _clicked
     autoload -Uz add-zle-hook-widget
     _typing() { [[ $BUFFER == "$_was" ]] || _region 0; _was=$BUFFER }
     zle -N _typing; add-zle-hook-widget line-pre-redraw _typing
-    _new_line() { _was="" _above=1; _measure; _region 0 }
+    # leet back looks for this file: a shell that knows the way to the main menu
+    command mkdir -p -m 700 ~/.cache/leet-blocks/menu
+    [[ $_TOOLS_SHOWN == $TTY ]] && (( $+_tools_cols )) || : >| ~/.cache/leet-blocks/menu/${TTY:t}
+    _new_line() {
+      local l menu=0; _list=                       # clicks from while a program ran are old; the way to the menu is not
+      while read -t 0 -r -u $_click_fd l; do [[ $l == menu ]] && menu=1; done
+      (( menu )) && print -u $_click_fd menu
+      local REPLY; _stamp; [[ $REPLY == $_leet_stamp ]] || print -u $_click_fd reload     # reloaded while a program ran here
+      _was="" _above=1; _measure; _region 0
+    }
     _end_line() { print -n '\e]112\a' >$TTY }         # programs get the plain colour
     zle -N _end_line; add-zle-hook-widget line-finish _end_line
     zle -N _new_line; add-zle-hook-widget line-init _new_line

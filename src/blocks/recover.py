@@ -150,6 +150,13 @@ def main(a):
     what = a[0] if a else ""
     if what == "off" and a[1:]:
         return dismiss(a[1])
+    if what == "go" and not rows:                          # leet continue: nothing was cut off, so the last chat that isn't open
+        import recent, blocks
+        open_ = claudes()
+        r = next((r for r in recent.sessions(150) if r[5] and recent.ident(r[5]) not in open_), None)
+        if r:
+            print(f"Back in: {r[2][:60]}", flush=True)
+            blocks.become(r[5], r[3])
     if not rows:
         return print("Nothing was cut off. Your chats are under: leet resume")
     if what in ("all", "tabs"):
@@ -160,7 +167,7 @@ def main(a):
                 return print("This terminal has no tabs of its own. Go back into one with: leet recover " + key(d))
             dismiss(key(d))
         return print(f"Opened {len(rows)} in tabs. Your words wait in each text box; press Return to send them.")
-    d = rows[0] if what in ("last", "1") else next((r for r in rows if key(r).startswith(what)), None) if what else None
+    d = rows[0] if what in ("last", "1", "go") else next((r for r in rows if key(r).startswith(what)), None) if what else None
     if d:
         c = back(d)
         dismiss(key(d))

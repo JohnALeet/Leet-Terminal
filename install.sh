@@ -3,8 +3,8 @@
 #   ./install.sh            everything this computer can use
 #   ./install.sh --tools    only the commands (notes, git, attach, chats), for any terminal
 #   ./install.sh --check    say what is missing and change nothing
-#   ./install.sh --wallpapers   also download the wallpaper add-on: 170 more (8 MB)
-#   ./install.sh --moving       the add-on, and the moving versions (84 MB more; they move on a Mac)
+#   ./install.sh --wallpapers   also download the wallpaper add-on: 144 more (7 MB)
+#   ./install.sh --moving       the add-on, and the moving versions (73 MB more; they move on a Mac)
 # Files it would replace are first copied to ~/.leet-terminal-backup/DATE.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -20,8 +20,8 @@ case "$(uname -s)" in
 esac
 case "$MODE" in all|--tools|--check|--wallpapers|--moving) ;; *) echo "Use: ./install.sh [--tools | --check | --wallpapers | --moving]"; exit 1 ;; esac
 FULL=1; if [ "$OS" = android ] || [ "$MODE" = --tools ]; then FULL=; fi
-ADDON=${LEET_ADDON:-https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-4}      # for tests: file:///some/folder
-ADDON_SUM=62f6d34ed441eb7489c309c621ae2a2d9088f40d0fea44da14a7175c08393b03 MOVING_SUM=5c78c78b6ffdb0dd8937a13a9f72f1e2a4b27825105c93327407a4ab09f3863d
+ADDON=${LEET_ADDON:-https://github.com/JohnALeet/Leet-Terminal/releases/download/wallpapers-5}      # for tests: file:///some/folder
+ADDON_SUM=9d50a37e5fc6369e760651728100302bb62523026f904b7d03c543560a656327 MOVING_SUM=e12afbd57a84d13fbec16770b44b01959507c014cb5c48d1d3fcdf874afca3f8
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ---- what is needed, and what only some blocks use
@@ -95,7 +95,7 @@ if [ -n "$FULL" ]; then
   }
   case $MODE in --wallpapers|--moving)
     say "The wallpaper add-on"; add wallpapers.tar.gz "$ADDON_SUM" || true
-    if [ "$MODE" = --moving ]; then say "The moving versions (84 MB)"; add wallpapers-moving.tar.gz "$MOVING_SUM" || true; fi ;;
+    if [ "$MODE" = --moving ]; then say "The moving versions (73 MB)"; add wallpapers-moving.tar.gz "$MOVING_SUM" || true; fi ;;
   esac
   # The lists say which wallpapers take turns. Your own changes stay: a line is added once, and one you delete stays away.
   "$PY" - "$SRC/ghostty/backgrounds" "$CONF/backgrounds" <<'P'

@@ -385,9 +385,9 @@ def call(name, host, kind, do, wait=120, /, **more):
     if kind == "windows":
         if TEST:
             raise Away("the pretend computers have no Windows")
-        start = "$s=[Console]::In.ReadToEnd(); & ([scriptblock]::Create($s))"
+        start = "$b=New-Object Text.StringBuilder; while(($l=[Console]::In.ReadLine()) -ne $null -and $l -ne '#LEET-END#'){ [void]$b.AppendLine($l) }; & ([scriptblock]::Create($b.ToString()))"      # not until the end of the input: Windows sometimes never says that it ended
         cmd = ["powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + base64.b64encode(start.encode("utf-16le")).decode()]
-        program = f"$ASKED='{asked}'\n" + WINDOWS
+        program = f"$ASKED='{asked}'\n" + WINDOWS + "\n#LEET-END#\n"
     else:
         cmd = [{"mac": "/usr/bin/python3 -", "linux": "python3 -", "phone": "python -", "wsl": "wsl -d Ubuntu --cd ~ -- python3 -"}[kind]]
         program = f"ASKED = {asked!r}\n" + THERE

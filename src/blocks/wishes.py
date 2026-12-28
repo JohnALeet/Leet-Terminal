@@ -115,6 +115,9 @@ def open_(project=None):
     except (OSError, ValueError):
         return []
 
+def i_folder(item):
+    return bool(item.get("project")) and os.path.isdir(item["project"])
+
 def name(project):
     return os.path.basename(project).replace("_", " ") if project else "general"
 
@@ -182,7 +185,7 @@ def page():
                 rows += [([("    " + l, style)], ("give", i["id"])) for l in text[1:6]]
                 tools = [("    ", DIM), (cut(name(i.get("project", "")) + " · " + ago(i.get("made", 0)), max(8, w - 40)) + "  ", DIM)]
                 if not i.get("done"):
-                    tools += [("later" if kind == "Now" else "now", DIM, ("when", i["id"], "later" if kind == "Now" else "now")), ("edit", DIM, ("edit", i["id"])), ("↑", DIM, ("move", i["id"], -1)), ("↓", DIM, ("move", i["id"], 1))]
+                    tools += [("later" if kind == "Now" else "now", DIM, ("when", i["id"], "later" if kind == "Now" else "now")), ("edit", DIM, ("edit", i["id"])), ("to the queue", DIM, ("queue", i["id"])), ("↑", DIM, ("move", i["id"], -1)), ("↓", DIM, ("move", i["id"], 1))]
                 rows += [(tools + [("×", DIM, ("drop", i["id"]))], None)]
             return rows if head else rows + [([("Nothing here yet.", DIM)], None)]
 
@@ -210,6 +213,13 @@ def page():
             elif a[0] == "move":
                 kind = [i["id"] for i in self.shown() if bool(i.get("done")) == bool(item.get("done")) and (i.get("when") == "later") == (item.get("when") == "later")]
                 move(a[1], a[2], kind)
+            elif a[0] == "queue":                          # Claude does it by itself when your limit has room
+                import jobs
+                if not i_folder(item):
+                    self.say("This one is for no project. Use: leet queue")
+                elif jobs.add(item["text"], item["project"]):
+                    edit(a[1], done=time.time())
+                    self.say("In the job queue: leet queue")
             elif a[0] == "drop":
                 delete(a[1])
                 self.say("Deleted. Bring back the last deleted undoes it.")

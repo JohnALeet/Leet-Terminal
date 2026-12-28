@@ -11,6 +11,8 @@ const float ROUND = 0.0;      // THEME how round the box's corners are, in pixel
 const vec3 MAIN = vec3(0.43, 0.84, 0.35);    // THEME the main colour
 const bool LIGHT = false;     // THEME dark words on a light ground
 const bool RGB = false;       // THEME greens run through all colours
+const bool QUIET = false;     // THEME nothing moves: a thin still line round the box, a steady cursor
+const int FORM = 0;           // THEME the box's outline: 0 = lights that run round it; 1 line, 2 underline, 3 corners, 4 side, 5 bevel, 6 inset, 7 none
 const vec3 DEEP[4] = vec3[4](vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01), vec3(0.40, 0.05, 0.01));   // THEME the text box's colours: where it is nearly out,
 const vec3 FIRE[4] = vec3[4](vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05), vec3(1.00, 0.36, 0.05));   // THEME where it glows,
 const vec3 TIP[4] = vec3[4](vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36), vec3(1.00, 0.80, 0.36));    // THEME and where it is hottest
@@ -153,11 +155,13 @@ vec3 fx(int which, vec2 p, vec2 lo, vec2 hi, vec2 u, float tall, float A, float 
 vec3 embers(vec2 p, vec2 lo, vec2 hi) {
     float tall = clamp(hi.y - lo.y, 34.0, 120.0);
     vec3 c = max(fx(MINE, p, lo, hi, vec2(p.x - lo.x, hi.y - p.y) / tall, tall, (hi.x - lo.x) / tall, iTime), vec3(0.0));
+    if (LIGHT && FORM > 0) return 0.975 * mix(vec3(1.0), 0.80 * pow(c / max(max(c.r, max(c.g, c.b)), 0.01), vec3(0.55)), clamp(1.5 * max(c.r, max(c.g, c.b)) - 0.08, 0.0, 0.85));      // steel: quiet tints on a white plate
     if (LIGHT) return mix(vec3(1.0), c, 0.16 + 0.40 * clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0));      // on paper: washes of colour
     return min(c * min(1.0, 0.50 / max(dot(c, vec3(0.30, 0.59, 0.11)), 0.01)), vec3(1.0));           // never so bright that words drown in it
 }
 // Its border: two lights that chase each other round, each with a tail that cools.
 vec3 chasing(vec2 p, vec2 lo, vec2 hi) {
+    if (QUIET) return mix(LIGHT ? vec3(1.0) : vec3(0.0), MAIN, 0.62);
     float w = hi.x - lo.x, h = hi.y - lo.y, all = 2.0 * (w + h);
     float t = p.y - lo.y, b = hi.y - p.y, l = p.x - lo.x, r = hi.x - p.x, m = min(min(t, b), min(l, r));
     float at = m == t ? l : m == r ? w + t : m == b ? w + h + r : 2.0 * w + h + b;
@@ -167,6 +171,18 @@ vec3 chasing(vec2 p, vec2 lo, vec2 hi) {
     vec3 c = mix(LIGHT ? mix(EDGE, vec3(1.0), 0.25) : EDGE * 0.55, FR, tail);
     c = mix(c, TP, 0.8 * tail * tail);
     return mix(c, LIGHT ? DP : vec3(1.0), head);
+}
+// The quiet outlines (the steel theme): colour, and how much of it.
+vec4 outline(vec2 p, vec2 lo, vec2 hi, float body, float line) {
+    float t = p.y - lo.y, b = hi.y - p.y, l = p.x - lo.x, r = hi.x - p.x, down = clamp(t / max(hi.y - lo.y, 1.0), 0.0, 1.0);
+    vec3 m = mix(LIGHT ? vec3(1.0) : vec3(0.0), MAIN, 0.62);
+    if (FORM == 2) return vec4(mix(m, MAIN, 0.6), body * step(b, 2.5));
+    if (FORM == 3) return vec4(mix(m, MAIN, 0.7), line * step(min(l, r), 16.0) * step(min(t, b), min(12.0, (hi.y - lo.y) * 0.34)));
+    if (FORM == 4) return vec4(mix(m, MAIN, 0.8), body * step(l, 3.5));
+    if (FORM == 5) return vec4(LIGHT ? mix(vec3(1.0), m * 0.82, down) : mix(min(m * 1.35, vec3(1.0)), m * 0.38, down), line);
+    if (FORM == 6) return vec4(LIGHT ? m * 0.85 : mix(vec3(0.02), m, down), body * max(line / max(body, 0.01) * (LIGHT ? 0.35 + 0.3 * (1.0 - down) : 0.8), (LIGHT ? 0.22 : 0.55) * exp(-t / 5.0)));
+    if (FORM == 7) return vec4(0.0);
+    return vec4(m, line);
 }
 
 vec4 typing(vec4 under, vec4 c, vec2 p) {
@@ -182,7 +198,7 @@ vec4 typing(vec4 under, vec4 c, vec2 p) {
     if (abs(p.y - mid) > h * (float(MOST) + 1.0)) return under;
     float right = iResolution.x - PAD - 8.0, first = PAD + mod(iCurrentCursor.x - PAD, w);
     float edge = first + w * (floor((right - first) / w) - 1.0);
-    vec3 shown = mix(FR, TP, 0.35);                     // accent itself is needed to tell the cursor from letters
+    vec3 shown = QUIET ? MAIN : mix(FR, TP, 0.35);                     // accent itself is needed to tell the cursor from letters
 
     // How many rows of the box are above and below the cursor's?
     int up = 0, down = 0;
@@ -241,13 +257,14 @@ vec4 typing(vec4 under, vec4 c, vec2 p) {
             vec3 c = embers(p, lo, hi);
             under = mix(under, vec4(LIGHT ? mix(c, vec3(1.0), 0.92 * by) : c * (1.0 - 0.94 * by), 1.0), EMBERS * body * (1.0 - letter));
         }
-        under = mix(under, vec4(chasing(p, lo, hi), 1.0), 0.95 * line * (1.0 - letter));
+        if (FORM > 0) { vec4 o = outline(p, lo, hi, body, line); under = mix(under, vec4(o.rgb, 1.0), 0.95 * o.a * (1.0 - letter)); }
+        else under = mix(under, vec4(chasing(p, lo, hi), 1.0), 0.95 * line * (1.0 - letter));
     }
 
     // The cursor glows like a candle: three waves that never line up the same way.
     float t = 6.2831853 * iTime / BEAT;
     float flame = 0.60 * sin(t) + 0.28 * sin(t * 1.73 + 1.3) + 0.12 * sin(t * 3.91 + 0.7);
-    float glow = mix(DIMMEST, 1.0, 0.5 + 0.5 * flame);
+    float glow = QUIET ? 0.9 : mix(DIMMEST, 1.0, 0.5 + 0.5 * flame);
     vec2 in_ = p - vec2(iCurrentCursor.x, top);
     if (in_.x >= -2.0 && in_.y >= 0.0 && in_.x < w && in_.y < tall) {
         bool block = iCurrentCursor.z >= tall * 0.3, on = false;

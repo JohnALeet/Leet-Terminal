@@ -81,16 +81,18 @@ Connects to your computer.
 
 ## More wallpapers
 
-The package has 8. The add-on has 170 more, all drawn for this project. In the `Leet-Terminal` folder:
+The package has 20. The add-on has 144 more, all drawn for this project. In the `Leet-Terminal` folder:
 
 | Command | What you get | Download |
 | --- | --- | --- |
-| `./install.sh --wallpapers` | The 170 wallpapers, standing still | 8 MB |
-| `./install.sh --moving` | The same, and the moving versions (they move on a Mac) | 91 MB |
+| `./install.sh --wallpapers` | The 144 wallpapers, standing still | 7 MB |
+| `./install.sh --moving` | The same, and the moving versions (they move on a Mac) | 80 MB |
 
 - Run it again whenever you like. Lines you changed in the lists of wallpapers stay as they are, and one you took out stays out.
-- To take a wallpaper out, delete its line in `~/.config/ghostty/backgrounds/pictures.txt` (or `pictures-clean-dark.txt`, `pictures-clean-light.txt`, `pictures-leet.txt`).
+- To take a wallpaper out, delete its line in `~/.config/ghostty/backgrounds/pictures.txt` (or `pictures-clean-dark.txt`, `pictures-clean-light.txt`, `pictures-steel-dark.txt`, `pictures-steel-light.txt`, `pictures-leet.txt`).
 - For movement, also turn it on: `leet toggle motion`.
+
+![8 of the wallpapers in the package, and 12 of the 144 in the add-on](wallpapers.jpg)
 
 ## More than one computer
 
@@ -126,5 +128,18 @@ When a phone is on the list, its menu says so if the computer it needs is asleep
 | Cards and prompt buttons | yes | no | no |
 
 The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Windows 11. An iPhone connection and a second person's Mac are not yet tried.
+
+## Common problems
+
+`leet check` finds most of them and says what to do.
+
+| What you see | What to do |
+| --- | --- |
+| `command not found: leet` | Open a new terminal |
+| Squares for icons | `brew install --cask font-hack-nerd-font`, then reopen Ghostty |
+| No close buttons or tab menu | System Settings → Privacy & Security → Accessibility → turn on Ghostty, then reopen it |
+| "Skipped: install Apple's command line tools" | `xcode-select --install`, then `./install.sh` again |
+| Slow, warm, or a short battery life | `leet fast on`, or `leet fast max` |
+| *Edit* and *Delete* in Claude | They change the conversation, not your files |
 
 Back to the [README](../README.md).

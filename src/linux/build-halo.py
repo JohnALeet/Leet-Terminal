@@ -42,6 +42,7 @@ ty = r(ty, ("accent = p3(raw);", "accent = raw;"), ("most - least < 0.12", "most
     ("float bright = max(under.r, max(under.g, under.b)) / max(under.a, 0.01), grey = bright - min(under.r, min(under.g, under.b)) / max(under.a, 0.01);", "vec3 seen = eye(under.rgb); float bright = max(seen.r, max(seen.g, seen.b)), grey = bright - min(seen.r, min(seen.g, seen.b));"),
     ("under.rgb = LIGHT ? min(under.rgb, vec3(0.36 * under.a)) : under.rgb * clamp(", "under.rgb = lin(LIGHT ? min(seen, vec3(0.36)) : seen * clamp("), ("bright > 0.24 ? 3.6 : 1.0);", "bright > 0.24 ? 3.6 : 1.0));"),
     ("vec4(LIGHT ? vec3(1.0) : TINT * 0.45, 1.0)", "vec4(lin(LIGHT ? vec3(1.0) : TINT * 0.45), 1.0)"), ("vec4(EDGE * 0.85, 1.0)", "vec4(lin(EDGE * 0.85), 1.0)"),
+    ("vec4(o.rgb, 1.0)", "vec4(lin(o.rgb), 1.0)"),
     ("vec4(chasing(p, lo, hi), 1.0)", "vec4(lin(chasing(p, lo, hi)), 1.0)"),
     ("vec4(mix(TINT, shown, glow), 1.0)", "vec4(lin(mix(TINT, shown, glow)), 1.0)"), ("vec4(mix(TINT, word, letter), 1.0)", "vec4(lin(mix(TINT, word, letter)), 1.0)"), ("float k = max(word.r, max(word.g, word.b));", "word = eye(word); float k = max(word.r, max(word.g, word.b));"),
     ("vec4(mix(TINT, shown, max(0.8, glow)), 1.0)", "vec4(lin(mix(TINT, shown, max(0.8, glow))), 1.0)"))
