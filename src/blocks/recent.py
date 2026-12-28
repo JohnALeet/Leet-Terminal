@@ -331,9 +331,9 @@ def settings():
 
 def count(s):
     try:
-        return max(5, min(10, int(s.get("recent-count", 8))))
+        return max(5, min(10, int(s.get("recent-count", 9))))       # three rows of three
     except ValueError:
-        return 8
+        return 9
 
 def wrap(text, w, lines):
     """Text on at most so many lines; the last one ends in … if there was more."""
@@ -357,6 +357,11 @@ def tested(folder):
     return {"pass": " · ✓ tests", "fail": " · ✗ tests", "long": " · ✗ tests"}.get(finish.read(finish.file(os.path.realpath(folder))).get("state"), "")
 
 PLACE, TOTAL, FOLDERS = [""], [0], {}
+def quiet():
+    """The steel theme: a faint frame, the same one under the mouse, and the names. None in the other themes."""
+    import themes
+    return tuple("\x1b[%s38;2;%d;%d;%dm" % (b, *c) for b, c in (("", themes.GHOST), ("", themes.GLOW), ("1;", (200, 212, 222)))) if themes.minimal() else None
+
 def draw(cols, room, hot):
     """(text, rows used, [(row, first column, last column, command)]). Each chat is a little window.
     hot gets how each part looks under the mouse and without it, for tools.zsh."""
@@ -388,15 +393,22 @@ def draw(cols, room, hot):
     if not found:
         return "", 0, []
     each = min(cols // across, 74)
+    ghost = quiet()
     if PLACE[0]:
         title = f"{B}{clean(os.path.basename(PLACE[0])).replace('_', ' ')}: its chats{O}  "
-        lines, hits = [title + f"{G}All projects{O}  {D}click one to open it   ☆ keeps it here   × takes it off{O}"], []
+        title = f"{B}{cut(clean(os.path.basename(PLACE[0])).replace(chr(95), chr(32)) + ': its chats', max(8, cols - 16))}{O}  "
+        hint = "click one to open it   ☆ keeps it here   × takes it off"
+        lines, hits = [title + f"{G}All projects{O}" + (f"  {D}{hint}{O}" if width(re.sub(r"\x1b\[[0-9;]*m", "", title)) + 14 + width(hint) < cols else "")], []
         a = width(re.sub(r"\x1b\[[0-9;]*m", "", title))
         hits.append((0, a + 1, a + 12, "cd ~ && tools"))
         hot += [f"G 0 {a + 1} {a + 12} allp", f"H allp 0 {a + 1} \x1b[1;38;2;%d;%d;%dmAll projects{O}" % FRAME, f"C allp 0 {a + 1} {G}All projects{O}"]
     else:
         more_ = TOTAL[0] - len(found)
-        lines, hits = [f"{B}Your projects{O}  {D}click one to go on with it   ☆ keeps it here   × takes it off" + (f"   {more_} more: leet projects" if more_ > 0 else "") + O], []
+        says, end = "Your projects  ", f"{more_} more: /projects" if more_ > 0 else ""      # one row only: a second one would move every button
+        for t_ in ("click one to go on with it   ", "☆ keeps it here   × takes it off   "):
+            says += t_ if width(says + t_ + end) < cols else ""
+        says = cut(says + end, cols - 1)
+        lines, hits = [f"{B}{says[:13]}{O}{D}{says[13:]}{O}"], []
     for i in range(0, len(found), across):
         five = [""] * high
         for j, (t, ai, title, folder, said, command) in enumerate(found[i:i + across]):
@@ -404,6 +416,8 @@ def draw(cols, room, hot):
             mark = PROJECT[int(hashlib.md5(folder.encode()).hexdigest()[:4], 16) % len(PROJECT)]
             c = "\x1b[38;2;%d;%d;%dm" % mark
             ink = "\x1b[1;38;2;%d;%d;%dm" % tuple(v + (255 - v) // 3 for v in mark)      # the name keeps still
+            if ghost:                                        # steel: every frame the same faint line, the names bright
+                c, ink = ghost[0], ghost[2]
             whole = FOLDERS.get(id(found[i + j]), "")         # a card for a project, not for one chat
             place = "Home" if (whole or folder) == HOME else os.path.basename(whole or folder)
             id_ = pid(whole) if whole else ident(command)
@@ -414,8 +428,8 @@ def draw(cols, room, hot):
             body = ([] if PLACE[0] else [(B, cut(clean(title), w))]) + [(S, l) for l in wrap(about(ai, title, folder, id_), w, words_ + bool(PLACE[0]))]
             def window(lit):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
-                a, h, v, b, d, e = "┏━┃┓┗┛" if lit else "╭─│╮╰╯"
-                c_ = "\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else c
+                a, h, v, b, d, e = "┏━┃┓┗┛" if lit and not ghost else "╭─│╮╰╯"
+                c_ = (ghost[1] if ghost else "\x1b[1;38;2;%d;%d;%dm" % FRAME) if lit else c
                 foot = cut("▶ click to open" if lit else (f"{ai} · {blocks.ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {blocks.ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
@@ -497,9 +511,10 @@ def go_on(cols, hot):
     head = cut(f"▶ Continue: {clean(name)}", w - 3)
     what = cut(f"Next: {clean(facts['next'])}" if facts.get("next") else clean(title), w)
     foot = cut(f"{ai} · {blocks.ago(t)}" + (f" · {clean(title)}" if facts.get("next") else ""), w - 3)
+    ghost = quiet()
     def look(lit):
-        a, h, v, b, d, e = "┏━┃┓┗┛" if lit else "╭─│╮╰╯"
-        c = f"{O}\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else f"{O}\x1b[38;2;110;214;88m"
+        a, h, v, b, d, e = "┏━┃┓┗┛" if lit and not ghost else "╭─│╮╰╯"
+        c = O + ghost[1 if lit else 0] if ghost else f"{O}\x1b[1;38;2;%d;%d;%dm" % FRAME if lit else f"{O}\x1b[38;2;110;214;88m"
         return [f"{c}{a}{h} {G}{head}{c} " + h * max(0, w - width(head) - 1) + f"{b}{O}",
                 f"{c}{v}{O} {B if lit else S}{what}{O}{' ' * max(0, w - width(what))} {c}{v}{O}",
                 f"{c}{d}{h} {G if lit else D}{'click to go on with it' if lit else foot}{c} " + h * max(0, w - width("click to go on with it" if lit else foot) - 1) + f"{e}{O}"]
@@ -552,7 +567,7 @@ def menu(items, cols, first, hot, fancy):
     if each < 24:
         return "", 0, []
     left_cap, right_cap = ("\ue0b6", "\ue0b4") if fancy else (" ", " ")
-    pill, bg = max(width(n) for _, g in groups for n, _, _ in g) + (6 if fancy else 4), (34, 46, 40)
+    pill, bg = max(width(n) for _, g in groups for n, _, _ in g) + (7 if fancy else 5), (34, 46, 40)
     lines, hits, back = [], [], "48;2;%d;%d;%d" % bg
     def button(name, lit):
         colour = HOT if lit else bg
@@ -560,7 +575,7 @@ def menu(items, cols, first, hot, fancy):
         inner = "\x1b[0;1;38;2;17;17;17;48;2;%d;%d;%dm" % HOT if lit else "\x1b[0;1;38;2;214;226;212;" + back + "m"
         icon = (ICONS.get(name, "\uf111") + " ") if fancy else ""
         mark = "" if lit or not fancy else "\x1b[0;38;2;110;214;88;" + back + "m"
-        return f"{cap}{left_cap}{mark}{inner if lit else ''}{icon}{inner}{name:<{pill - 3 - width(icon)}}{cap}{right_cap}{O}"
+        return f"{cap}{left_cap}{mark}{inner if lit else ''}{icon}{inner}{'/' + name:<{pill - 3 - width(icon)}}{cap}{right_cap}{O}"
     for i in range(0, len(groups), across):
         row = groups[i:i + across]
         each = min(cols // across, 74) * (across if len(row) == 1 else 1)       # one alone takes the whole width
@@ -572,6 +587,8 @@ def menu(items, cols, first, hot, fancy):
             left, w = j * each, each - 5
             mark = PROJECT[(i + j + 3) % len(PROJECT)]
             c, ink = "\x1b[38;2;%d;%d;%dm" % mark, "\x1b[1;38;2;%d;%d;%dm" % tuple(v + (255 - v) // 3 for v in mark)
+            if quiet():
+                c, _, ink = quiet()
             top = f"{c}╭─ {O}{ink}{title}{O}{c} " + "─" * (w - width(title) - 1) + f"╮{O} "
             foot = lambda says="": f"{c}╰─ {O}{G}{says}{O}{c} " + "─" * (w - width(says) - 1) + f"╯{O} " if says else f"{c}╰" + "─" * (w + 2) + f"╯{O} "
             block[0] += top
@@ -591,115 +608,6 @@ def menu(items, cols, first, hot, fancy):
         lines += block
     return "\n".join(l.rstrip() for l in lines) + "\n", len(lines), hits
 
-def bare(cols, room, items, hot):
-    """The steel theme's page: words and space. Your last chat, a line for each project, the tools as plain words.
-    What the mouse is on turns bright, and says more; nothing else moves."""
-    import brief, recover
-    W_ = min(cols, 112)
-    lines, hits, pad = [], [], "  "
-    edge = "\x1b[38;2;150;175;195m"
-    def row(parts, key="", command="", lit=None):
-        """parts: [(style, words)]. With a command the whole line is a button; lit is how it looks under the mouse."""
-        y, text = len(lines), "".join(a + b + O for a, b in parts)
-        lines.append(pad + text)
-        if command:
-            hits.append((y, 1, W_ - 8, command))
-            hot.append(f"G {y} 1 {W_ - 8} {key}")
-            hot.append(f"H {key} {y} 1 {edge}▎{O} " + "".join(a + b + O for a, b in (lit or parts)))
-            hot.append(f"C {key} {y} 1 {pad}{text}")
-    def fit(text, w):
-        t = cut(clean(text), w)
-        return t + " " * (w - width(t))
-    ago = lambda t: re.sub(r" minutes?", " min", re.sub(r" hours?", " hr", blocks.ago(t)))
-    items = [i for i in items if not i.startswith("# ")] if len([i for i in items if i.startswith("# ")]) < 2 else items
-    names = [i.split("|", 2) for i in items if not i.startswith("# ")]
-    # ---- the tools need this many rows: they come first, the projects get what is left
-    cell = max([width(n) for n, _, _ in names] or [8]) + 3
-    per = max(1, (W_ - 4) // cell)
-    groups = []
-    for i in items:
-        if i.startswith("# "):
-            groups.append((i[2:], []))
-        else:
-            if not groups:
-                groups.append(("", []))
-            groups[-1][1].append(i.split("|", 2))
-    groups = [g for g in groups if g[1]]
-    need = sum(-(-len(g) // per) + bool(t) for t, g in groups) + 1
-    left = room - need
-    place, off, stars, open_ = here(), hidden(), pinned(), recover.claudes()
-    all_ = sessions(150)
-    mine = [r for r in all_ if place and home_of(r[3]) == place]
-    if mine:
-        rows = [(None, r) for r in mine if ident(r[5]) not in off]
-    else:
-        rows = [(k, r) for k, r in by_project(all_) if pid(k) not in off]
-    rows.sort(key=lambda kr: not (pid(kr[0]) in stars if kr[0] else ident(kr[1][5]) in stars))
-    if left >= 6 and settings().get("continue", "on") == "on":
-        r = next((r for r in (mine or all_) if ident(r[5]) not in open_), None)
-        if r:
-            facts = brief.of(r)
-            next_ = "" if facts["next"].startswith("Not written down") else facts["next"]
-            name = "Home" if home_of(r[3]) == HOME else os.path.basename(home_of(r[3])).replace("_", " ")
-            go = f"cd {shlex.quote(r[3])} && {r[5]}"
-            lines.append("")
-            a, b = cut(clean(name), max(8, min(30, W_ - 38))), cut(clean(next_ or r[2]), max(10, W_ - 16))
-            row([(S, "Continue  "), (B, a), (D, f"   {r[1]}, {ago(r[0])}")], "goon", go, [(B, "Continue  " + a), (S, f"   {r[1]}, {ago(r[0])}")])
-            row([(D, "          "), (S, b)], "goon", go, [(D, "          "), (B, b)])
-            left -= 4
-        lines.append("")
-    n = min(count(settings()), max(0, left - 2), len(rows))
-    if n > 0 and settings().get("recent", "on") == "on":
-        wide = min(26, max(14, W_ // 4))
-        if mine:                                           # one project's chats, and the way back to all projects
-            name = cut(clean(os.path.basename(place)).replace("_", " "), 40)
-            row([(B, name), (D, "   all projects")], "allp", "cd ~ && tools", [(B, name), (S, "   all projects")])
-            n = min(n, max(1, left - 3))
-        for k, r in rows[:n]:
-            t, ai, title, folder, said, command = r
-            id_ = pid(k) if k else ident(command)
-            star = id_ in stars
-            name = title if not k else "Home" if k == HOME else os.path.basename(k).replace("_", " ")
-            w1 = wide if k else W_ - 32
-            w2 = W_ - 12 - wide - 20 if k else 0
-            says = title if ai else "no chat yet"
-            more_ = ""
-            if k and ai and w2 > 12:
-                nx = brief.of(r)["next"]
-                more_ = "" if nx.startswith("Not written down") else "Next: " + nx
-            foot = fit(f"{ai}, {ago(t)}" if ai else ago(t), 18)
-            y = len(lines)
-            body = [(S, fit(name, w1) + " ")] + ([(D, fit(says, w2) + " ")] if w2 > 12 else [])
-            on = [(B, fit(name, w1) + " ")] + ([(S, fit(more_ or says, w2) + " ")] if w2 > 12 else [])
-            row(body + [(D, foot)], f"p{y}", f"cd {shlex.quote(folder)} && {command}", on + [(S, foot)])
-            at = 3 + sum(width(b) for _, b in body) + 18 + 1
-            if at + 5 < cols:                                # its star and × show only as much as they must
-                lines[-1] += f" {(AMBER if star else D)}{'★' if star else '☆'}{O}  {D}×{O}"
-                hits[-1] = (y, 1, at - 1, hits[-1][3])
-                hot[-3] = f"G {y} 1 {at - 1} p{y}"
-                for x, sign, does, c in ((at + 1, "★" if star else "☆", "pin", AMBER if star else D), (at + 4, "×", "hide", D)):
-                    hits.append((y, x - 1, x + 1, f"leet recent {does} {id_}"))
-                    hot.extend([f"G {y} {x - 1} {x + 1} p{y}{does}", f"H p{y}{does} {y} {x} {B}{sign}{O}", f"C p{y}{does} {y} {x} {c}{sign}{O}"])
-        lines.append("")
-    # ---- the tools; what one does shows on the line below them
-    says_at = len(lines) + need - 1
-    for t, g in groups:
-        if t and len(groups) > 1:
-            lines.append(f"{pad}{D}{t}{O}")
-        for i in range(0, len(g), per):
-            y, text = len(lines), pad
-            for j, (name, about_, command) in enumerate(g[i:i + per]):
-                x, key = 3 + j * cell, f"t{y}.{j}"
-                text += f"{S}{name}{O}" + " " * (cell - width(name))
-                about_ = cut(about_.split(" -- ")[-1], W_ - 4)
-                hits.append((y, x, x + width(name), command))
-                hot += [f"G {y} {x} {x + width(name)} {key}", f"H {key} {y} {x} {B}\x1b[4m{name}{O}", f"C {key} {y} {x} {S}{name}{O}",
-                        f"H {key} {says_at} 3 {D}{about_}{O}", f"C {key} {says_at} 1 \x1b[K"]
-            lines.append(text)
-    while len(lines) <= says_at and groups:
-        lines.append("")
-    return "\n".join(l.rstrip() for l in lines) + "\n", len(lines), hits
-
 def main():
     cols, room, where = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     items = [l for l in sys.stdin.read().split("\n") if l] if len(sys.argv) > 4 else []       # the tools, from tools.zsh
@@ -707,19 +615,6 @@ def main():
     need = menu(items, cols, 0, [], fancy)[1] if items else 0
     hot, out, rows, hits = [], "", 0, []
     top, high, above = cut_off(cols, hot)
-    import themes
-    if themes.minimal() and cols >= 40 and items:
-        late = []
-        try:
-            out, rows, hits = bare(cols, room - high, items, late)
-        except Exception:                                  # then the other page: never keep the start page from opening
-            rows = 0
-        if rows:
-            for l in late:
-                kind, a, b = l.split(" ", 2)
-                hot.append(f"G {int(a) + high} {b}" if kind == "G" else f"{kind} {a} {int(b.split(' ', 1)[0]) + high} {b.split(' ', 1)[1]}")
-            return finish_page(where, top + out, rows + high, above + [(y + high, a, b, c) for y, a, b, c in hits], hot)
-        out, rows, hits = "", 0, []
     if not high and room - need >= 3 and settings().get("continue", "on") == "on":
         top, high, above = go_on(cols, hot)
     with contextlib.suppress(Exception):                   # jobs that were waiting when the computer was restarted
@@ -735,6 +630,11 @@ def main():
     if items:
         more, n, h = menu(items, cols, rows, hot, fancy)
         out, rows, hits = out + more, rows + n, hits + h
+    late_cards(out, high, cols, hot)
+    finish_page(where, out, rows, hits, hot)
+
+def late_cards(out, high, cols, hot):
+    """What a project button says beside it when you point at it."""
     if CARDS and settings().get("context", "on") == "on":
         try:
             cards(out, high, cols, hot)
@@ -743,7 +643,6 @@ def main():
                 subprocess.Popen([sys.executable, HERE + "/brief.py", "fill"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except Exception:                                  # the page itself matters more
             pass
-    finish_page(where, out, rows, hits, hot)
 
 def finish_page(where, out, rows, hits, hot):
     with open(where, "w") as f:

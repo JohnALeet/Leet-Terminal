@@ -44,9 +44,9 @@ def click_tool(x, y):
             ask("send-keys", "-t", p, "C-u")
             ask("send-keys", "-t", p, "leet recover " + cut[1], "Enter")
             return
-        short = line.split() and all(w in TOOLS for w in line.split())
+        short = line.split() and all(w.lstrip("/") in TOOLS for w in line.split())
         for name, does in TOOLS.items():
-            m = re.search(rf"(?:^| ){re.escape(name)}(?= |$)" if short else rf"(?:^| ){re.escape(name)} +{re.escape(does[:12])}", line)
+            m = re.search(rf"(?:^| )/?{re.escape(name)}(?= |$)" if short else rf"(?:^| )/?{re.escape(name)} +{re.escape(does[:12])}", line)
             if m and m.start() <= col < m.start() + (11 if short else 38):
                 break
         else:

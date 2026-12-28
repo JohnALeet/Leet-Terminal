@@ -38,3 +38,6 @@ fi; unset _room
 
 # The clickable list at the top of a new terminal
 [[ -r ~/.config/ghostty/tools.zsh ]] && source ~/.config/ghostty/tools.zsh
+
+# "/" lists every command
+[[ -r ~/.local/share/leet-blocks/slash.zsh ]] && source ~/.local/share/leet-blocks/slash.zsh

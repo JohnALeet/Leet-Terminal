@@ -998,7 +998,7 @@ class Settings(Page):
         group("Let a small Claude model write the explanations", "One short question after each answer; it uses a little of your Claude limit. Off: only what your computer can tell.", [("On", ("context-ai", "on"), ai == "on" and c == "on"), ("Off", ("context-ai", "off"), ai != "on" or c != "on")])
         pb = s.get("prompt-buttons", "on")
         group("Buttons under your last prompt in Claude", "Stop, steer, go on, edit or delete it.", [("On", ("prompt-buttons", "on"), pb == "on"), ("Off", ("prompt-buttons", "off"), pb != "on")])
-        rec, many = s.get("recent", "on"), s.get("recent-count", "8")
+        rec, many = s.get("recent", "on"), s.get("recent-count", "9")
         group("Your last chats in every new terminal", "With any AI, and what each was for. Click one to go back into it; × takes it off the list.", [("On", ("recent", "on"), rec == "on"), ("Off", ("recent", "off"), rec != "on"), ("Bring back the ones I took off", ("unhide",), False)])
         group("How many chats", "Fewer are shown when the window is small.", [(str(n), ("recent-count", str(n)), str(n) == many) for n in range(5, 11)])
         group("Blocks: where they open, how big, and locks", "For example the browser always on the right half, or processes always bottom left.", [("Choose the shape", ("layout",), False)])

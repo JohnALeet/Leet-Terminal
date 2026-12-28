@@ -98,7 +98,7 @@ _tools_draw() {
   command rm -f $map $map.hot; over=${over:-0}
   local out="" row=$over; _tools_at=($above)
   if (( ! over )); then                               # no Python here, or a very narrow block: the names only
-    for item in $_show; do [[ $item == \#* ]] || out+="$g${item%%|*}$o  "; done; out+=$'\n'; (( row += $#out / COLUMNS + 1 ))
+    for item in $_show; do [[ $item == \#* ]] || out+="$g/${item%%|*}$o  "; done; out+=$'\n'; (( row += $#out / COLUMNS + 1 ))
   fi
   local foot="Point at a button to see what it does, click it, or type as usual."
   (( $#foot >= COLUMNS )) && foot="Click a button, or type as usual."

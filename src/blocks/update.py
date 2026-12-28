@@ -62,7 +62,7 @@ def tree(kind):
                 if ".before" not in f and not f.endswith((".pyc", ".log", ".bak")) and f != ".DS_Store":
                     p = os.path.join(d, f)
                     add(there + "/" + os.path.relpath(p, here), p, os.access(p, os.X_OK))
-    for p in glob.glob(B + "*.py") + [B + "above.applescript"]:
+    for p in glob.glob(B + "*.py") + [B + f for f in ("above.applescript", "slash.txt", "slash.zsh", "slash.bash")]:
         add(".local/share/leet-blocks/" + os.path.basename(p), p, os.access(p, os.X_OK))
     if kind == "phone":
         return t
@@ -346,13 +346,13 @@ elseif($A.do -eq 'apply'){
   $i=0; foreach($w in $wt){ if(Test-Path $w){ Copy-Item $w "$u\terminal$i.json" }; $i++ }; if(Test-Path $lnk){ Copy-Item $lnk "$u\Ghostty.lnk" }
   $reg=@(); foreach($k in $keys){ $x=Get-Raw $k; $reg+=@{k=$k;v=$(if($x){$x.v}else{$null});t=$(if($x){$x.t}else{'String'})} }; [IO.File]::WriteAllText("$u\registry.json",($reg|ConvertTo-Json -Depth 4),$utf); $said+="undo copy: $($A.stamp)"
   if((Test-Path $old) -and !(Test-Path $new)){ try{ Rename-Item $old $new; [void](New-Item -ItemType Junction -Path $old -Target $new) }catch{ Copy-Item $old $new -Recurse -Force; $said+='the old folder is in use, so it stays beside the new one' } }
-  foreach($f in $A.data.PSObject.Properties){ $b=[Convert]::FromBase64String($f.Value); $p=$(if($f.Name -eq 'pick.cs'){"$new\src\pick.cs"}else{"$new\bin\$($f.Name)"}); $was=Sha $p; [IO.File]::WriteAllBytes($p,$b)
-    if($f.Name -eq 'pick.cs' -and $was -ne (Sha $p)){ $c="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $o=& $c /nologo /out:"$new\src\pick-new.exe" $p 2>&1; if($LASTEXITCODE){ $bad+="pick.cs: $o" } else { try{ Move-Item "$new\src\pick-new.exe" "$new\bin\pick.exe" -Force }catch{ $said+='the clickable list is open; it changes at the next update' } } } }
+  foreach($f in $A.data.PSObject.Properties){ $b=[Convert]::FromBase64String($f.Value); $p=$(if($f.Name -like '*.cs'){"$new\src\$($f.Name)"}else{"$new\bin\$($f.Name)"}); $was=Sha $p; [IO.File]::WriteAllBytes($p,$b)
+    $exe=$f.Name -replace '\.cs$','.exe'; if($f.Name -like '*.cs' -and ($was -ne (Sha $p) -or !(Test-Path "$new\bin\$exe"))){ $c="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $o=& $c /nologo /out:"$new\src\new-$exe" $p 2>&1; if($LASTEXITCODE){ $bad+="$($f.Name): $o" } else { try{ Move-Item "$new\src\new-$exe" "$new\bin\$exe" -Force }catch{ $said+="$exe is in use; it changes at the next update" } } } }
   foreach($k in $keys[0..1]){ $x=Get-Raw $k; if($x -and $x.v -match 'GhosttyWave'){ Set-Raw $k ($x.v -replace 'GhosttyWave','LeetTerminal') $x.t } }
   foreach($w in $wt){ if(Test-Path $w){ $s=[IO.File]::ReadAllText($w); $t=$s.Replace('.local/bin/wave-shell','.local/bin/leet-shell').Replace('GhosttyWave','LeetTerminal'); $m=[regex]::Match($t,'"guid"\s*:\s*"(\{[^"]+\})"[^{}]*"name"\s*:\s*"Leet Terminal"'); if($m.Success){ $t=[regex]::Replace($t,'("defaultProfile"\s*:\s*")[^"]*','${1}'+$m.Groups[1].Value) }; if($t -ne $s){ [IO.File]::WriteAllText($w,$t,$utf) } } }
   if(Test-Path $wt[0]){ $d=Get-Raw $keys[3]; if(!$d -or $d.v -match '^\{0{8}-'){ Set-Raw $keys[2] '{2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}' 'String'; Set-Raw $keys[3] '{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}' 'String'; $said+='Windows Terminal, with the Leet Terminal profile, is now the default' } }
   if(Test-Path $lnk){ $q=(New-Object -ComObject WScript.Shell).CreateShortcut($lnk); if($q.Arguments -match 'ghostty-wave' -or $q.IconLocation -match 'GhosttyWave'){ $q.Arguments=$q.Arguments -replace 'ghostty-wave','ghostty-leet'; $q.IconLocation=$q.IconLocation -replace 'GhosttyWave','LeetTerminal'; $q.Save() } }
-  foreach($f in $A.files.PSObject.Properties){ $p=$(if($f.Name -eq 'pick.cs'){"$new\src\pick.cs"}else{"$new\bin\$($f.Name)"}); if((Sha $p) -ne $f.Value){ $bad+="not the same as here: $($f.Name)" } }
+  foreach($f in $A.files.PSObject.Properties){ $p=$(if($f.Name -like '*.cs'){"$new\src\$($f.Name)"}else{"$new\bin\$($f.Name)"}); if((Sha $p) -ne $f.Value){ $bad+="not the same as here: $($f.Name)" } }
   if(!$bad){ [IO.File]::WriteAllText("$new\version.txt",$A.version,$utf); $said+="version $($A.version)" }; $r=@{said=$said;bad=$bad}
 }
 elseif($A.do -eq 'look'){
@@ -385,9 +385,9 @@ def call(name, host, kind, do, wait=120, /, **more):
     if kind == "windows":
         if TEST:
             raise Away("the pretend computers have no Windows")
-        start = "$b=New-Object Text.StringBuilder; while(($l=[Console]::In.ReadLine()) -ne $null -and $l -ne '#LEET-END#'){ [void]$b.AppendLine($l) }; & ([scriptblock]::Create($b.ToString()))"      # not until the end of the input: Windows sometimes never says that it ended
-        cmd = ["powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + base64.b64encode(start.encode("utf-16le")).decode()]
-        program = f"$ASKED='{asked}'\n" + WINDOWS + "\n#LEET-END#\n"
+        # as a file: Windows' PowerShell hangs when more than about 8 KB comes through the connection's input
+        cmd = ["powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .leet-update.ps1 & del .leet-update.ps1"]
+        program = f"$ASKED='{asked}'\n" + WINDOWS + "\n"
     else:
         cmd = [{"mac": "/usr/bin/python3 -", "linux": "python3 -", "phone": "python -", "wsl": "wsl -d Ubuntu --cd ~ -- python3 -"}[kind]]
         program = f"ASKED = {asked!r}\n" + THERE
@@ -397,6 +397,14 @@ def call(name, host, kind, do, wait=120, /, **more):
         allowed(name, host)                                # asked again at every step: no way round it
         full = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=10", host] + cmd
     try:
+        if kind == "windows":
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".ps1") as t:
+                t.write(program.encode("utf-8-sig")); t.flush()      # the mark at the start tells PowerShell it is UTF-8
+                r = subprocess.run(["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", t.name, host + ":.leet-update.ps1"], capture_output=True, timeout=60)
+            if r.returncode:
+                raise Away((r.stderr.decode("utf-8", "replace").strip().split("\n") or [""])[-1][:160] or "it does not answer")
+            program = ""
         r = subprocess.run(full, input=program.encode(), capture_output=True, timeout=wait, env=env)
     except subprocess.TimeoutExpired:
         raise Away("no answer in time")
@@ -457,8 +465,8 @@ def update(name, host, kind, say, dry=False, ver=""):
         allowed(name, host)
     if kind == "windows":
         files = {os.path.basename(p): open(p, "rb").read() for p in glob.glob(G + "windows/*") if ".before" not in p}
-        there = call(name, host, kind, "facts", 40, files=[f for f in files if f != "pick.cs"])
-        diff = [f for f, b in files.items() if f == "pick.cs" and not there["renamed"] or f != "pick.cs" and there["files"].get(f) != hashlib.sha256(b).hexdigest()]
+        there = call(name, host, kind, "facts", 40, files=[f for f in files if not f.endswith(".cs")])
+        diff = [f for f, b in files.items() if f.endswith(".cs") and not there["renamed"] or not f.endswith(".cs") and there["files"].get(f) != hashlib.sha256(b).hexdigest()]
         say(f"{len(diff)} of {len(files)} commands differ" + ("" if there["renamed"] else "; the folder GhosttyWave becomes LeetTerminal") + ("; Windows Terminal becomes the default terminal" if there["terminal"][:9] in ("", "{00000000"[:9]) else ""))
         if dry:
             return True

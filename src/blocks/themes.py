@@ -116,10 +116,15 @@ MARKS = {";".join(map(str, c)) for c in PROJECT + [FRAME, HOT, TILE]}
 MOVES = sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty" and not os.environ.get("TMUX")
 
 def minimal():
-    """The steel theme has a layout of its own: words and space, no boxes."""
+    """The steel theme: faint frames on the start page, and only words on the tool bar."""
     return now().startswith("steel")
 
 _made = {}
+GHOST, GLOW = (84, 98, 110), (85, 98, 110)               # steel: the frames on the start page, hardly there until the mouse is on one
+
+STEEL = {GHOST: ("50;58;66", "204;211;218"), GLOW: ("136;158;176", "92;120;142"),      # (dark, light)
+         (34, 46, 40): ("33;38;44", "222;227;232"), HOT: ("136;158;176", "68;96;120"), (17, 17, 17): ("16;19;23", "250;251;252")}      # a tool's button, the one under the mouse, and the words on that
+
 def shade(m):
     """One colour of a block, as it is in the pixel-dark look, in the look in use."""
     if MOVES and not minimal() and ";".join(m.group(2, 3, 4)) in MARKS:
@@ -137,6 +142,9 @@ def shade(m):
                 h, s = 0.63, s * 0.35                      # greys with no green in them
             elif green:
                 h, s = 0.585, max(s, 0.85) if m[1] == "38" else min(s, 0.6)
+        if name == "steel" and tuple(map(int, m.group(2, 3, 4))) in STEEL:
+            _made[m[0]] = f"{m[1]};2;" + STEEL[tuple(map(int, m.group(2, 3, 4)))][mode == "light"]
+            return _made[m[0]]
         if name == "steel":                                 # one steel hue; what should be seen is a muted, warm one
             if green or s < 0.25 or 0.45 <= h < 0.95:
                 h, s = 0.575, min(s, 0.6) * (0.35 if green or s >= 0.25 else 0.15)

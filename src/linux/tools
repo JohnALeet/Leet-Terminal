@@ -55,10 +55,10 @@ per, out = max(1, min(3, cols // 38)), []
 for title, items in groups:
     out.append(H + title + O)
     for i in range(0, len(items), per):
-        out.append("".join(f" {G}{n:<{10 if ghostty else 13}}{S}{d:<27}{O}" for n, d in items[i:i + per]))
+        out.append("".join(f" {G}{'/' + n:<{11 if ghostty else 14}}{S}{d:<26}{O}" for n, d in items[i:i + per]))
 if len(out) + 3 > rows or cols < 38:                       # a small block: names only
     names, per = [n for _, items in groups for n, _ in items], max(1, cols // 11)
-    out = ["".join(f" {G}{n:<10}{O}" for n in names[i:i + per]) for i in range(0, len(names), per)]
+    out = ["".join(f" {G}{'/' + n:<10}{O}" for n in names[i:i + per]) for i in range(0, len(names), per)]
 A = "\x1b[1;38;2;245;196;70m"
 try:                                                       # chats that were cut off come first
     sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))

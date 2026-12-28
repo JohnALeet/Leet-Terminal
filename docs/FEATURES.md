@@ -84,6 +84,8 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Feature | How |
 | --- | --- |
 | Test every button, key, page and computer | `leet check` |
+| Every command, with what it does; type on to narrow the list. Works with more words too: `/box lamplight` | `/` at the prompt |
+| Show 5 to 10 projects in a new terminal; 9 at first | `leet recent 9` |
 | Reload the theme, text box, buttons, bar and menus. Chats and programs go on | `Cmd R`, or `leet reload` |
 | Update your other computers, or give them the same look | `leet update`, `leet update look` |
 | Reading mode: calmer, without the moving parts | `Cmd Opt R` |

@@ -28,6 +28,8 @@ on macOS, and with tmux on Linux and Windows.
   leet background next|previous
                     change the background picture
 
+  /                 at the prompt: every command; type on to narrow the list, as in /leet
+
 Every day
   leet today        everything done today, where each project stands, and what is next
   leet search WORDS everything said in every chat, with any AI; pick one to go back into it
@@ -809,6 +811,19 @@ FOCUSED = '''on run argv
   end tell
 end run'''
 
+def plate(name, calls, wide, p, lit, lifted, nav):
+    """A steel button on the bar, p rows high: a faint plate with two opposite corners cut off, that catch a little light."""
+    ink = (240, 190, 90) if lifted or calls else (245, 247, 250) if lit else (120, 130, 140) if nav else (178, 188, 196)
+    line = "38;2;240;190;90" if lifted else "38;2;%d;%d;%d" % (themes().GLOW if lit else themes().GHOST)
+    cut = "38;2;240;190;90" if lifted else "38;2;245;247;250" if lit else "38;2;120;140;155"
+    text = (name + (f"  {calls}" if calls else ""))[:max(1, wide - 4)]
+    word = f"\x1b[0;{'1;' if lit else ''}38;2;{ink[0]};{ink[1]};{ink[2]}m{text:<{max(1, wide - 4)}}"
+    middle = f"\x1b[0;{line}m│ {word}\x1b[0;{line}m │"
+    if p < 3:                                              # no room for a whole plate: its two sides
+        return [middle] + [" " * wide] * (p - 1)
+    flat = "─" * (wide - 2)                                # the cut corners are drawn from the middle of one side to the next
+    return [f"\x1b[0;{line}m╭{flat}\x1b[{cut}m\U0001fba2", middle, f"\x1b[0;{cut}m\U0001fba1\x1b[{line}m{flat}╯"] + [" " * wide] * (p - 3)
+
 def bar():
     me = os.ttyname(0)
     look = themes()
@@ -947,12 +962,9 @@ def bar():
                 for y, line in enumerate(widgets.button(dress[0], i, words, wide, p, now % 100000, lit, down, bool(calls), lifted)):
                     s += f"\x1b[{top + y};{left}H{line}"
                 continue
-            if bare[0]:                                         # steel: only the words; a thin line marks the one under the mouse
-                ink = (240, 190, 90) if lifted or calls else (245, 247, 250) if lit else (120, 130, 140) if nav else (178, 188, 196)
-                for y in range(p):
-                    text = f"{name}" + (f"  {calls}" if calls else "") if y == (p - 1) // 2 else ""
-                    bar_ = "▎" if (lit or lifted) and y == (p - 1) // 2 else " "
-                    s += f"\x1b[{top + y};{left}H\x1b[0;38;2;150;175;195m {bar_}\x1b[{'1;' if lit else ''}38;2;{ink[0]};{ink[1]};{ink[2]}m{text:<{max(0, wide - 2)}}\x1b[0m"
+            if bare[0]:                                         # steel: a word on a faint plate
+                for y, line in enumerate(plate(name, calls, wide, p, lit, lifted, nav)):
+                    s += f"\x1b[0m\x1b[{top + y};{left}H{line}\x1b[0m"
                 continue
             def tile(x):                                        # the glass inside the frame
                 if lifted:                                      # the one you are moving
@@ -1736,7 +1748,7 @@ def main():
             elif want:
                 sys.exit("leet: say on, off, or how many chats, from 5 to 10")
             now = settings()
-            print(f"New terminals show your last {now.get('recent-count', '8')} chats." if now.get("recent", "on") == "on" else "New terminals don't show your last chats.")
+            print(f"New terminals show your last {now.get('recent-count', '9')} chats." if now.get("recent", "on") == "on" else "New terminals don't show your last chats.")
         elif cmd == "tabs" and sys.argv[2:3] and sys.argv[2] in ("on", "off", "buttons-on", "buttons-off"):
             name, on = ("tab-buttons", sys.argv[2][8:]) if sys.argv[2].startswith("buttons") else ("tabs", sys.argv[2])
             save_setting(name, on)
@@ -1883,7 +1895,7 @@ def main():
         elif cmd in COMMANDS or cmd in ("terminal", "connect", "picture"):
             open_block(cmd, my_tty(), " ".join(sys.argv[2:]))
         else:
-            print(__doc__.strip())
+            print(re.sub(r"(?m)^  leet", "  /leet", __doc__.strip()))
     except (KeyboardInterrupt, EOFError):
         pass
     except (RuntimeError, OSError) as e:

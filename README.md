@@ -4,11 +4,12 @@
 
 ![Leet Terminal: your projects, the tools and the tool bar](docs/hero.jpg)
 
-A new terminal opens on your projects: what each one is, where you stopped, and what comes next. One click and you are back in.
+A new terminal opens on your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
 It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal. No account, no tracking.
 
 ## What it does
 
+- **Type `/` to see every command** and what it does. Keep typing to narrow the list, or run one straight away: `/theme steel`.
 - **Continue.** One click goes back into your last chat. Search every chat, or get back one that was cut off.
 - **Every AI agent in one place.** A notification says when one needs you.
 - **A job queue.** Claude works through your list when your limit has room.
@@ -22,7 +23,7 @@ It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [G
 
 Pixel, Clean, Leet and **Steel**, the minimal one. Try it for a minute with `leet theme try steel`.
 
-![The Steel theme, dark and light](docs/steel.jpg)
+![The Steel theme: nine projects, the tools and the tool bar](docs/steel.jpg)
 
 <sub>The pictures are illustrations, and the projects in them are invented.</sub>
 

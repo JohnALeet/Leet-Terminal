@@ -6,3 +6,4 @@ fi
 if [[ $- == *i* ]] && [ -t 1 ] && [ -z "$BASH_EXECUTION_STRING" ] && [ "$TERM" != dumb ] && [ "$_TOOLS_SHOWN" != "$(tty)" ]; then
   export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools
 fi
+[ -r ~/.local/share/leet-blocks/slash.bash ] && . ~/.local/share/leet-blocks/slash.bash   # "/" lists every command

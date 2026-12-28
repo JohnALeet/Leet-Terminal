@@ -1,0 +1,96 @@
+# What "/" shows at the prompt: marks|command|what it does. The tools of the start page are added by slash.zsh and slash.bash.
+# Marks: m only on a Mac, p on the phone as well, f needs a word from you: Enter puts it in the line and waits, - none.
+-|tools|Show the start page's buttons again
+-|why|Explain the last command that failed
+-|leet bar|Open or close the widget bar
+p|leet menu|Back to the main menu, in this terminal
+p|leet reload|Load everything afresh; your chats go on (Cmd R)
+p|leet continue|Go on with your last chat, here
+-|leet last|Back into the chat you left last
+p|leet recover|Back into a chat that was cut off, with your unsent words
+p|leet resume|Pick an earlier chat and go on with it
+p|leet today|What was done today, and what is next
+f|leet search|Search everything said in every chat: leet search WORDS
+-|leet find|Find anything: chats, projects, files, notes, commands
+p|leet requests|Your list of ideas for later
+f|leet ask|Add an idea to that list: leet ask "WORDS"
+p|leet queue|Jobs Claude does by itself when your limit has room
+p|leet agents|The AI agents at work, and what they do
+m|leet agents-panel|The same in a small panel over every window; again to close
+-|leet summary|What an AI just did
+-|leet review|What an AI changed in your files
+-|leet undo|Put an AI's changes back
+-|leet prompts|Your saved prompts
+-|leet handover|Give a chat to another AI
+-|leet projects|Open a project with its layout
+-|leet tests|How the tests went
+-|leet tests on|Run a project's tests each time an AI finishes
+-|leet tests off|Stop doing that
+-|leet tests run|Run this project's tests now
+p|leet terminal|Open another terminal beside this one
+p|leet files|Browse files
+p|leet web|Open a web page in a block
+-|leet browser|Choose the browser for web pages
+p|leet ai|Open an AI chat in a block
+p|leet usage|Claude limits and tokens
+p|leet notes|Your notes
+p|leet attach|Attach files, pictures, notes or the clipboard
+p|leet git|See changes, commit, push
+p|leet computers|Your computers: open one, send files
+p|leet sysinfo|Processor, memory, network
+p|leet processes|What is running
+-|leet settings|All settings
+-|leet layout|Where each block opens, how big, and which are locked
+-|leet reset|Put the bar's buttons back in their first order
+-|leet keys|Every shortcut key
+-|leet theme|Which theme is in use, and how to change it
+-|leet theme pixel|Theme: pixel art
+-|leet theme clean|Theme: clean
+-|leet theme leet|Theme: leet
+-|leet theme steel|Theme: steel
+-|leet theme dark|Dark colours
+-|leet theme light|Light colours
+-|leet theme auto|Dark or light, as the computer is
+f|leet theme save|Keep the look you have now: leet theme save NAME
+f|leet theme forget|Remove a look you kept: leet theme forget NAME
+-|leet box|Steel's text boxes: see them all
+f|leet box shape|Change that box's shape: leet box shape NAME
+f|leet box colour|Change that box's colour: leet box colour NAME
+-|leet textbox|The text box's effects and colours: see them all
+f|leet textbox effect|Choose one: leet textbox effect NAME
+-|leet widgets|How the bar's buttons look: effect, border, letters, colour
+-|leet scheme auto|Colours from each wallpaper
+-|leet scheme theme|Always the theme's own colours
+-|leet glow up|A stronger effect in the text box
+-|leet glow down|A weaker effect in the text box
+-|leet glow reset|The effect as it was at first
+-|leet background next|The next wallpaper
+-|leet background previous|The wallpaper before
+p|leet picture|Another wallpaper
+f|leet kind|Only one kind of wallpaper: leet kind NAME; again for all
+f|leet wallpapers|Several kinds of wallpaper: leet wallpapers NAME NAME, or all
+-|leet reading|Reading mode, on or off
+-|leet fast|What fast mode is doing now
+-|leet fast on|Quicker, and saves power
+-|leet fast off|Everything moves again
+-|leet fast battery|Fast mode by itself when the battery is low
+-|leet fast never|Never fast mode by itself
+-|leet fast max|The longest battery life: everything rests
+-|leet fast normal|No longer the longest battery life
+-|leet menu simple|A short list of tools in new terminals
+-|leet menu full|Every tool in new terminals
+-|leet start on|New windows open with the widget bar
+-|leet start off|New windows open without it
+f|leet recent|How many projects a new terminal shows: leet recent 9 (5 to 10)
+-|leet recent on|Show your last chats in new terminals
+-|leet recent off|Don't show them
+m|leet tabs on|Buttons and menu on the title bar
+m|leet tabs off|No buttons and menu on the title bar
+-|leet context on|Explaining cards in Claude
+-|leet context off|No explaining cards in Claude
+-|leet check|Test every button, key, page and computer
+-|leet check --fix|The same, and repair what it can
+-|leet update --dry|What an update of your other computers would change
+-|leet update|Bring your other computers up to date
+f|leet update back|Undo that on one computer: leet update back NAME
+-|leet help|All of this as one page
