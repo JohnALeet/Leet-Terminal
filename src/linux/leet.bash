@@ -12,4 +12,9 @@ if [[ $- == *i* && -n $TMUX && -n $TMUX_PANE ]]; then       # the list is drawn 
   bind -x '"\e[9103~": _leet_again'
   PS0+='$(command rm -f "$_leet_live.live")'
 fi
+if [[ $- == *i* ]]; then                                   # why: what went wrong with the last command
+  _leet_was() { _leet_status=$?; local l; l=$(HISTTIMEFORMAT= history 1); l=${l#*[0-9]  }; [[ $l == why* ]] || _leet_last=$l; return $_leet_status; }
+  if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then PROMPT_COMMAND=(_leet_was "${PROMPT_COMMAND[@]}"); else PROMPT_COMMAND="_leet_was${PROMPT_COMMAND:+; $PROMPT_COMMAND}"; fi
+  why() { WHY_COMMAND=${*:-$_leet_last} WHY_STATUS=$_leet_status python3 ~/.local/share/leet-blocks/why.py; }
+fi
 [ -r ~/.local/share/leet-blocks/slash.bash ] && . ~/.local/share/leet-blocks/slash.bash   # "/" lists every command

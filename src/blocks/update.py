@@ -311,7 +311,7 @@ def wear(new, skipped, keys):
             for c in (["daemon-reload"], ["restart", os.path.basename(t)]): subprocess.run(["systemctl", "--user"] + c, capture_output=True, timeout=30)
         r = subprocess.run([sys.executable, ".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
         if r.returncode: bad.append("the look could not be applied: " + (r.stderr or r.stdout).strip()[-200:])
-    return dict(said=["theme %s %s, wallpaper %s" % (new.get("theme", "pixel"), new.get("theme-mode", "dark"), (read(NOW).split() or ["-"])[0])], bad=bad)
+    return dict(said=["theme %s %s, wallpaper %s" % (new.get("theme", "steel"), new.get("theme-mode", "dark"), (read(NOW).split() or ["-"])[0])], bad=bad)
 def look_back(a):
     if not os.path.exists(MINE): return dict(said=[], bad=["it still has its own look"])
     m = json.loads(read(MINE))

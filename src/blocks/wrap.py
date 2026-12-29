@@ -15,6 +15,22 @@ SUSPEND = (b"\x1a", b"\x1b[122;5u")
 TITLE = re.compile(rb"\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)")
 NOTICE = re.compile(rb"\x1b\](?:777;notify;|9;(?!4;))[^\x07\x1b]*(?:\x07|\x1b\\)")   # the program's own alerts; ours take their place
 DOTS = {"working": "🔵 ", "waiting": "🟠 ", "done": "🟢 "}
+STRING = re.compile(rb"\x1b[_P^X\]]")
+def unfinished(d):
+    """Where a code starts that this output breaks off in the middle of (a picture is one long code), or -1."""
+    at = max(d.rfind(b"\x1b" + c) for c in (b"_", b"P", b"^", b"X", b"]"))
+    if at >= 0 and not re.search(rb"\x1b\\|\x07" if d[at + 1:at + 2] == b"]" else rb"\x1b\\", d[at + 2:]):
+        return at
+    at = d.rfind(b"\x1b", max(0, len(d) - 64))
+    if at >= 0 and not re.match(rb"\x1b(\[[\d;:?<>=]*[ -/]*[@-~]|[^\[])", d[at:]):
+        return at
+    for k in (1, 2, 3):                                    # a letter of several bytes
+        c = d[-k] if len(d) >= k else 0
+        if c >= 0xc0:
+            return len(d) - k if k < (2 if c < 0xe0 else 3 if c < 0xf0 else 4) else -1
+        if c < 0x80:
+            break
+    return -1
 PASTE = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.S)
 
 def settings():
@@ -237,11 +253,29 @@ class Wrap:
         self.tail, self.modes, self.sel, self.wait = b"", {}, None, b""
         self.eaten = False                                 # a click on the arrow, whose release is still to come
         self.part, self.from_ = None, None                 # words you marked in the text box with the mouse; where the mouse went down
+        self.open, self.held = b"", b""                    # the unfinished code at the end of the program's output; what we want to say after it
         self.screen, self.above, self.clicks = None, False, None     # above: the last click was outside the text box
 
-    def out(self, d):
+    def write(self, d):
         while d:
             d = d[os.write(1, d):]
+
+    def out(self, d):
+        """Something of ours. In the middle of one of the program's codes it would break that code, and the rest of it would show as text: then it waits."""
+        if self.open:
+            self.held += d
+        else:
+            self.write(d)
+
+    def program(self, d):
+        """What the program writes."""
+        self.write(d)
+        t = self.open + d
+        at = unfinished(t)
+        self.open = b"" if at < 0 else t[at:] if len(t) - at < 200 else t[at:at + 2] + t[-1:]
+        if self.held and not self.open:
+            d, self.held = self.held, b""
+            self.write(d)
 
     def send(self, d):
         while d:
@@ -260,9 +294,10 @@ class Wrap:
         if not self.screen:
             self.screen = textbox.Screen(self.w, self.h)
         s, d = self.screen, self.tail
-        cut = d.rfind(b"\x1b", max(0, len(d) - 32))        # half a code at the end waits for the rest
-        whole = d if cut < 0 or re.match(rb"\x1b(\[[\d;:?<>=]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[^\[\]])", d[cut:]) else d[:cut]
+        cut = unfinished(d)                                # half a code at the end waits for the rest
+        whole = d if cut < 0 else d[:cut]
         self.tail = d[len(whole):]
+        whole = re.sub(rb"\x1b[_P^X].*?\x1b\\", b"", whole, flags=re.S)      # pictures are not words
         try:
             text = whole.decode()
         except UnicodeDecodeError as e:
@@ -385,6 +420,8 @@ class Wrap:
 
     def cursor(self):
         """Ask the terminal where the cursor is. Anything typed meanwhile is kept."""
+        if self.open:
+            return None
         self.out(b"\x1b[6n")
         got, end = b"", time.time() + 0.6
         while time.time() < end:
@@ -586,11 +623,13 @@ class Wrap:
                     if len(d) > 8:
                         self.watch.last_out = time.time()
                     d = self.watch.filter(d)
-                    if self.sel and len(d) > 0:            # keep the words marked if they were drawn over
-                        self.out(d + textbox.paint(*self.sel).encode() if b"\x1b[?2026l" in d or len(d) < 4000 else d)
-                    else:
-                        self.out(d)
-                    self.tail = (self.tail + d)[-1_500_000:]
+                    self.program(d)
+                    if self.sel and (b"\x1b[?2026l" in d or len(d) < 4000):      # keep the words marked if they were drawn over
+                        self.out(textbox.paint(*self.sel).encode())
+                    self.tail += d
+                    if len(self.tail) > 1_500_000:         # too much to follow: go on from the next whole code
+                        cut = self.tail.find(b"\x1b", len(self.tail) - 1_000_000)
+                        self.tail = self.tail[cut + 2 * (self.tail[cut:cut + 2] == b"\x1b\\"):] if cut >= 0 else b""
                     if b"\x1b[?" in d:
                         for m in re.finditer(rb"\x1b\[\?([\d;]+)([hl])", d):
                             for n in m[1].split(b";"):
@@ -611,6 +650,9 @@ class Wrap:
                         self.send(d)
                         self.watch.typed = time.time()
         finally:
+            if self.open:                                  # it stopped halfway: close that code
+                self.open = b""
+                self.write(b"\x1b\\")
             self.out(b"\x1b[?1004l")
             states.gone(self.watch.tty)
             self.region(False)

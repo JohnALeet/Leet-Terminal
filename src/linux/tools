@@ -88,7 +88,7 @@ def page():
     sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))
     sys.dont_write_bytecode = True
     import themes
-    says = "Point at a button to see what it does, click it, or type as usual."[:cols - 1]
+    says = next((t for t in ("Point at a button to see what it does, click it, or type as usual.", "Click a button, or type as usual.") if len(t) < cols), "")
     text = r.stdout + themes.recolor("\x1b[38;2;176;188;176m" + says + "\x1b[0m") + "\n"
     with open(kept + ".text", "w") as f:
         f.write(re.sub(r"\x1b\[[0-9;]*[mK]", "", text))
@@ -103,7 +103,10 @@ if ghostty and cols >= 30:
     except Exception:                                      # the plain list instead
         pass
 groups = []
+have = lambda n: n not in ("claude", "codex", "gemini", "kiro-cli") or shutil.which(n) or os.path.exists(os.path.expanduser("~/.local/bin/" + n))
 for l in LIST.strip().splitlines():
+    if l[0] != "#" and not have(l.split()[1]):
+        continue
     if l[0] == "#":
         groups.append((l[2:], []))
     else:

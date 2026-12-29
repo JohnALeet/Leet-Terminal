@@ -63,6 +63,12 @@ def suggest(top):
                 return "python3 -m pytest -q"
     return ""
 
+def lacks(command, top):
+    """What is missing to run these tests, or ""."""
+    if "-m pytest" in command and subprocess.run([command.split()[0], "-c", "import pytest"], cwd=top, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        return "pytest is not installed, so these tests can't run. Install it (Ubuntu, Debian, Kali: sudo apt install python3-pytest), or say how to run them:  leet tests on COMMAND"
+    return ""
+
 def chosen(project):
     return read(CHOSEN).get(project, "")
 
@@ -190,6 +196,8 @@ def main(a):
         command = " ".join(a[1:]) or suggest(top)
         if not command:
             sys.exit("I see no tests here. Say how to run them:  leet tests on COMMAND")
+        if lacks(command, top):
+            sys.exit(lacks(command, top))
         choose(project, command)
         print(f"Each time an AI finishes in {name} after changing files, this runs:  {command}\nStop it with:  leet tests off")
     elif a[:1] == ["off"]:
@@ -198,6 +206,8 @@ def main(a):
     elif a[:1] == ["run"]:
         if not have:
             sys.exit("First say which tests:  leet tests on" + (f"    (that would run: {suggest(top)})" if suggest(top) else " COMMAND"))
+        if lacks(have, top):
+            sys.exit(lacks(have, top))
         print(f"Running {have} …", flush=True)
         d = run(top)
         print("\n".join(d.get("tail", "").split("\n")[-25:]) + f"\n\n{says(d)}")

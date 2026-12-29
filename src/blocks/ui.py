@@ -31,6 +31,14 @@ def clean(s):
     """No control characters: text from a file must never steer the terminal."""
     return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", s.replace("\t", "    "))
 
+def local(s):
+    """The keys and words of this computer: on Windows and Linux, Alt stands in for Cmd."""
+    if sys.platform == "darwin":
+        return s
+    for a, b in (("Cmd Option", "Ctrl Alt"), ("Cmd", "Alt"), ("Auto follows the Mac.", "Auto is dark here."), ("A Mac notification; click it to go to that chat.", "A notification.")):
+        s = s.replace(a, b)
+    return s
+
 def ground(style):
     """The background part of a style."""
     i = style.find("48;2;")

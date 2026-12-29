@@ -11,7 +11,9 @@ const LINUX = process.platform === "linux", TMUX = !!process.env.TMUX;
 let BROWSER = "Google Chrome";
 try { BROWSER = /^browser (.+)$/m.exec(fs.readFileSync(path.join(os.homedir(), ".config/ghostty/leet-settings"), "utf8"))?.[1].trim() ?? BROWSER; } catch {}
 const CHOSEN = !LINUX && BROWSER !== "Google Chrome";
-const CHROME = LINUX ? "/usr/bin/google-chrome" : `/Applications/${BROWSER}.app/Contents/MacOS/${BROWSER}`;
+const ON_LINUX = { "Google Chrome": ["google-chrome", "google-chrome-stable"], Chromium: ["chromium", "chromium-browser"], "Brave Browser": ["brave-browser"], "Microsoft Edge": ["microsoft-edge"] };
+const linuxBrowser = () => [...(ON_LINUX[BROWSER] ?? []), ...Object.values(ON_LINUX).flat()].map((n) => "/usr/bin/" + n).find((p) => fs.existsSync(p)) ?? "";
+const CHROME = LINUX ? linuxBrowser() : `/Applications/${BROWSER}.app/Contents/MacOS/${BROWSER}`;
 const LOG = process.env.LEET_WEB_LOG;
 const log = (...a) => LOG && fs.appendFileSync(LOG, a.join(" ") + "\n");
 const out = (s, cb) => process.stdout.write(s, cb);
@@ -34,7 +36,7 @@ function profile() {
     }
   }
 }
-if (!fs.existsSync(CHROME)) { console.error(`${BROWSER} is not installed. Choose another with: leet browser`); process.exit(1); }
+if (!fs.existsSync(CHROME)) { console.error(LINUX ? "No browser found. Install Google Chrome or Chromium." : `${BROWSER} is not installed. Choose another with: leet browser`); process.exit(1); }
 const version = LINUX ? /\d+/.exec(spawnSync(CHROME, ["--version"]).stdout.toString())[0] : spawnSync("/usr/bin/defaults", ["read", `/Applications/${BROWSER}.app/Contents/Info`, "CFBundleShortVersionString"]).stdout.toString().split(".")[0];
 const chrome = spawn(CHROME, [
   "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile()}`,

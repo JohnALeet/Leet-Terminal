@@ -89,7 +89,7 @@ export function reason(said: string): string {
 export function impact(c: Call): { effect: string; matters: string } {
   const i = (c.input ?? {}) as Record<string, unknown>, k = kind(c.tool), command = text(i.command)
   const file = name(text(i.file_path) || text(i.notebook_path) || text(i.path))
-  const undo = 'You can look at it and put it back: Review, Cmd Shift R.'
+  const undo = 'You can look at it and put it back: leet review.'
   if (c.isErrored) return { effect: 'It did not work, so what it was meant to change may be unchanged or half done.', matters: 'The next steps count on it. Check that Claude noticed and tried again.' }
   if (k === 'change') return { effect: `Changes ${file || 'a file'} on this computer. Everything that uses that file behaves differently from now on.`, matters: undo }
   if (k === 'look') return { effect: 'Nothing changes: it only reads.', matters: 'What it finds decides what Claude does next.' }

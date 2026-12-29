@@ -67,7 +67,7 @@ async function settings($: EngineInterface): Promise<void> {
   let text = ''
   try { text = await $.fs.read(`${home}/.config/ghostty/leet-settings`) } catch { /* no settings yet: everything on */ }
   const is = (name: string) => !new RegExp(`^${name} off\\s*$`, 'm').test(text)
-  const next: Conf = { on: is('context'), ai: is('context-ai'), buttons: is('prompt-buttons'), ticker: is('ticker'), look: /^look (\S+)/m.exec(text)?.[1] ?? 'pixel-dark' }
+  const next: Conf = { on: is('context'), ai: is('context-ai'), buttons: is('prompt-buttons'), ticker: is('ticker') && !/^\/(home|root)/.test(home), look: /^look (\S+)/m.exec(text)?.[1] ?? 'pixel-dark' }
   ;[INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS[next.look] ?? PAINTS['pixel-dark']!
   if (next.ticker && cells.length === 0) {
     const names: Record<string, string> = { cmd: 'Cmd', opt: 'Option', shift: 'Shift', ctrl: 'Ctrl', up: '↑', down: '↓' }
@@ -604,6 +604,31 @@ async function pane($: EngineInterface, e: any) {
   return <Box flexDirection="column">{facts}<Code source={clean} path={v.path} />{at.size > 40000 || source.split('\n').length > 400 ? <Text color={SOFT}>This is the beginning of the file.</Text> : null}</Box>
 }
 
+// Runs leet for the block this chat is in. Claude may be inside our wrapper (wrap.py), which has a terminal of its own: the block is the one around it.
+const LEET = 'p=$PPID; o=$(ps -o ppid= -p $p | tr -d " "); case "$(ps -o command= -p $o)" in *wrap.py*) p=$o ;; esac; LEET_TTY="/dev/$(ps -o tty= -p $p | tr -d " ")" exec "$HOME/.local/bin/leet" "$@" </dev/null'
+
+// Leet Terminal's own commands, from the list that "/" shows at a shell prompt: /leet-today runs leet today, and /leet lists them all.
+let leet: { name: string; run: string; says: string; asks: boolean }[] = []
+const leetCommands = async ($: any) => {
+  const mac = !/^\/(home|root|data)/.test(home)
+  let list = ''
+  try { list = await $.fs.read(`${home}/.local/share/leet-blocks/slash.txt`) } catch { return }
+  leet = list.split('\n').flatMap(l => {
+    const [marks, run, says] = l.split('|')
+    if (says === undefined || l.startsWith('#') || !run.startsWith('leet ') || run === 'leet continue' || (marks.includes('m') && !mac)) return []
+    const words = mac ? says : says.replace('Cmd Option', 'Ctrl Alt').replace('Cmd', 'Alt')
+    return [{ name: run.replace(/ -*/g, '-'), run: run.slice(5), says: words, asks: marks.includes('f') }]
+  })
+  if (leet.length === 0) return
+  await $.command.register({ name: 'leet', description: 'Leet Terminal: every command and what it does', argumentHint: '[command]', immediate: true })
+  await Promise.all(leet.map(c => $.command.register({ name: c.name, description: c.says, immediate: true, ...(c.asks ? { argumentHint: '[words]' } : {}) }).catch(() => {})))
+}
+const runLeet = async ($: any, words: string) => {
+  const r = await $.process.run(['/bin/sh', '-c', LEET, 'leet', ...words.split(/\s+/).filter(Boolean)])
+  const said = `${r.stdout ?? ''}${r.exitCode === 0 ? '' : r.stderr ?? ''}`.replace(/\u001b\[[\d;?]*[A-Za-z]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').trim()
+  return { text: said || (r.exitCode === 0 ? `leet ${words}: done.` : `leet ${words} did not work here. Try it at a shell prompt.`) }
+}
+
 export const register: Register = on => {
   let said = ''
 
@@ -613,6 +638,7 @@ export const register: Register = on => {
     cwd = await $.session.root()
     await settings($)
     await $.command.register({ name: 'cards', description: 'Turn the cards that explain prompts, files and words on or off' })
+    await leetCommands($).catch(() => {})
     try {
       const old = (await $.store.get(`chat:${await $.session.id()}`)) as { turns: Turns; terms: Terms } | undefined
       if (old !== undefined) await update($, terms, now => ({ ...old.terms, ...now }))
@@ -627,6 +653,19 @@ export const register: Register = on => {
       if (cells.length > 0 && (await read($, conf)).ticker) await update($, tick, n => (n + 1) % cells.length)
     })().catch(() => {}) })
     return r
+  })
+
+  on('command.run', async ($, e, next) => {
+    const args = (e.args ?? '').trim()
+    if (e.command === 'leet' && leet.length > 0) {
+      if (args !== '') return runLeet($, args)
+      const wide = Math.max(...leet.map(c => c.name.length))
+      return { text: leet.map(c => `/${c.name.padEnd(wide)}  ${c.says}`).join('\n') }
+    }
+    const c = leet.find(x => x.name === e.command)
+    if (c === undefined) return next(e)
+    if (c.asks && args === '') return { text: `${c.says}\nAdd it after the command: /${c.name} …` }
+    return runLeet($, `${c.run} ${args}`.trim())
   })
 
   on('command.run', { command: 'cards' }, async $ => {
@@ -732,8 +771,8 @@ export const register: Register = on => {
         <Box flexDirection="row" gap={1}>
           <Button key="summary" label="Summary" onPress={() => summary($)} />
           <Button key="attach" label="+ Attach" onPress={async () => {
-            const r = await $.process.run(['/bin/sh', '-c', 'LEET_TTY="/dev/$(ps -o tty= -p $PPID | tr -d " ")" exec "$HOME/.local/bin/leet" attach'])
-            if (r.exitCode !== 0) $.ui.toast('It could not open here. In Ghostty, Cmd U does the same.')
+            const r = await $.process.run(['/bin/sh', '-c', LEET, 'leet', 'attach'])
+            if (r.exitCode !== 0) $.ui.toast('It could not open here. At a prompt, leet attach does the same.')
           }} />
           <Button key="before" label="▲ Prompt before" onPress={() => leap($, -1)} />
           <Button key="after" label="▼ Next" onPress={() => leap($, 1)} />

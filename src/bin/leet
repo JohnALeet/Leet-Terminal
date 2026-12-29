@@ -60,7 +60,7 @@ Looking after it
   leet check [--fix]              test every button, key, page and computer
   leet update [--dry] [NAME]      bring your other computers up to date; leet update back NAME undoes it
 """
-import glob, contextlib, fcntl, math, os, re, select, shlex, shutil, signal, struct, subprocess, sys, termios, time, tty, urllib.parse
+import collections, glob, contextlib, fcntl, math, os, re, select, shlex, shutil, signal, struct, subprocess, sys, termios, time, tty, urllib.parse
 
 HOME = os.path.expanduser("~")
 CONF = HOME + "/.config/ghostty/btop/"
@@ -407,8 +407,37 @@ def save_settings(more):
         f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items()))
     os.replace(SETTINGS + ".new", SETTINGS)
 
+LINUX_BROWSERS = {"Google Chrome": ("google-chrome", "google-chrome-stable"), "Chromium": ("chromium", "chromium-browser"), "Brave Browser": ("brave-browser",), "Microsoft Edge": ("microsoft-edge",)}      # web.mjs has the same list
+RUNDLL = "/mnt/c/Windows/System32/rundll32.exe"
+def shows_pages():
+    """Can this terminal show a web page in a block? Ghostty can; Windows Terminal can't."""
+    return sys.platform == "darwin" or bool(os.environ.get("GHOSTTY_RESOURCES_DIR"))
+
+def nerd():
+    """Does this terminal's font have the icons?"""
+    return shows_pages() or bool(os.environ.get("LEET_ICONS")) or settings().get("icons") == "on"
+
+def blocks_here(my_tty):
+    """The blocks of this tab; none outside Leet Terminal."""
+    try:
+        return tab_terminals(my_tty)
+    except (RuntimeError, OSError):
+        if sys.platform == "darwin":
+            raise
+        return []
+
+def outside(name, my_tty, arg):
+    """Not in Leet Terminal's blocks: the page opens right here."""
+    if os.environ.get("LEET_TTY") or not os.isatty(0) or name not in COMMANDS:
+        sys.exit("leet: that opens beside a block of Leet Terminal. Start it with: leet-shell")
+    subprocess.call(shlex.split(COMMANDS[name]) + [arg] * bool(arg))
+
 def choose_browser(want=""):
-    have = [b for b in IN_BLOCK + OWN_WINDOW if os.path.isdir(f"/Applications/{b}.app")]
+    if sys.platform == "linux" and not shows_pages():
+        return print("Web pages open in " + ("Windows' own browser" if os.path.exists(RUNDLL) else "this computer's own browser") + ": this terminal can't show them in a block.")
+    have = [b for b in IN_BLOCK + OWN_WINDOW if os.path.isdir(f"/Applications/{b}.app")] if sys.platform == "darwin" else [b for b, names in LINUX_BROWSERS.items() if any(map(shutil.which, names))]
+    if not have:
+        sys.exit("leet: no browser found that can show a page in a block. Install one of: " + ", ".join(LINUX_BROWSERS))
     now = settings().get("browser", "Google Chrome")
     if not want:
         print("\n  Which browser should Leet Terminal use?\n")
@@ -479,6 +508,17 @@ def open_now(name, my_tty, arg=""):
         return
     name = {"connect": "computers"}.get(name, name)
     browser = settings().get("browser", "Google Chrome")
+    if name == "web" and not shows_pages():
+        if arg and not re.match(r"https?://", arg):
+            arg = "https://" + arg if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", arg) else "http://" + arg if re.match(r"localhost\b", arg) else "https://www.google.com/search?q=" + urllib.parse.quote(arg)
+        show = [RUNDLL, "url.dll,FileProtocolHandler"] if os.path.exists(RUNDLL) else ["xdg-open"]
+        if not shutil.which(show[0]):
+            sys.exit("leet: no browser found here")
+        subprocess.Popen(show + [arg or "https://www.google.com"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return
+    if sys.platform == "linux":
+        if not blocks_here(my_tty):
+            return outside(name, my_tty, arg)
     if name == "web" and sys.platform == "darwin" and browser not in IN_BLOCK:
         if arg and "://" not in arg:
             arg = "https://" + arg if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", arg) else "https://www.google.com/search?q=" + urllib.parse.quote(arg)
@@ -711,7 +751,9 @@ def end_program(tty_):
 
 def back_to_menu(my_tty, how=""):
     """how: "" asks if a program is running, "tab" leaves it and opens a new tab, "close" stops it."""
-    terms = tab_terminals(my_tty)
+    terms = blocks_here(my_tty)
+    if not terms:
+        sys.exit("leet: the main menu is inside Leet Terminal. Start it with: leet-shell")
     blocks = [t for t in terms if t[2] != BAR_TITLE]
     mine = next((t for t in blocks if t[1] == my_tty), None)
     if not mine and sys.platform == "linux":                 # from the bar: the block you came from
@@ -778,7 +820,9 @@ def ask_menu(mine, busy):
         back_to_menu(mine[1], "close" if choice == "Close it" else "tab")
 
 def toggle_bar(my_tty):
-    terms = tab_terminals(my_tty)
+    terms = blocks_here(my_tty)
+    if not terms:
+        sys.exit("leet: the widget bar opens inside Leet Terminal. Start it with: leet-shell")
     bars = [t for t in terms if t[2] == BAR_TITLE]
     if bars:
         close(bars[0][0])
@@ -822,7 +866,7 @@ def plate(name, calls, wide, p, lit, lifted, nav):
     if p < 3:                                              # no room for a whole plate: its two sides
         return [middle] + [" " * wide] * (p - 1)
     flat = "─" * (wide - 2)                                # the cut corners are drawn from the middle of one side to the next
-    a, b = ("\U0001fba2", "\U0001fba1") if sys.platform == "darwin" else "╲╲"      # Windows' fonts lack the first two
+    a, b = ("\U0001fba2", "\U0001fba1") if sys.platform == "darwin" else "╮╰"      # Windows' fonts lack the first two
     return [f"\x1b[0;{line}m╭{flat}\x1b[{cut}m{a}", middle, f"\x1b[0;{cut}m{b}\x1b[{line}m{flat}╯"] + [" " * wide] * (p - 3)
 
 def bar():
@@ -838,7 +882,7 @@ def bar():
     hover, note, checked, born = None, "", 0, (os.path.getmtime(SELF), reloaded())
     typing, spy, spied = "", None, 0                         # the block in use before the mouse came to the bar
     dirty, pressed = [True], [0]
-    icons = dict(WIDGETS + MORE)
+    icons = dict(WIDGETS + MORE) if nerd() else collections.defaultdict(str, {n: "" for n, _ in WIDGETS + MORE + [("new page", "")]})
     pages, at, stamp = bar_pages(), [0], [0]
     grab = None                                              # the button that was pressed, before it moves
     held, before, slot = None, None, 0                       # the button being dragged, the pages before that, its place
@@ -1321,7 +1365,7 @@ def own_look(folder, on):
     """Give a project a look of its own: to begin with, the one you see now. Or take it away."""
     t = themes()
     s = t.effective(settings())
-    t.save_project(folder, look={k: s.get(k, {"theme": "pixel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")) for k in t.KEPT} if on else None)
+    t.save_project(folder, look={k: s.get(k, {"theme": "steel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")) for k in t.KEPT} if on else None)
     in_project(folder)
     t.apply(save_setting)
     background()
@@ -1345,7 +1389,7 @@ def try_look(want, seconds):
     if folder:
         t.save_project(folder, look=look)
     for k in t.KEPT:
-        save_setting(k, before.get(k, {"theme": "pixel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")))
+        save_setting(k, before.get(k, {"theme": "steel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")))
     save_setting("trying", "-")
     t.apply(save_setting); background()
     os._exit(0)
@@ -1580,14 +1624,14 @@ def toggle(what, tty_=""):
     if what == "fast":
         return fast(s.get("fast-auto", "off") if s.get("fast") == "on" else "off" if s.get("fast-now", "off") == "on" else "on")   # back to when it turns on by itself
     if what == "light":
-        if s.get("theme", "pixel") == "leet":
+        if s.get("theme", "steel") == "leet":
             return "Leet is always dark"
         theme([("dark" if t.now().endswith("light") else "light")])
         return "Light" if t.now().endswith("light") else "Dark"
     if what == "theme":
         names = list(t.MODES)
-        theme([names[(names.index(s.get("theme", "pixel")) + 1) % len(names)]])
-        return "Theme: " + t.effective(settings()).get("theme", "pixel")
+        theme([names[(names.index(s.get("theme", "steel")) + 1) % len(names)]])
+        return "Theme: " + t.effective(settings()).get("theme", "steel")
     if what == "wallpaper":
         off = s.get("wallpaper", "normal") == "off"
         save_look("wallpaper", "normal" if off else "off")
@@ -1625,7 +1669,7 @@ def theme(want):
                 sys.exit(f"leet: nothing is saved as {name}")
             save_setting("saved-" + name, "-")
             return print(f"{name} is no longer saved.")
-        save_setting("saved-" + name, " ".join((s.get("theme", "pixel"), s.get("theme-mode", "dark"), s.get("wallpaper", "normal"), background())))
+        save_setting("saved-" + name, " ".join((s.get("theme", "steel"), s.get("theme-mode", "dark"), s.get("wallpaper", "normal"), background())))
         return print(f"Saved the theme, light or dark, and this wallpaper as {name}. Go back to it with:  leet theme {name}")
     if want and want[0] in saved:
         for k, v in zip(("theme", "theme-mode", "wallpaper", "pin"), saved[want[0]]):
@@ -1644,7 +1688,7 @@ def theme(want):
         t.apply(save_setting)
         background()
     s = t.effective(settings())
-    name, mode = s.get("theme", "pixel"), s.get("theme-mode", "dark")
+    name, mode = s.get("theme", "steel"), s.get("theme-mode", "dark")
     print(f"Theme: {name}, {mode}" + (" (leet is always dark)" if name == "leet" and mode != "dark" else "") + ("" if want else "\nChange it:   leet theme pixel | clean | leet | steel     and:  leet theme dark | light | auto\nKeep it:     leet theme save NAME, later: leet theme NAME, or: leet theme forget NAME" + ("\nSaved:       " + ", ".join(sorted(saved)) if saved else "")))
 
 CHANGES = {"5": "5 minutes", "15": "15 minutes", "30": "half hour", "60": "hour", "120": "2 hours", "180": "3 hours", "1440": "day"}
@@ -1708,6 +1752,8 @@ def background(skip=0):
     return name
 
 def my_tty():
+    if sys.platform == "linux" and not os.environ.get("LEET_TTY") and not os.isatty(0):
+        return ""                                          # in a pipe or a script
     return os.environ.get("LEET_TTY") or os.ttyname(0)      # tmux keys have no terminal
 
 def main():
@@ -1756,6 +1802,8 @@ def main():
             print(f"The {'buttons' if name != 'tabs' else 'buttons and menu'} on the title bar are {on}.")
         elif cmd == "agents-panel":                        # the floating one; again to close it
             name = HOME + "/.local/bin/leet-agents"
+            if sys.platform != "darwin":                   # the floating panel is a Mac program: the same list in a block
+                return open_block("agents", my_tty())
             if subprocess.run(["/usr/bin/pkill", "-x", "leet-agents"]).returncode:
                 subprocess.Popen([name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         elif cmd == "theme":
@@ -1785,7 +1833,7 @@ def main():
             import recover
             lost = recover.lost()
             print(last_chat() if len(lost) < 2 else "Cut off: " + ", ".join(os.path.basename(d["folder"]) for d in lost) + ". Opening the first."); len(lost) > 1 and last_chat()
-        elif cmd in ("check", "update") and (sys.argv[2:] or sys.stdout.isatty() or cmd == "update"):
+        elif cmd in ("check", "update") and (sys.argv[2:] or sys.stdout.isatty() or cmd == "update" or sys.platform == "linux" and not os.environ.get("LEET_TTY")):
             os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/" + cmd + ".py"] + sys.argv[2:])
         elif cmd == "tests":
             os.execv("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable, ["python3", HOME + "/.local/share/leet-blocks/finish.py"] + sys.argv[2:])
@@ -1896,7 +1944,9 @@ def main():
         elif cmd in COMMANDS or cmd in ("terminal", "connect", "picture"):
             open_block(cmd, my_tty(), " ".join(sys.argv[2:]))
         else:
-            print(re.sub(r"(?m)^  leet", "  /leet", __doc__.strip()))
+            themes()
+            from ui import local
+            print(local(re.sub(r"(?m)^  leet", "  /leet", __doc__.strip()).replace("auto follows the Mac", "auto follows the Mac" if sys.platform == "darwin" else "auto is dark here")))
     except (KeyboardInterrupt, EOFError):
         pass
     except (RuntimeError, OSError) as e:

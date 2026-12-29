@@ -118,11 +118,46 @@ def press(x, y):
         return True
     return True
 
-sizes = {}
+def keep_bar():
+    """tmux shares a new width between the blocks, which stretches the bar or squashes it until it takes no clicks: 13 columns again."""
+    for l in ask("list-panes", "-s", "-t", SESSION, "-F", "#{pane_id} #{window_panes} #{window_width} #{window_zoomed_flag} #{pane_width} #{pane_title}").splitlines():
+        p, n, wide, zoomed, now, title = l.split(" ", 5)
+        if title == "widgets" and int(n) > 1 and int(wide) >= 40 and zoomed == "0" and now != "13":
+            ask("resize-pane", "-t", p, "-x", "13")
+
+# Keys that only Ghostty's own settings know: Windows Terminal sends these codes for them.
+def active():
+    return ask("display-message", "-p", "-t", SESSION, "#{pane_id} #{pane_tty}").split()
+def run(*what):
+    p = active()
+    subprocess.Popen([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": p[1] if p else ""}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+MOVE = {b"A": "-U", b"B": "-D", b"C": "-R", b"D": "-L"}
+KEYS = {b"\x1b[1;%d%s" % (m, k): (lambda way=way: ask("select-pane", way, "-t", SESSION)) for m in (3, 6) for k, way in MOVE.items()}      # Alt or Ctrl Shift, and an arrow
+KEYS.update({b"\x1bt": lambda: ask("new-window", "-t", SESSION + ":", "-c", HOME), b"\x1b]": lambda: ask("next-window", "-t", SESSION), b"\x1bW": lambda: ask("kill-window", "-t", SESSION),
+             b"\x1be": lambda: ask("split-window", "-v", "-t", SESSION, "-c", ask("display-message", "-p", "-t", SESSION, "#{pane_current_path}").strip() or HOME),
+             b"\x1b\x1d": lambda: run("background", "next"), b"\x1br": lambda: run("reload")})
+KEYS.update({b"\x1b" + bytes([ord(k) - 96]): (lambda w=w: run(*w.split())) for k, w in dict(s="toggle fast", r="toggle reading", l="toggle light", t="toggle theme", b="toggle prompt-buttons",
+             c="toggle context", o="toggle motion", e="toggle effect", n="toggle alerts", y="queue").items()})                # Ctrl Alt and a letter
+
+# Windows shows these signs as coloured pictures, too wide for their place: plain ones of the same meaning
+SIGNS = {a.encode(): b.encode() for a, b in zip("⏺✳⏸⏹▶◀✔✖⚠☑✴❇◼◻⏩⏪", "●✱‖■►◄✓✕▲✓✶✱■□»«")}
+SIGN, rest = re.compile(b"(" + b"|".join(SIGNS) + rb")(?!\xef\xb8\x8f)"), [b""]
+def plain(d):
+    d, rest[0] = rest[0] + d, b""
+    for k in (1, 2):                                       # a sign cut in two: wait for the rest
+        if len(d) >= k and d[-k] >= 0xe0:
+            d, rest[0] = d[:-k], d[-k:]
+            break
+    return SIGN.sub(lambda m: SIGNS[m[1]], d)
+
+sizes, settling = {}, {}
 def refit():
     """A block changed size while only the start page is on it: draw the page again, or its lines wrap and no click fits."""
     for l in ask("list-panes", "-s", "-t", SESSION, "-F", "#{pane_id} #{pane_width}x#{pane_height} #{pane_current_command}").splitlines():
         p, size_, running = l.split(" ", 2)
+        if running == "bash" and p in sizes and sizes[p] != size_ and settling.get(p) != size_:
+            settling[p] = size_                            # tmux tells the shell a little later: draw at the next look, once the size stays
+            continue
         if running == "bash" and p in sizes and sizes[p] != size_ and os.path.exists(LIST + p[1:] + ".live"):
             ask("send-keys", "-t", p, "-l", "\x1b[9103~")
             spot["at"], spot["lit"] = 0, None
@@ -243,7 +278,9 @@ if pid == 0:
     os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "")] +
               (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []))
 
+resized = [False]
 def resize(*_):
+    resized[0] = True
     fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
 resize()
 signal.signal(signal.SIGWINCH, resize)
@@ -268,8 +305,11 @@ try:
     checked = 0
     while True:
         ready = select.select([0, fd], [], [], 0.03 if held else 1)[0]
-        if time.time() - checked > 1:                       # a new theme, a new size
-            checked = time.time()
+        if resized[0] or time.time() - checked > 1:         # a new theme, a new size
+            if resized[0]:
+                time.sleep(0.05)                           # until tmux has it too
+            checked, resized[0] = time.time(), False
+            keep_bar()
             colours()
             refit()
         if fd in ready:
@@ -279,12 +319,16 @@ try:
                 break
             if not d:
                 break
+            d = plain(d) if os.environ.get("WT_SESSION") else d
             write_all(1, d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b""))
         if 0 in ready:
             d = os.read(0, 65536)
             if not d:
                 break
             d = dropped(d)
+            if os.environ.get("WT_SESSION") and d in KEYS:
+                KEYS[d]()
+                continue
             if d[:1] == b"\x1b" and d[1:] in ALT:
                 d = b"\x1b[%d~" % ALT[d[1:]]
             d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)

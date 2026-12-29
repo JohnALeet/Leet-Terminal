@@ -30,7 +30,7 @@ Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/
 
    ```sh
    sudo apt update
-   sudo apt install -y git python3 tmux btop nodejs
+   sudo apt install -y git python3 tmux btop nodejs file
    git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
    cd Leet-Terminal
    ./install.sh
@@ -52,7 +52,8 @@ The installer adds that profile and its font (Hack Nerd Font, 18 MB) for your Wi
 - **Attach a file:** `Alt U`, the **attach** button, or drag it into the window.
 - **Update:** `cd ~/Leet-Terminal && git pull && ./install.sh`, then close and reopen Windows Terminal.
 - **A plain shell:** type `LEET_PLAIN=1 bash`.
-- Wallpapers and moving effects need Ghostty, so Windows Terminal shows plain colours.
+- **Keys:** `Alt /` lists them. `Alt E` splits down, because Windows Terminal keeps `Alt Shift D` for itself.
+- **Not in Windows Terminal:** wallpapers and moving effects (it shows plain colours). Web pages open in your normal browser.
 
 ## Android
 

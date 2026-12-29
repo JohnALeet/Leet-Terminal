@@ -300,7 +300,9 @@ def page(db, cols):
     return out
 
 def ticker(width, step=None):
-    """A running line of shortcut keys. Off: leet toggle ticker"""
+    """A running line of shortcut keys, on a Mac. Off: leet toggle ticker"""
+    if sys.platform != "darwin":
+        return ""
     try:
         if re.search(r"(?m)^ticker off", open(HOME + "/.config/ghostty/leet-settings").read()):
             return ""

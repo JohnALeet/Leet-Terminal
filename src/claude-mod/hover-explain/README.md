@@ -10,6 +10,8 @@ Point at things in Claude Code and a small card explains them. Click for a panel
 
 - **Under your last prompt:** Stop, Steer (say something while Claude keeps working), Go on, Edit and Delete. Edit and Delete take the chat back to before that prompt; files stay as they are.
 
+- **`/leet`** lists every Leet Terminal command. `/leet-today` runs `leet today`, and so on; the letters you type narrow the list.
+
 ## What it sends and costs
 After an answer that did something, the prompt, the names of changed files and the reply go to Claude Haiku, through your own Claude account, for the explanations. Suggested actions ask the model you are using. Both count toward your limits. `leet context ai-off` stops the first; everything else is worked out on your computer.
 

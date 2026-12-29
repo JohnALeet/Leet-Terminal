@@ -234,6 +234,8 @@ def pages(o):
         yield OK, f"All {len(names)} pages open and draw" + ("" if o["quick"] else ", wide and narrow"), ""
 
 def ghostty(o):
+    if not MAC and not shutil.which(GHOSTTY):               # Windows Terminal or another one: Ghostty isn't needed
+        return
     code, said = run(GHOSTTY, "+validate-config", wait=20)
     if code:
         yield BAD, "Ghostty doesn't accept its settings file: " + said.split("\n")[0][:200], "Ask Claude to look at ~/.config/ghostty/leet.conf"

@@ -15,12 +15,12 @@ test('reading a reply', async () => {
   expect((json('Sure: {"did":"x"}') as any).did).toBe('x')
 })
 
-const world = (on: any, settings = '', keys = '') => {
+const world = (on: any, settings = '', keys = '', list = '', names: string[] = []) => {
   on('env.get', () => ({ value: '/Users/j' }))
   on('session.root', () => ({ value: '/p' }))
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
-  on('command.register', () => ({ value: { command: 'cards' } }))
+  on('command.register', (_: any, e: any) => { names.push(e.name); return { value: { command: e.name } } })
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.keys', () => ({ value: [] }))
@@ -29,7 +29,7 @@ const world = (on: any, settings = '', keys = '') => {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('fs.stat', (_: any, e: any) => { if (/missing/.test(e.path)) throw new Error('gone'); return { value: { kind: /\.\w+$/.test(e.path.replace('/.local', '')) ? 'file' : 'dir', size: 2100, mtimeMs: Date.now() - 7200000, isLink: false } } })
   on('fs.list', () => ({ value: [{ name: 'blocks.py', kind: 'file', size: 9, mtimeMs: 1, isLink: false }, { name: 'state', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }))
-  on('fs.read', (_: any, e: any) => ({ value: /leet-settings/.test(e.path) ? settings : /leet-keys/.test(e.path) ? keys : '"""Clickable blocks for the terminal."""\nimport os\n' }))
+  on('fs.read', (_: any, e: any) => ({ value: /slash\.txt$/.test(e.path) ? list : /leet-settings/.test(e.path) ? settings : /leet-keys/.test(e.path) ? keys : '"""Clickable blocks for the terminal."""\nimport os\n' }))
   on('session.messages', () => ({ value: [
     { role: 'user', text: 'Fix the leet chat command', toolUses: [], uuid: 'u1' },
     { role: 'assistant', text: 'I fixed `~/w/blocks.py`.', uuid: 'a1', toolUses: [{ tool_use_id: 't', tool: 'Edit', input: { file_path: '/Users/j/w/blocks.py' } }, { tool_use_id: 't2', tool: 'Bash', input: { command: 'ls' } }] },
@@ -158,4 +158,22 @@ test('the running line of keys goes under the usage meter', async ($: any, on: a
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ plugin: 'hover-explain', component: 'StatusLine', requestId: 's', surface: 'terminal', props: { text: 'meter', isManaged: false, isWorking: false, maxRows: 5, columns: 100 } })
   for (const words of [/meter/, /Cmd P/, /Find anything/, /Cmd Option R/]) expect(await has(ui, words)).toBe(true)
+})
+
+test('/leet lists the commands, and /leet-today runs one', async ($: any, on: any) => {
+  const names: string[] = []
+  world(on, '', '', '# list\n-|leet today|What was done (Cmd T)\nf|leet ask|Add an idea\n-|leet check --fix|Repair\nm|leet tabs on|Buttons\n-|why|no\n', names)
+  const ran: string[][] = []
+  on('process.run', (_: any, e: any) => { ran.push([...e.argv]); return { value: { exitCode: 0, stdout: '\u001b[1mdone it\u001b[0m\n', stderr: '' } } })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  expect(names.join()).toBe('cards,leet,leet-today,leet-ask,leet-check-fix,leet-tabs-on')
+  const all = await $.command.run({ command: 'leet', args: '' })
+  expect(/\/leet-today +What was done/.test(all.text)).toBe(true)
+  expect((await $.command.run({ command: 'leet-check-fix', args: '' })).text).toBe('done it')
+  expect(ran[ran.length - 1].slice(4).join(' ')).toBe('check --fix')
+  expect(/Add it after/.test((await $.command.run({ command: 'leet-ask', args: '' })).text)).toBe(true)
+  await $.command.run({ command: 'leet-ask', args: 'a new idea' })
+  expect(ran[ran.length - 1].slice(4).join(' ')).toBe('ask a new idea')
+  await $.command.run({ command: 'leet', args: 'theme steel' })
+  expect(ran[ran.length - 1].slice(4).join(' ')).toBe('theme steel')
 })

@@ -6,12 +6,12 @@ from blocks import Page, Attach, HOME, BIN, ago, out, tab, projects, visit
 from ui import width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, RED, BLUE
 
 G = HOME + "/.config/ghostty/"
-KEYS = G + "leet-keys"
+KEYS = G + ("leet-keys-linux" if sys.platform == "linux" and os.path.exists(G + "leet-keys-linux") else "leet-keys")
 
 def keys():
     """[(heading, key as shown, command or "", what it does)]"""
     found, head = [], ""
-    names = {"cmd": "Cmd", "opt": "Option", "shift": "Shift", "ctrl": "Ctrl", "up": "↑", "down": "↓", "f2": "F2"}
+    names = {"cmd": "Cmd", "opt": "Option", "shift": "Shift", "ctrl": "Ctrl", "up": "↑", "down": "↓", "f2": "F2", "alt": "Alt", "arrows": "arrows"}
     try:
         for l in open(KEYS):
             l = l.strip()

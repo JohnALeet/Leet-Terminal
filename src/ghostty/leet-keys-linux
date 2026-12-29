@@ -1,0 +1,46 @@
+# Leet Terminal's keys on Windows and Linux. KEYS = what it runs (leet ...) | what it does
+# This is a list to look at. The keys themselves are set in leet-shell, tmux.conf and leet-linux.conf.
+# Find and go
+alt+p = find | Find anything: chats, projects, files, notes, commands
+alt+shift+o = projects | Open a project with its layout
+alt+; = prompts | Your saved prompts
+alt+/ = keys | All shortcut keys
+alt+shift+z = - | Back into the chat that was cut off last
+# AI
+alt+shift+a = - | Open an AI block
+alt+u = - | Attach files, pictures or a note
+alt+shift+r = review | Review what an AI changed
+ctrl+alt+z = undo | Undo what an AI changed
+alt+shift+h = handover | Hand this chat to another AI
+alt+shift+t = today | Today: what was done, and what is next
+alt+shift+q = requests | Requests: ideas for later
+alt+shift+s = summary | Summary: what was just done, and what to ask next
+alt+shift+k = check | Is everything working?
+# Blocks and tabs
+alt+b = - | Widget bar on or off
+alt+m = - | Make one block big, and back
+alt+n = - | New block to the right
+alt+d = - | Split to the right
+alt+w = - | Close the block
+alt+t = - | New tab
+alt+] = - | Next tab
+alt+shift+w = - | Close the tab
+ctrl+shift+arrows = - | Go to the block on that side
+alt+g = - | Your other computers
+alt+j = - | Notes
+# In Windows Terminal
+alt+e = - | Split down
+alt+arrows = - | Go to the block on that side
+alt+r = toggle reload | Reload Leet Terminal; chats go on
+ctrl+alt+y = queue | Job queue: Claude works when your limit has room
+ctrl+alt+t = toggle theme | Next theme
+ctrl+alt+l = toggle light | Light or dark
+ctrl+alt+s = toggle fast | Fast mode: quicker, saves power
+ctrl+alt+r = toggle reading | Reading mode
+ctrl+alt+o = toggle motion | Moving light: on, or standing still
+ctrl+alt+b = toggle prompt-buttons | Buttons under your last prompt in Claude
+ctrl+alt+c = toggle context | Explaining cards in Claude
+ctrl+alt+n = toggle alerts | "Needs you" alerts
+# In a terminal
+alt+a = - | Select only what you are typing
+ctrl+r = - | Search old commands

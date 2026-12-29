@@ -30,6 +30,7 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Go to the chat that needs you, with a Mac notification | `Cmd Shift I` |
 | What an AI did, what it changed, and put that back | `leet summary`, `leet review`, `leet undo` |
 | Run the project's tests each time an AI finishes | `leet tests on` |
+| Every command, inside Claude too: type `/leet`, and more letters to narrow it. `/leet-today` runs `leet today` | `/leet` |
 | Explain the command that just failed | `why`, or `Cmd Shift E` |
 | Pass a chat to another AI | `leet handover` |
 | Claude's session, week and context use, when you would reach a limit, and when the battery will be empty | Under each Claude prompt, or `leet usage` |

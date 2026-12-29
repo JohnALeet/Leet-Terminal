@@ -9,11 +9,13 @@ if [[ $- == *i* && -t 1 && $TERM != dumb && ${BASH_VERSINFO[0]} -ge 5 ]]; then
       n=${BASH_REMATCH[1]} d=${BASH_REMATCH[2]} c=$n m=
       [[ $own == *" $n "* ]] && c="leet $n"
       case $n in send) m=f ;; leet) continue ;; tools) ;; next|zoom|close) continue ;; esac      # those three are keys
+      [[ $n == @(claude|codex|gemini|kiro-cli) ]] && ! type -P "$n" >/dev/null && continue
       _slash_all+=("$n|$d|$c|$m")
     done < ~/.local/bin/tools
     while IFS='|' read -r m n d; do
       [[ $m == \#* || $m == *m* || $n == tools || $n == why ]] && continue
       [[ -n $phone && $m != *p* ]] && continue
+      d=${d//Cmd Option/Ctrl Alt}; d=${d//Cmd/Alt}
       _slash_all+=("$n|$d|$n|${m//[!f]/}")
     done < ~/.local/share/leet-blocks/slash.txt
   }

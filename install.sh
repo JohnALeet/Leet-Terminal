@@ -38,7 +38,8 @@ elif [ "$OS" = linux ] && [ -n "$FULL" ]; then
   have btop || optional+=("btop, for the sysinfo block: sudo apt install btop")
   have node || optional+=("Node, for the web block: sudo apt install nodejs")
   have yazi || optional+=("yazi, for the files block: https://yazi-rs.github.io/docs/installation")
-  have ghostty || missing+=("Ghostty, for the full look: https://ghostty.org/docs/install/binary")
+  have file || optional+=("file, for the files block: sudo apt install file")
+  [ -n "${WSL_DISTRO_NAME:-}" ] || have ghostty || missing+=("Ghostty, for the full look: https://ghostty.org/docs/install/binary")
 fi
 PY=/usr/bin/python3; [ -x $PY ] || PY=$(command -v python3 || true)
 [ -n "$PY" ] || missing+=("Python 3.8 or newer")
@@ -199,6 +200,8 @@ P
       else warn "The icon font did not arrive. Install Hack from https://www.nerdfonts.com, or run this again."; fi
       rm -f "$t"
     fi
+    # Your own profiles may have a font with the icons already.
+    if grep -qsE '"face": *"[^"]*(Nerd| NF)' "$win"/Packages/Microsoft.WindowsTerminal*/LocalState/settings.json && ! grep -qs '^icons ' "$CONF/leet-settings"; then echo "icons on" >> "$CONF/leet-settings"; fi
     "$PY" - "$win/Microsoft/Windows Terminal/Fragments/LeetTerminal" "$WSL_DISTRO_NAME" "$CONF/theme-now.conf" <<'P' || warn "The Windows Terminal profile could not be written."
 import json, os, re, sys
 to, distro, theme = sys.argv[1:]

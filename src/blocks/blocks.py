@@ -794,8 +794,10 @@ class Attach(Page):
             out("/usr/sbin/screencapture", "-i", f, wait=300)
             paths = [f]
         elif a == "shot":
-            powershell("Set-Clipboard $null; Start-Process ms-screenclip:; $n=0; Add-Type -AssemblyName System.Windows.Forms; while($n -lt 120 -and -not [Windows.Forms.Clipboard]::ContainsImage()){Start-Sleep -Milliseconds 500; $n++}")
-            paths = self.clipboard()
+            # what was copied stays until there is a new picture; the number changes with everything that is copied
+            got = powershell("Add-Type -AssemblyName System.Windows.Forms; $w=Add-Type -PassThru -Namespace L -Name C -MemberDefinition '[System.Runtime.InteropServices.DllImport(\"user32.dll\")] public static extern uint GetClipboardSequenceNumber();'; "
+                             "$was=$w::GetClipboardSequenceNumber(); Start-Process ms-screenclip:; $n=0; while($n -lt 120 -and -not ($w::GetClipboardSequenceNumber() -ne $was -and [Windows.Forms.Clipboard]::ContainsImage())){Start-Sleep -Milliseconds 500; $n++}; if($n -lt 120){'NEW'}")
+            paths = self.clipboard() if got == "NEW" else []
         elif a == "clip":
             paths = self.clipboard()
         elif a == "paste":
@@ -909,6 +911,8 @@ class Settings(Page):
         W, s, rows = self.leet, self.leet.settings(), []
         full = s.get("menu", "simple") == "full" or self.all_
         def group(name, about, choices):
+            from ui import local
+            name, about = local(name), local(about)
             if not full and not name.startswith(self.MAIN):    # simple mode: the rest is one click away
                 return
             rows.append(([(name, "1;" + BOLD)], None))
@@ -930,7 +934,7 @@ class Settings(Page):
             t, b = s.get("tabs", "on"), s.get("tab-buttons", "on")
             group("Tabs: right-click a tab for a menu", "Turns the widget bar on or off, opens or renames a tab. Option with the click: Ghostty's own menu.", [("On", ("tabs", "on"), t == "on"), ("Off", ("tabs", "off"), t != "on")])
             group("Buttons on the title bar", "+ opens a tab, the other one shows or hides the widget bar.", [("On", ("tab-buttons", "on"), b == "on" and t == "on"), ("Off", ("tab-buttons", "off"), b != "on" or t != "on")])
-        th, tm = s.get("theme", "pixel"), s.get("theme-mode", "dark")
+        th, tm = s.get("theme", "steel"), s.get("theme-mode", "dark")
         group("Theme", "Pixel: pixel art. Clean: calm. Leet: falling code. Steel: minimal, steel gray, quiet.", [(n.capitalize(), ("theme", n), n == th) for n in ("pixel", "clean", "leet", "steel")])
         folder = W.themes().active()
         if folder:
