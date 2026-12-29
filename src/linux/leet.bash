@@ -6,4 +6,10 @@ fi
 if [[ $- == *i* ]] && [ -t 1 ] && [ -z "$BASH_EXECUTION_STRING" ] && [ "$TERM" != dumb ] && [ "$_TOOLS_SHOWN" != "$(tty)" ]; then
   export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools
 fi
+if [[ $- == *i* && -n $TMUX && -n $TMUX_PANE ]]; then       # the list is drawn again when the block changes size, until you run something
+  _leet_live=~/.cache/leet-blocks/list/${TMUX_PANE#%}
+  _leet_again() { [ -e "$_leet_live.live" ] && { printf '\e[H\e[2J\e[3J'; ~/.local/bin/tools; }; }
+  bind -x '"\e[9103~": _leet_again'
+  PS0+='$(command rm -f "$_leet_live.live")'
+fi
 [ -r ~/.local/share/leet-blocks/slash.bash ] && . ~/.local/share/leet-blocks/slash.bash   # "/" lists every command

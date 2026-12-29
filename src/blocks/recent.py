@@ -611,7 +611,7 @@ def menu(items, cols, first, hot, fancy):
 def main():
     cols, room, where = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     items = [l for l in sys.stdin.read().split("\n") if l] if len(sys.argv) > 4 else []       # the tools, from tools.zsh
-    fancy = os.environ.get("TERM_PROGRAM") == "ghostty"
+    fancy = os.environ.get("TERM_PROGRAM") == "ghostty" or bool(os.environ.get("LEET_ICONS"))      # LEET_ICONS: a terminal with a Nerd Font
     need = menu(items, cols, 0, [], fancy)[1] if items else 0
     hot, out, rows, hits = [], "", 0, []
     top, high, above = cut_off(cols, hot)

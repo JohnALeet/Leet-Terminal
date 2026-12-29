@@ -158,12 +158,71 @@ P
   "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme steel"
 fi
 
-if have claude; then
+# Claude's session, week and context meter under its text box. A status line of your own stays.
+"$PY" - "$HOME/.claude/settings.json" "$PY" "$KEEP" <<'P' || warn "Claude's usage line could not be added to ~/.claude/settings.json."
+import json, os, shutil, sys
+p, py, keep = sys.argv[1:]
+d = {}
+if os.path.exists(p) and open(p).read().strip():
+    d = json.load(open(p))
+if "statusLine" not in d:
+    if os.path.exists(p):
+        os.makedirs(keep, exist_ok=True); shutil.copy2(p, keep + "/claude-settings.json")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    d["statusLine"] = {"type": "command", "command": py + " ~/.local/bin/ai-usage statusline", "refreshInterval": 30}
+    with open(p + ".new", "w") as f: json.dump(d, f, indent=2); f.write("\n")
+    os.replace(p + ".new", os.path.realpath(p))
+P
+
+# Windows: a "Leet Terminal" profile in Windows Terminal, with a font that has the icons.
+if [ "$OS" = linux ] && [ -n "$FULL" ] && [ -n "${WSL_DISTRO_NAME:-}" ]; then
+  say "Windows Terminal: a Leet Terminal profile, and its font"
+  win=${LEET_WINDOWS:-$(cd /mnt/c 2>/dev/null && wslpath -u "$(/mnt/c/Windows/System32/cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')" 2>/dev/null || true)}      # LEET_WINDOWS: for tests
+  if [ -d "$win" ]; then
+    fonts=$win/Microsoft/Windows/Fonts
+    if ! ls "$fonts" /mnt/c/Windows/Fonts 2>/dev/null | grep -qi '^HackNerdFontMono-Regular'; then
+      t=$(mktemp)
+      if "$PY" - "$t" "$fonts" <<'P'
+import hashlib, os, sys, urllib.request, zipfile
+t, to = sys.argv[1:]
+urllib.request.urlretrieve("https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/Hack.zip", t)
+assert hashlib.sha256(open(t, "rb").read()).hexdigest() == "8ca33a60c791392d872b80d26c42f2bfa914a480f9eb2d7516d9f84373c36897"
+os.makedirs(to, exist_ok=True)
+z = zipfile.ZipFile(t)
+for k in ("Regular", "Bold", "Italic", "BoldItalic"):
+    with open(f"{to}/HackNerdFontMono-{k}.ttf", "wb") as f: f.write(z.read(f"HackNerdFontMono-{k}.ttf"))
+P
+      then
+        [ -n "${LEET_WINDOWS:-}" ] || for k in Regular Bold Italic BoldItalic; do
+          /mnt/c/Windows/System32/reg.exe add 'HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts' /v "Hack Nerd Font Mono $k (TrueType)" /t REG_SZ /d "$(wslpath -w "$fonts/HackNerdFontMono-$k.ttf")" /f >/dev/null 2>&1 || warn "Windows did not take the font. Double-click it in: $(wslpath -w "$fonts")"
+        done
+      else warn "The icon font did not arrive. Install Hack from https://www.nerdfonts.com, or run this again."; fi
+      rm -f "$t"
+    fi
+    "$PY" - "$win/Microsoft/Windows Terminal/Fragments/LeetTerminal" "$WSL_DISTRO_NAME" "$CONF/theme-now.conf" <<'P' || warn "The Windows Terminal profile could not be written."
+import json, os, re, sys
+to, distro, theme = sys.argv[1:]
+s = open(theme).read()
+c = lambda k: "#" + re.search(rf"(?m)^{k} = #(\w{{6}})", s)[1]
+names = "black red green yellow blue purple cyan white".split()
+names += ["bright" + n.capitalize() for n in names]
+scheme = {"name": "Leet Terminal", "background": c("background"), "foreground": c("foreground"), "cursorColor": c("cursor-color"), "selectionBackground": c("selection-background")}
+scheme.update({names[int(i)]: "#" + v for i, v in re.findall(r"(?m)^palette = (\d+)=#(\w{6})", s) if int(i) < 16})
+profile = {"guid": "{5b1d1e57-1ee7-4c0d-9a51-7e2f0c1ee700}", "name": "Leet Terminal", "commandline": f'wsl.exe -d {distro} --cd ~ -- bash -lc "LEET_ICONS=1 ~/.local/bin/leet-shell || exec bash -l"',
+           "font": {"face": "Hack Nerd Font Mono", "size": 12}, "colorScheme": "Leet Terminal", "scrollbarState": "hidden", "padding": "8", "pathTranslationStyle": "wsl"}
+os.makedirs(to, exist_ok=True)
+json.dump({"profiles": [profile], "schemes": [scheme]}, open(to + "/leet-terminal.json", "w"), indent=2)
+P
+  else warn "Windows' folder was not found, so there is no Windows Terminal profile. See docs/INSTALL.md."; fi
+fi
+
+if have claude || [ -x "$HOME/.local/bin/claude" ]; then
   say "Cards and buttons inside Claude Code"
   (cd "$SRC/claude-mod/hover-explain" && find . -type f) | while read -r f; do put "$SRC/claude-mod/hover-explain/${f#./}" "$HOME/.claude/skills/hover-explain/${f#./}"; done
 fi
 rmdir "$KEEP" 2>/dev/null || true
 [ -d "$KEEP" ] && say "What was there before is in $KEEP"
 say "Done. Open a new terminal window."
+[ -n "${WSL_DISTRO_NAME:-}" ] && [ -n "$FULL" ] && echo "    Close every Windows Terminal window, open it again, and choose Leet Terminal in the menu beside the + (the small arrow)."
 [ "$OS" = mac ] && [ -n "$FULL" ] && echo "    Quit and reopen Ghostty. If macOS asks to let it use Accessibility, say yes, or the close buttons and tab menu stay hidden."
 exit 0

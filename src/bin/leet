@@ -667,7 +667,7 @@ def show_menu(term):
     """Ask the shell in this block for the main menu. False if it is an older one that doesn't know how."""
     if sys.platform == "linux":
         tmux("send-keys", "-t", term[0], "C-u")
-        tmux("send-keys", "-t", term[0], " cd; clear; tools", "Enter")
+        tmux("send-keys", "-t", term[0], " cd; clear; ~/.local/bin/tools", "Enter")
         return True
     name = os.path.basename(term[1])
     try:
@@ -822,7 +822,8 @@ def plate(name, calls, wide, p, lit, lifted, nav):
     if p < 3:                                              # no room for a whole plate: its two sides
         return [middle] + [" " * wide] * (p - 1)
     flat = "─" * (wide - 2)                                # the cut corners are drawn from the middle of one side to the next
-    return [f"\x1b[0;{line}m╭{flat}\x1b[{cut}m\U0001fba2", middle, f"\x1b[0;{cut}m\U0001fba1\x1b[{line}m{flat}╯"] + [" " * wide] * (p - 3)
+    a, b = ("\U0001fba2", "\U0001fba1") if sys.platform == "darwin" else "╲╲"      # Windows' fonts lack the first two
+    return [f"\x1b[0;{line}m╭{flat}\x1b[{cut}m{a}", middle, f"\x1b[0;{cut}m{b}\x1b[{line}m{flat}╯"] + [" " * wide] * (p - 3)
 
 def bar():
     me = os.ttyname(0)

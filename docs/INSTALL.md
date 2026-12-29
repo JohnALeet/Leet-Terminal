@@ -44,14 +44,15 @@ Runs in Ubuntu, inside Windows.
 
 1. Right-click Start, choose **Terminal (Admin)**, type `wsl --install -d Ubuntu`, and restart if it asks.
 2. Open **Ubuntu** from the Start menu and run the commands under Linux, step 2.
-3. Close Ubuntu and open it again. For a plain shell, type `LEET_PLAIN=1 bash`.
-4. To make it what Windows Terminal opens: press `Ctrl ,`, add a profile with this command line, and choose it as the default under **Startup**.
+3. Close every Windows Terminal window and open it again. Click the small arrow beside **+** and choose **Leet Terminal**.
+4. To open it every time: press `Ctrl ,`, and under **Startup** choose **Leet Terminal** as the default profile.
 
-   ```
-   wsl.exe -d Ubuntu --cd ~ -- bash -lc "~/.local/bin/leet-shell"
-   ```
+The installer adds that profile and its font (Hack Nerd Font, 18 MB) for your Windows account. Your other profiles stay as they are.
 
-If icons show as squares, install the Hack font from [nerdfonts.com](https://www.nerdfonts.com) and choose it in the terminal's settings.
+- **Attach a file:** `Alt U`, the **attach** button, or drag it into the window.
+- **Update:** `cd ~/Leet-Terminal && git pull && ./install.sh`, then close and reopen Windows Terminal.
+- **A plain shell:** type `LEET_PLAIN=1 bash`.
+- Wallpapers and moving effects need Ghostty, so Windows Terminal shows plain colours.
 
 ## Android
 

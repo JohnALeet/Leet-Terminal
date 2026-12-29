@@ -5,6 +5,8 @@ import os, shutil, sys
 LIST = """
 # AI
 row claude    "Claude Code"
+row codex     "OpenAI's Codex"
+row gemini    "Google's Gemini"
 row kiro-cli  "Kiro in the terminal"
 row usage     "Claude limits and tokens"
 # More
@@ -17,6 +19,7 @@ row git       "Changes, commit, push"
 # AI at work
 row today     "Your day, and what is next"
 row requests  "Ideas to tick off"
+row queue     "Jobs for later"
 row find      "Find anything (Alt P)"
 row projects  "Open with its layout"
 row summary   "What was just done"
@@ -41,6 +44,64 @@ row tools     "Show this list again"
 G, S, H, O = "\x1b[1;38;2;110;214;88m", "\x1b[38;2;176;188;176m", "\x1b[1;38;2;240;245;238m", "\x1b[0m"
 cols, rows = shutil.get_terminal_size()
 ghostty = bool(os.environ.get("TMUX"))
+MAIN = "claude codex gemini kiro-cli find today recover requests queue projects files notes attach git computers settings".split()
+OWN = "usage notes attach resume recover computers git today requests queue find projects summary review undo prompts handover agents files web sysinfo processes settings keys check".split()
+
+def page():
+    """The start page: Continue, your projects, and the tools as buttons. Where each is, for the mouse (leet-shell), goes in a file."""
+    import re, subprocess
+    pane = os.environ.get("TMUX_PANE", "").lstrip("%")
+    folder = os.path.expanduser("~/.cache/leet-blocks/list/")
+    os.makedirs(folder, exist_ok=True)
+    kept = folder + pane
+    try:
+        full = re.search(r"^menu full", open(os.path.expanduser("~/.config/ghostty/leet-settings")).read(), re.M)
+    except OSError:
+        full = None
+    all_ = sys.argv[1:2] == ["all"] or bool(full) and sys.argv[1:2] != ["fewer"]
+    rows, group = {}, "Tools"
+    for l in LIST.strip().splitlines():
+        if l[0] == "#":
+            group = l[2:]
+        else:
+            name = l.split()[1]
+            if name in ("claude", "codex", "gemini", "kiro-cli") and not shutil.which(name) and not (name == "claude" and os.path.exists(os.path.expanduser("~/.local/bin/claude"))):
+                continue
+            command = {"leet": "leet bar", "picture": "leet background next", "tools": "tools"}.get(name, "leet " + name if name in OWN else name)
+            rows[name] = (group, f"{name}|{l.split(chr(34))[1]}|{command}")
+    if all_:
+        items, last = [], ""
+        for name, (group, row) in rows.items():
+            if name == "tools":
+                continue
+            if group != last:
+                items.append("# " + group); last = group
+            items.append(row)
+        items.append("fewer|Only the main tools|tools fewer")
+    else:
+        items = ["# Tools"] + [rows[n][1] for n in MAIN if n in rows] + ["all tools|Everything else, by group|tools all"]
+    cols, high = shutil.get_terminal_size()
+    r = subprocess.run([sys.executable, os.path.expanduser("~/.local/share/leet-blocks/recent.py"), str(cols), str(high - 3), kept, "tools"],
+                       input="\n".join(items), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    if r.returncode or not r.stdout.strip():
+        return False
+    sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))
+    sys.dont_write_bytecode = True
+    import themes
+    says = "Point at a button to see what it does, click it, or type as usual."[:cols - 1]
+    text = r.stdout + themes.recolor("\x1b[38;2;176;188;176m" + says + "\x1b[0m") + "\n"
+    with open(kept + ".text", "w") as f:
+        f.write(re.sub(r"\x1b\[[0-9;]*[mK]", "", text))
+    open(kept + ".live", "w").close()
+    sys.stdout.write(text)
+    return True
+
+if ghostty and cols >= 30:
+    try:
+        if page():
+            sys.exit(0)
+    except Exception:                                      # the plain list instead
+        pass
 groups = []
 for l in LIST.strip().splitlines():
     if l[0] == "#":
