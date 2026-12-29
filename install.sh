@@ -154,8 +154,8 @@ P
   if [ ! -e "$CONF/leet-settings" ]; then                  # a new install starts calm: the light stands still
     printf '# Leet Terminal'"'"'s settings.\nmotion off\n' > "$CONF/leet-settings"
   fi
-  want="pixel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
-  "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme pixel"
+  want="steel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
+  "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme steel"
 fi
 
 if have claude; then

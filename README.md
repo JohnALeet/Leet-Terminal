@@ -2,7 +2,7 @@
 
 <p align="center"><b>Pick up any AI chat, in any project, right where you left off.</b></p>
 
-![Leet Terminal: your projects, the tools and the tool bar](docs/hero.jpg)
+![Leet Terminal in the Steel theme: nine projects, the tools and the tool bar](docs/hero.jpg)
 
 A new terminal opens on your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
 It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal. No account, no tracking.
@@ -21,9 +21,10 @@ It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [G
 
 ## Themes
 
-Pixel, Clean, Leet and **Steel**, the minimal one. Try it for a minute with `leet theme try steel`.
+**Steel**, the newest, is what you start with: minimal, steel gray, dark or light (`leet theme steel light`).
+There are also Clean, Pixel and Leet. Try one for a minute with `leet theme try clean`.
 
-![The Steel theme: nine projects, the tools and the tool bar](docs/steel.jpg)
+![The Steel theme, light](docs/steel.jpg)
 
 <sub>The pictures are illustrations, and the projects in them are invented.</sub>
 
