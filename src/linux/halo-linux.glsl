@@ -76,7 +76,7 @@ float edgeOf(float dir, float w, float top, float h) {
 // Linux gives shaders linear light; the colours above and the effects are made for the eye.
 vec3 lin(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(2.2)); }
 vec3 eye(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
-
+vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);

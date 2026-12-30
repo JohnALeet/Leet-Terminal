@@ -17,15 +17,20 @@ const tick = atom({ plugin: 'hover-explain', key: 'tick' } as const, 0)
 const jump = atom({ plugin: 'hover-explain', key: 'jump' } as const, -1)
 const KEEP = 300, SHOWN = 4, PANE = 'context'
 // The cards' colours, by theme (leet theme). paint() changes them.
-const PAINTS: Record<string, [string, string, string, string, string, string]> = {
+export const PAINTS: Record<string, [string, string, string, string, string, string]> = {
   'pixel-dark': ['#d5ddd4', '#a9b5aa', '#f0f5ee', '#6ed658', '#b1b9f9', '#1b211c'],
   'pixel-light': ['#2b352a', '#5b665a', '#111711', '#2c7a1a', '#3a45a8', '#f4f2ea'],
   'clean-dark': ['#e5e5ea', '#a1a1a8', '#ffffff', '#409cff', '#8fc4ff', '#1c1c1e'],
   'clean-light': ['#2c2c2e', '#636368', '#000000', '#0062d1', '#0062d1', '#ffffff'],
+  'steel-dark': ['#d9dcdf', '#959ca4', '#eef0f2', '#88a0b4', '#93acc4', '#16181b'],
+  'steel-light': ['#262a2e', '#555c63', '#15181b', '#446880', '#3d6285', '#eef0f2'],
   'leet-dark': ['#cfeed3', '#8fb596', '#f0fff2', '#3df06a', '#7dff9b', '#041008'],
 }
-const MOVING = '#fcffd6'                                     // halo.glsl makes this colour shimmer (FRAME in themes.py)
-let [INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS['pixel-dark']!
+export const MOVING = '#fcffd6'                                     // halo.glsl makes this colour shimmer (FRAME in themes.py)
+// The bright colours can't be read on a light background: these are the same ones, darker.
+export const DARKER: Record<string, string> = { '#6cb6ff': '#1f5f9e', '#6ed658': '#2c6e1c', '#f5c446': '#7a5600', '#c792ea': '#7a3aa3', '#ff9e64': '#96470f', '#ff685c': '#b3261e' }
+let [INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS['pixel-dark']!, isLight = false
+const seen = (c: string): string => (isLight ? DARKER[c] ?? c : c)
 
 let home = '', cwd = ''
 let cells: Array<[string, boolean]> = []                     // the running line: each letter, and whether it is part of a key
@@ -68,7 +73,8 @@ async function settings($: EngineInterface): Promise<void> {
   try { text = await $.fs.read(`${home}/.config/ghostty/leet-settings`) } catch { /* no settings yet: everything on */ }
   const is = (name: string) => !new RegExp(`^${name} off\\s*$`, 'm').test(text)
   const next: Conf = { on: is('context'), ai: is('context-ai'), buttons: is('prompt-buttons'), ticker: is('ticker') && !/^\/(home|root)/.test(home), look: /^look (\S+)/m.exec(text)?.[1] ?? 'pixel-dark' }
-  ;[INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS[next.look] ?? PAINTS['pixel-dark']!
+  ;[INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS[next.look] ?? PAINTS[/-light$/.test(next.look) ? 'pixel-light' : 'pixel-dark']!
+  isLight = /-light$/.test(next.look)
   if (next.ticker && cells.length === 0) {
     const names: Record<string, string> = { cmd: 'Cmd', opt: 'Option', shift: 'Shift', ctrl: 'Ctrl', up: '↑', down: '↓' }
     let keys = ''
@@ -307,7 +313,7 @@ async function reply($: EngineInterface, e: any, text: string, first: boolean) {
     return (
       <Box key={id} hover={{ scope }}>
         <Button key={`open:${id}`} plain label={w.text} onPress={() => open($, real ? { kind: 'path', path: path! } : { kind: 'term', term: w.text })}>
-          <Text color={LINK} hover={{ scope, color: '#fcffd6', underline: true }}>{w.text}</Text>
+          <Text color={LINK} hover={{ scope, color: isLight ? BRIGHT : MOVING, underline: true }}>{w.text}</Text>
         </Button>
       </Box>
     )
@@ -415,13 +421,13 @@ async function card($: EngineInterface, e: any, calls: readonly Call[], row: any
       {one !== undefined ? <Text color={BRIGHT} bold>{one.what}</Text> : null}
       {one !== undefined && one.means !== '' ? <Text color={INK}><Text color={mark}>{calls[0]!.isRunning ? 'What it is doing: ' : 'What it does: '}</Text>{cut(one.means, 200)}</Text> : null}
       {one === undefined ? calls.slice(0, SHOWN).map(c => (
-        <Text color={c.isErrored ? RED : COLOURS[kind(c.tool)]} wrap="truncate-end">{cut(explain(c).what, 66)}</Text>
+        <Text color={seen(c.isErrored ? RED : COLOURS[kind(c.tool)])} wrap="truncate-end">{cut(explain(c).what, 66)}</Text>
       )) : null}
       {calls.length > SHOWN ? <Text color={SOFT}>and {calls.length - SHOWN} more</Text> : null}
       {why !== undefined || cause !== undefined ? <Text color={INK}><Text color={mark}>What caused it: </Text>{why ?? `you asked “${cut(cause!, 110)}”`}</Text> : null}
       <Text color={INK}><Text color={mark}>What it affects: </Text>{hit.effect}</Text>
       <Text color={INK}><Text color={mark}>Why it matters: </Text>{hit.matters}</Text>
-      <Text color={calls.some(c => c.isErrored) ? RED : GREEN}>
+      <Text color={calls.some(c => c.isErrored) ? seen(RED) : GREEN}>
         {one !== undefined ? outcome(calls[0]!) : calls.some(c => c.isRunning) ? 'Still running' : calls.some(c => c.isErrored) ? `${calls.filter(c => c.isErrored).length} of ${calls.length} did not work` : 'All worked'}
       </Text>
       <Button key="more" label="Details" onPress={() => open($, { kind: 'calls', title: one?.what ?? `${calls.length} steps`, steps: calls.slice(0, 40).map(step), ...(why === undefined ? {} : { why }) })} />
@@ -509,7 +515,7 @@ async function pane($: EngineInterface, e: any) {
             {s.means !== '' ? <Text color={SOFT}>{s.means}</Text> : null}
             {s.command !== undefined ? <Code source={s.command.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')} language="bash" /> : null}
             {s.path !== undefined ? <Button key={`p:${i}`} plain label={cut(s.path.replace(home, '~'), wide - 2)} onPress={go({ kind: 'path', path: s.path })} /> : null}
-            <Text color={s.bad ? RED : GREEN}>{s.went}</Text>
+            <Text color={s.bad ? seen(RED) : GREEN}>{s.went}</Text>
           </Box>
         ))}
       </Box>
@@ -570,11 +576,15 @@ async function pane($: EngineInterface, e: any) {
   const said = (await read($, terms))[v.path.replace(home, '~')]
   const bar = head(v.path.replace(home, '~'), [
     <Button key="up" label="↑ Folder" onPress={go({ kind: 'path', path: up })} />,
-    <Button key="finder" label="Open" onPress={async () => { await $.process.run(['/usr/bin/open', ...(at.dir ? [] : ['-R']), v.path]) }} />,
+    <Button key="finder" label="Open" onPress={async () => {
+      const mac = !/^\/(home|root|data)/.test(home)
+      const r = await $.process.run(mac ? ['/usr/bin/open', ...(at.dir ? [] : ['-R']), v.path] : ['/bin/sh', '-c', SHOW, 'show', v.path])
+      if (r.exitCode !== 0) $.ui.toast('It could not open here. Copy path gives you the place to look.')
+    }} />,
     <Button key="copy" label="Copy path" onPress={(press: any) => $.ui.copy({ text: v.path, surface: press.surface })} />,
     <Button key="mention" label="Add to my message" onPress={() => $.prompt.fill({ text: `${v.path.replace(/([^\w@%+=:,./~-])/g, '\\$1')} `, mode: 'insert' })} />,
   ])
-  if (!at.found) return <Box flexDirection="column">{bar}<Text color={RED}>It is not there any more.</Text></Box>
+  if (!at.found) return <Box flexDirection="column">{bar}<Text color={seen(RED)}>It is not there any more.</Text></Box>
   if (at.dir) {
     const list = await entries($, v.path)
     return (
@@ -595,7 +605,7 @@ async function pane($: EngineInterface, e: any) {
   const end = /\.(\w+)$/.exec(v.path)?.[1]?.toLowerCase() ?? ''
   const facts = <Box flexDirection="column">{bar}{fact('What it is', said?.what || at.says || undefined)}{fact('Why it matters', said?.why)}<Text color={SOFT}>{KINDS[end] ?? 'file'}, {size(at.size)}, changed {ago(now - at.changed)}</Text><Text> </Text></Box>
   if (end === 'png') return <Box flexDirection="column">{facts}<Image source={{ file: v.path, format: 'png', generation: Math.floor(at.changed) }} columns={Math.min(wide, 80)} rows={Math.max(6, Math.min(24, Math.round(wide / 4)))} alt="the picture" /></Box>
-  if (/^(jpe?g|gif|webp|pdf|zip|sqlite3?|mov|mp4|mp3|webm|heic)$/.test(end)) return <Box flexDirection="column">{facts}<Text color={SOFT}>Press Open to see it in its own app.</Text></Box>
+  if (/^(jpe?g|gif|webp|pdf|zip|sqlite3?|mov|mp4|mp3|webm|heic)$/.test(end)) return <Box flexDirection="column">{facts}<Text color={SOFT}>Press Open to find it in its folder.</Text></Box>
   let source = ''
   try { source = await $.fs.read(v.path, { offset: 0, length: 40000 }) } catch { /* shown as empty */ }
   if (/\u0000/.test(source)) return <Box flexDirection="column">{facts}<Text color={SOFT}>This is not a text file.</Text></Box>
@@ -606,6 +616,9 @@ async function pane($: EngineInterface, e: any) {
 
 // Runs leet for the block this chat is in. Claude may be inside our wrapper (wrap.py), which has a terminal of its own: the block is the one around it.
 const LEET = 'p=$PPID; o=$(ps -o ppid= -p $p | tr -d " "); case "$(ps -o command= -p $o)" in *wrap.py*) p=$o ;; esac; LEET_TTY="/dev/$(ps -o tty= -p $p | tr -d " ")" exec "$HOME/.local/bin/leet" "$@" </dev/null'
+
+// Shows a file or folder on Linux: in Windows' own window under WSL, else in the desktop's. explorer.exe says 1 even when it worked.
+const SHOW = 'e=/mnt/c/Windows/explorer.exe; if [ -x "$e" ]; then w=$(wslpath -w "$1") || exit 1; if [ -d "$1" ]; then "$e" "$w"; else "$e" "/select,$w"; fi; exit 0; fi; [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v xdg-open >/dev/null || exit 1; d=$1; [ -d "$d" ] || d=$(dirname "$d"); xdg-open "$d" >/dev/null 2>&1'
 
 // Leet Terminal's own commands, from the list that "/" shows at a shell prompt: /leet-today runs leet today, and /leet lists them all.
 let leet: { name: string; run: string; says: string; asks: boolean }[] = []
@@ -756,14 +769,14 @@ export const register: Register = on => {
     const s = Math.round(e.props.durationMs / 1000), l = await read($, live)
     if (!ends.has(e.requestId) && l.key !== '' && (await $.clock.now()) - ended < 8000) ends.set(e.requestId, l.key)
     const key = ends.get(e.requestId)
-    const line = <Text><Text color={COLOURS.run} bold>✓ Finished</Text><Text dimColor> in {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</Text></Text>
+    const line = <Text><Text color={seen(COLOURS.run)} bold>✓ Finished</Text><Text dimColor> in {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</Text></Text>
     return key === undefined || !(await read($, conf)).buttons ? line : <Box flexDirection="row" gap={2}>{line}<Button key="summary" label="Summary" onPress={() => summary($, key)} /></Box>
   })
 
   // Above the text box, always at the same place: the summary of the last answer, and your prompts one by one.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e), l = await read($, live)
-    if (e.surface !== 'terminal' || !(await read($, conf)).buttons || l.key === '' || l.turnId !== undefined) return below
+    if (e.surface !== 'terminal' || !(await read($, conf)).buttons || l.key === '') return below
     const { Box, Button } = $.ui.resolve(e) as any
     return (
       <Box flexDirection="column">

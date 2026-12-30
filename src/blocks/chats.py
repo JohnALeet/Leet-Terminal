@@ -71,7 +71,24 @@ def about(ai, path, id_):
         return "", (d.get("payload") or {}).get("cwd", ""), id_
     return "", "", id_
 
+def damaged(e):
+    """Is this index broken? (Busy or full is another error.) Then it goes: everything in it comes from the chats themselves."""
+    if type(e) is not sqlite3.DatabaseError:
+        return False
+    for end in ("", "-wal", "-shm", "-journal"):
+        with contextlib.suppress(OSError):
+            os.unlink(DB + end)
+    return True
+
 def open_():
+    try:
+        return open_it()
+    except sqlite3.DatabaseError as e:
+        if not damaged(e):
+            raise
+        return open_it()
+
+def open_it():
     os.makedirs(os.path.dirname(DB), mode=0o700, exist_ok=True)
     os.close(os.open(DB, os.O_CREAT | os.O_RDWR, 0o600))
     os.chmod(DB, 0o600)
@@ -85,6 +102,14 @@ def open_():
 
 def fill(budget=60):
     """Read what was said since the last time. Safe to run from several terminals at once."""
+    try:
+        return fill_it(budget)
+    except sqlite3.DatabaseError as e:
+        if not damaged(e):
+            raise
+        return fill_it(budget)
+
+def fill_it(budget):
     db = open_()
     with open(DB + ".lock", "w") as lock:
         try:
@@ -139,7 +164,9 @@ def fill(budget=60):
                     n = db.execute("insert into chat(path, ai, id, title, folder, t, read, stamp) values(?,?,?,?,?,?,?,?)", (path, ai, id_, title, folder, last, read, st.st_mtime)).lastrowid
                 db.executemany("insert into say values(?,?,?,?)", [(w[:20000], n, int(me), t or last) for me, w, t in said])
                 db.commit()
-            except (OSError, ValueError, KeyError, sqlite3.Error):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error) as e:
+                if type(e) is sqlite3.DatabaseError:
+                    raise
                 db.rollback()
         for path, (n, _, _) in known.items():
             if path not in there:
@@ -159,7 +186,7 @@ def command(ai, id_):
         return blocks.chat_command(id_)
     return {"Kiro": "kiro-cli chat --resume-id ", "Codex": "codex resume ", "Gemini": "gemini --resume "}[ai] + shlex.quote(id_)
 
-def search(text, most=20, db=None):
+def search(text, most=20, db=None, again=True):
     """[dict(ai, id, title, folder, t, me, line, times, command)], one for each chat: what you said counts more, and newer first among equals."""
     q = ask(text)
     if not q:
@@ -168,7 +195,9 @@ def search(text, most=20, db=None):
     found, now = {}, time.time()
     try:
         rows = db.execute("select chat, me, t, snippet(say, 0, char(1), char(2), '…', 14), bm25(say) from say where say match ? order by rank limit 600", (q,)).fetchall()
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        if again and damaged(e):
+            return search(text, most, fill(), False)
         return []
     for n, me, t, line, rank in rows:
         score = -rank * (1.5 if me else 1) + 3 / (1 + (now - (t or 0)) / 86400 / 14)
@@ -216,6 +245,8 @@ def main(a):
     if n.isdigit() and 0 < int(n) <= len(found):
         f = found[int(n) - 1]
         os.chdir(f["folder"])
+        if sys.platform != "darwin":
+            blocks.become(f["command"])
         shell = os.environ.get("SHELL", "/bin/bash")
         os.execv(shell, [shell, "-lic", f["command"]])
 

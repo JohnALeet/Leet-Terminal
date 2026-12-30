@@ -81,6 +81,11 @@ def wait_until(job, d=None):
     if job.get("now"):
         return 0
     l, until = limits(d), job.get("after", 0)
+    if job.get("reset"):                                   # after the next reset; until a chat says when that is, it waits
+        resets = l.get("five_hour", (0, 0))[1]
+        if not resets:
+            return float("inf")
+        until = max(until, resets + 60)
     for n, most in (("five_hour", FULL), ("seven_day", WEEK)):
         pct, resets = l.get(n, (0, 0))
         if pct >= most:
@@ -97,6 +102,8 @@ def says(i, d=None):
         if (d or {}).get("paused"):
             return "paused"
         t = wait_until(i, d)
+        if t == float("inf"):
+            return "waits for the next reset, its time is not known yet"
         return f"waits for room, starts {clock(t)}" if t else "next"
     return {"running": "working now", "done": "done", "needs": "needs you", "failed": "did not work", "stopped": "stopped"}[i["state"]]
 
@@ -105,8 +112,8 @@ def add(text, folder, look=False, reset=False):
     text = text.strip()
     if not text or not folder or not os.path.isdir(folder):
         return None
-    after = limits().get("five_hour", (0, 0))[1] + 60 if reset else 0
-    item = dict(id=uuid.uuid4().hex[:12], text=text, folder=folder, look=look, after=after, state="waiting", made=time.time(), session="", said="", ended=0)
+    resets = limits().get("five_hour", (0, 0))[1] if reset else 0
+    item = dict(id=uuid.uuid4().hex[:12], text=text, folder=folder, look=look, after=resets + 60 if resets else 0, reset=reset and not resets, state="waiting", made=time.time(), session="", said="", ended=0)
     with change() as d:
         d["items"].append(item)
     wake()
@@ -122,15 +129,27 @@ def wake():
         return
     subprocess.Popen([sys.executable, os.path.realpath(__file__), "_work"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd=HOME)
 
+def turn(id_, before, **new):
+    """Change a job only if it is in one of these states now. Returns it as it was, or None."""
+    with change() as d:
+        i = next((i for i in d["items"] if i["id"] == id_ and i["state"] in before), None)
+        was = dict(i) if i else None
+        i and i.update(new)
+    return was
+
 def stop(i):
-    edit(i["id"], state="stopped", ended=time.time())
+    """Returns what to say if there was nothing to stop."""
+    i = turn(i["id"], ("running", "waiting"), state="stopped", ended=time.time())
+    if not i:
+        return "It is not working or waiting, so there is nothing to stop."
     if i["state"] == "running" and alive(i.get("pid")):
         with contextlib.suppress(OSError):
             if os.getpgid(i["pid"]) == i["pid"]:           # it leads its own group: only ours
                 os.killpg(i["pid"], signal.SIGTERM)
 
 def again(i, now=False):
-    edit(i["id"], state="waiting", now=now, after=0, ended=0)
+    if not turn(i["id"], ("waiting", "done", "needs", "failed", "stopped"), state="waiting", now=now, after=0, reset=False, ended=0):
+        return "It is working already."
     wake()
 
 # ------------------------------------------------------------- the worker
@@ -149,6 +168,12 @@ def work():
         subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     while True:
         d = read()
+        resets = limits(d).get("five_hour", (0, 0))[1]
+        if resets and any(i.get("reset") for i in d["items"]):      # now it is known: keep it, for then it is past
+            with change() as d:
+                for i in d["items"]:
+                    if i.pop("reset", False):
+                        i["after"] = max(i.get("after", 0), resets + 60)
         todo = [i for i in d["items"] if i["state"] == "waiting"]
         if d.get("paused") or not todo:
             return
@@ -253,10 +278,13 @@ def page():
             elif e == ("key", "enter") and self.words.strip():
                 if not self.folder:
                     self.do(("for",))
-                if self.folder and add(self.words, self.folder, self.look, self.reset):
-                    self.words, self.top = "", 0
-                    self.load()
-                    self.say("In the queue. You can close this page.")
+                try:
+                    if self.folder and add(self.words, self.folder, self.look, self.reset):
+                        self.words, self.top = "", 0
+                        self.load()
+                        self.say("In the queue. You can close this page.")
+                except (OSError, ValueError) as e:
+                    self.say(f"Not added: the list could not be read or written ({e}).")
             else:
                 return False
             return True
@@ -299,6 +327,13 @@ def page():
             return rows if self.items else rows + [([("Nothing here yet. Jobs start one at a time; this computer has to be awake.", DIM)], None)]
 
         def do(self, a):
+            try:
+                self.act(a)
+            except (OSError, ValueError) as e:
+                self.load()
+                self.say(f"Not done: the list could not be read or written ({e}).")
+
+        def act(self, a):
             if a == "pause":
                 with change() as d:
                     d["paused"] = not d.get("paused")
@@ -318,7 +353,8 @@ def page():
                 if a[0] == "open":
                     self.after = () if blocks.tab(back(i), i["folder"]) else (back(i), i["folder"])
                     return
-                {"now": lambda: again(i, True), "again": lambda: again(i), "stop": lambda: stop(i), "drop": lambda: drop(i)}[a[0]]()
+                no = {"now": lambda: again(i, True), "again": lambda: again(i), "stop": lambda: stop(i), "drop": lambda: drop(i)}[a[0]]()
+                no and self.say(no)
             self.load()
 
     return Queue
@@ -362,10 +398,15 @@ def main(a):
             if not i["session"]:
                 sys.exit("It has not started yet.")
             os.chdir(i["folder"])
+            if sys.platform != "darwin":
+                import blocks
+                blocks.become(back(i))
             os.execvp("claude", shlex.split(back(i)))
         if what == "delete" and i["state"] == "running":
             sys.exit("It is working. Stop it first:  leet queue stop " + a[1])
-        {"now": lambda: again(i, True), "again": lambda: again(i), "stop": lambda: stop(i), "delete": lambda: drop(i)}[what]()
+        no = {"now": lambda: again(i, True), "again": lambda: again(i), "stop": lambda: stop(i), "delete": lambda: drop(i)}[what]()
+        if no:
+            sys.exit(no)
         return print(f"{what}: {' '.join(i['text'].split())[:80]}")
     if not rows:
         return print('The queue is empty. Add a job:  leet queue add "WORDS"')

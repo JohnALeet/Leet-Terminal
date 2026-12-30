@@ -381,7 +381,8 @@ def run_block():
     if sys.platform != "darwin":                           # an interactive shell keeps the terminal: take it back
         signal.signal(signal.SIGTTOU, signal.SIG_IGN)
         os.tcsetpgrp(0, os.getpgrp())
-    if code and time.time() - start < 5:
+    usual = (129, 130, 143, -1, -2, -15) + (1,) * (name == "ai")      # stopped by you, or by closing the window
+    if code and (time.time() - start < 5 or code not in usual and (name != "computers" or code == 255)):      # there it is the last word of the other computer's shell
         print(f"\n  {name} stopped with an error ({code}). Press Return to close.")
         sys.stdin.readline()
     for t in tab_terminals(me):
@@ -404,7 +405,7 @@ def save_setting(name, value):
 def save_settings(more):
     new = {**settings(), **more}
     with open(SETTINGS + ".new", "w") as f:
-        f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items()))
+        f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items() if v is not None))      # None: as if it was never set
     os.replace(SETTINGS + ".new", SETTINGS)
 
 LINUX_BROWSERS = {"Google Chrome": ("google-chrome", "google-chrome-stable"), "Chromium": ("chromium", "chromium-browser"), "Brave Browser": ("brave-browser",), "Microsoft Edge": ("microsoft-edge",)}      # web.mjs has the same list
@@ -431,6 +432,14 @@ def outside(name, my_tty, arg):
     if os.environ.get("LEET_TTY") or not os.isatty(0) or name not in COMMANDS:
         sys.exit("leet: that opens beside a block of Leet Terminal. Start it with: leet-shell")
     subprocess.call(shlex.split(COMMANDS[name]) + [arg] * bool(arg))
+
+def address(words):
+    """What was typed, as an address: a site, something on this network, or words to search for."""
+    if "://" in words:
+        return words
+    if re.match(r"(localhost|\d{1,3}(\.\d{1,3}){3}|\[[\da-fA-F:]+\])([/:?#]|$)", words):
+        return "http://" + words                           # your own programs seldom have https
+    return "https://" + words if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", words) else "https://www.google.com/search?q=" + urllib.parse.quote(words)
 
 def choose_browser(want=""):
     if sys.platform == "linux" and not shows_pages():
@@ -505,24 +514,22 @@ def open_block(name, my_tty, arg=""):
 def open_now(name, my_tty, arg=""):
     if name == "picture":
         background(1)
+        if unseen() and sys.stdout.isatty():
+            print("Another wallpaper." + unseen())
         return
     name = {"connect": "computers"}.get(name, name)
     browser = settings().get("browser", "Google Chrome")
     if name == "web" and not shows_pages():
-        if arg and not re.match(r"https?://", arg):
-            arg = "https://" + arg if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", arg) else "http://" + arg if re.match(r"localhost\b", arg) else "https://www.google.com/search?q=" + urllib.parse.quote(arg)
         show = [RUNDLL, "url.dll,FileProtocolHandler"] if os.path.exists(RUNDLL) else ["xdg-open"]
         if not shutil.which(show[0]):
             sys.exit("leet: no browser found here")
-        subprocess.Popen(show + [arg or "https://www.google.com"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(show + [address(arg) if arg else "https://www.google.com"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return
     if sys.platform == "linux":
         if not blocks_here(my_tty):
             return outside(name, my_tty, arg)
     if name == "web" and sys.platform == "darwin" and browser not in IN_BLOCK:
-        if arg and "://" not in arg:
-            arg = "https://" + arg if re.match(r"[\w-]+(\.[\w-]+)+([/:?#]|$)", arg) else "https://www.google.com/search?q=" + urllib.parse.quote(arg)
-        subprocess.run(["/usr/bin/open", "-a", browser] + [arg] * bool(arg), check=False)
+        subprocess.run(["/usr/bin/open", "-a", browser] + [address(arg)] * bool(arg), check=False)
         return
     keep_closer()
     if name in ("attach",) + PAGES:                        # one at a time: a click may be noticed twice
@@ -586,11 +593,14 @@ def open_now(name, my_tty, arg=""):
     command = ""
     if name in COMMANDS:
         command = " ".join(map(shlex.quote, ["/usr/bin/python3", SELF, "_run", name] + (arg.split() if name in NEEDS else [arg] * bool(arg))))
+    exact = {}
+    if way and sys.platform == "linux":                    # tmux: at once in its size, or the bar pays for it
+        exact["cells"] = max(3, int(min((whole[2] if right else whole[3]) * size / 100, (x if right else y) * 0.8)) // (10 if right else 21))
     new = split(target[0], way or ("right" if right else "down"), command,
-                target[3] or next((t[3] for t in blocks if t[3]), HOME), font)
+                target[3] or next((t[3] for t in blocks if t[3]), HOME), font, **exact)
     if new:
         remember(new, name)
-    if way and new:
+    if way and new and not exact:
         for _ in range(20):                                # until the new block has a size
             t = next((t for t in tab_terminals(my_tty) if t[0] == new), None)
             if t and winsize(t[1])[2]:
@@ -613,6 +623,8 @@ def focus(target):
 
 def start(my_tty):
     """A new tab: the widget bar, then the blocks you locked in place."""
+    if sys.platform == "linux":
+        return start_linux(my_tty)
     first = next((t[0] for t in tab_terminals(my_tty) if t[1] == my_tty), None)
     if settings().get("start", "on") == "on":
         toggle_bar(my_tty)
@@ -621,6 +633,25 @@ def start(my_tty):
         open_block(name, my_tty)
     if first and locked_blocks():
         focus(first)
+
+def start_linux(my_tty):
+    """The same in tmux, which may ask twice for one tab: what is there already stays, and you stay where you are."""
+    terms = blocks_here(my_tty)
+    if not terms:
+        return
+    window = tmux("display-message", "-p", "-t", terms[0][0], "#{window_id} #{window_width}").split()
+    with turn(6, f".start{os.getuid()}{window[0]}") as mine:
+        terms = blocks_here(my_tty)
+        if not mine or not terms:
+            return
+        here = next((t[0] for t in terms if t[1] == my_tty), terms[0][0])
+        if settings().get("start", "on") == "on" and int(window[1]) >= 70 and all(t[2] != BAR_TITLE for t in terms):
+            toggle_bar(my_tty)
+        for name in locked_blocks():
+            if name not in [opened_as(t[0]) for t in blocks_here(my_tty)]:
+                with contextlib.suppress(RuntimeError):    # no room for it here
+                    open_block(name, my_tty)
+                    focus(here)
 
 def font_size():
     r = subprocess.run(["/Applications/Ghostty.app/Contents/MacOS/ghostty", "+show-config"],
@@ -638,9 +669,10 @@ def keep_closer():
         pass
 
 if sys.platform == "linux":
-    TMUX = ["/usr/bin/tmux", "-L", "leet"]
+    TMUX = [shutil.which("tmux") or "/usr/bin/tmux", "-L", "leet"]
     for k, v in COMMANDS.items():
         COMMANDS[k] = v.replace("/opt/homebrew/bin/", "/usr/bin/").replace("/bin/zsh -lic", "/bin/bash -lic")
+    COMMANDS["ai"] = "/bin/bash -lic " + shlex.quote("printf '\\e]2;ai\\a'; if type -P claude >/dev/null; then /usr/bin/python3 ~/.local/share/leet-blocks/wrap.py claude; else claude; fi")      # in its helper, as attach.zsh does on a Mac
     COMMANDS["web"] = "node " + shlex.quote(HOME + "/.config/ghostty/web.mjs")
     for k in ("sysinfo", "processes"):                     # some btop versions have no -c: give it a folder of its own
         COMMANDS[k] = "/bin/sh -c " + shlex.quote(f'd=$HOME/.cache/leet-blocks/btop-{k}; mkdir -p "$d/btop"; cp {shlex.quote(CONF + k + ".conf")} "$d/btop/btop.conf"; exec env XDG_CONFIG_HOME="$d" btop "$@"') + " btop"
@@ -673,15 +705,28 @@ if sys.platform == "linux":
     def resize(ident, tty_, way, want):
         tmux("resize-pane", "-t", ident, "-x" if way in ("left", "right") else "-y", str(want // (10 if way in ("left", "right") else 21)))
 
-    def split(target, direction, command="", folder="", font=0):
-        return tmux("split-window", "-h" if direction in ("left", "right") else "-v", *(["-b"] if direction in ("left", "top") else []), "-t", target,
+    def split(target, direction, command="", folder="", font=0, cells=0):
+        return tmux("split-window", "-h" if direction in ("left", "right") else "-v", *(["-b"] if direction in ("left", "top") else []), "-t", target, *(["-l", str(cells)] if cells else []),
                     *(["-c", folder] if folder else []), "-P", "-F", "#{pane_id}", *([command] if command else []))
 
     def act(target, action):
         if action.startswith("resize_split"):
             tmux("resize-pane", "-t", target, "-x", str(BAR_COLS))
-        elif action == "goto_split:left":
-            tmux("select-pane", "-L", "-t", target)
+        # goto_split:left, the bar handing back the focus: here it never had it
+
+    server = []
+    def place_of(ident):
+        """tmux counts its blocks from 0 again each time it starts: an old note must not be taken for a new block."""
+        server or server.append(tmux("display-message", "-p", "#{pid}"))
+        return f"{server[0]}-{ident}"
+    _remember, _opened_as = remember, opened_as
+    def remember(ident, name):
+        _remember(place_of(ident), name)
+    def opened_as(ident):
+        return _opened_as(place_of(ident))
+
+    def settle(my_tty):
+        time.sleep(0.4)                                    # tmux gives every block its size at once
 
     def close(target):
         tmux("kill-pane", "-t", target)
@@ -804,7 +849,8 @@ def ask_menu(mine, busy):
         if not client:
             return menu_tab(mine[0])
         again = f"LEET_TTY={shlex.quote(mine[1])} {shlex.quote(SELF)} back "
-        tmux("display-menu", "-c", client, "-t", mine[0], "-x", "C", "-y", "C", "-T", " " + head + " ",
+        tmux("display-menu", "-M", "-O", "-c", client,      # without both it closes as soon as the mouse moves
+             "-t", mine[0], "-x", "C", "-y", "C", "-T", " " + head + " ",
              "Keep it open, menu in a new tab", "k", "run-shell -b " + shlex.quote(again + "tab"),
              "Close it. " + lost, "c", "run-shell -b " + shlex.quote(again + "close"), "", "Cancel", "q", "")
         return
@@ -828,7 +874,8 @@ def toggle_bar(my_tty):
         close(bars[0][0])
         return
     if sys.platform == "linux":                            # tmux can put it beside all the blocks
-        tmux("split-window", "-h", "-f", "-l", str(BAR_COLS), "-t", terms[0][0], COMMANDS["bar"])
+        new = tmux("split-window", "-d", "-h", "-f", "-l", str(BAR_COLS), "-t", terms[0][0], "-P", "-F", "#{pane_id}", COMMANDS["bar"])
+        tmux("select-pane", "-t", new, "-T", BAR_TITLE)    # known as the bar at once, also to a second one that asks
         return
     # Ghostty can only divide one block: take the tallest, and of equals the current one.
     best = max(terms, key=lambda t: (winsize(t[1])[3] // 40, t[1] == my_tty))
@@ -898,6 +945,7 @@ def bar():
             nav.append("more")
         elif held and pages[at[0]]:
             nav.append("new page")
+        names = names[:max(0, max(1, winsize(me)[0]) - len(nav))]      # a very short block: what fits, and always the way on
         return [(n, icons.get(n, "\uf067")) for n in names + nav]
 
     def turn(step):
@@ -1060,8 +1108,8 @@ def bar():
             s += f"\x1b[{len(shown()) * p + 1};1H\x1b[0;38;2;120;140;120m{dots.center(cols)[:cols]}"
         if note:
             s += f"\x1b[{len(shown()) * p + 2};1H\x1b[0;31m{note[:cols * 3]}"
-        if s != last[0]:
-            last[0] = s
+        if (s, look.stamp()) != last[0]:                       # the same words in another theme are new too
+            last[0] = s, look.stamp()
             s = "\x1b[?2026h" + s + "\x1b[0m\x1b[?2026l"
             if styled:                                         # these have the wallpaper's colours already
                 sys.stdout.write(s); sys.stdout.flush()
@@ -1301,6 +1349,21 @@ def kinds(names):
     """The kinds there are among these pictures."""
     return [k for k, v in KINDS.items() if any(n.startswith(tuple(v.split())) for n in names)]
 
+def names_in(file):
+    try:
+        return [l.split()[0] for l in open(BG_DIR + file) if l.strip() and l[0] != "#"]
+    except OSError:
+        return []
+
+def here_kinds():
+    """The kinds the theme in use has."""
+    return kinds(names_in(themed()["pictures"]))
+
+def no_kind(kind):
+    t = themes()
+    have = [n for n in t.MODES if any(kind in kinds(names_in(t.LOOKS[f"{n}-{m}"]["pictures"])) for m in t.MODES[n])]
+    return f"leet: the {t.now().split('-')[0]} theme has no {kind} wallpapers. " + (f"They are in:  leet theme {have[0]}" if have else "They come with the wallpaper add-on:  ./install.sh --wallpapers  in the Leet-Terminal folder")
+
 def chosen_kinds(s):
     return [k for k in s.get("pictures", "-").split(",") if k in KINDS]
 
@@ -1365,16 +1428,34 @@ def own_look(folder, on):
     """Give a project a look of its own: to begin with, the one you see now. Or take it away."""
     t = themes()
     s = t.effective(settings())
-    t.save_project(folder, look={k: s.get(k, {"theme": "steel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")) for k in t.KEPT} if on else None)
+    t.save_project(folder, look={k: str(t.glow_of(s)) if k == "glow" else s.get(k, {"theme": "steel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")) for k in t.KEPT} if on else None)
     in_project(folder)
     t.apply(save_setting)
     background()
 
+TRIAL = HOME + "/.cache/leet-blocks/trial.json"          # the look from before the trial that is going on
+def end_trial():
+    """Everything as it was before the trial."""
+    import json
+    t = themes()
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        d = json.load(open(TRIAL))
+        os.unlink(TRIAL)
+        if d["folder"]:
+            t.save_project(d["folder"], look=d["look"])
+        save_settings({**d["before"], "trying": None})
+    if settings().get("trying"):
+        save_setting("trying", None)
+
 def try_look(want, seconds):
     """See a theme for a while; then everything is as it was, unless you kept it."""
+    import json
     t = themes()
+    if settings().get("trying", "-") != "-":               # a second trial during the first: back to your own look before it
+        end_trial()
     folder, before = t.active(), settings()
-    look = t.projects().get(folder, {}).get("look")
+    os.makedirs(os.path.dirname(TRIAL), exist_ok=True)
+    t.write(TRIAL, json.dumps(dict(folder=folder, look=t.projects().get(folder, {}).get("look"), before={k: before.get(k) for k in t.KEPT})))
     mark = f"{time.time():.3f}"
     save_setting("trying", mark)
     theme(want)
@@ -1382,15 +1463,11 @@ def try_look(want, seconds):
     if os.fork():
         return
     os.setsid()
+    null = os.open(os.devnull, os.O_WRONLY); os.dup2(null, 1); os.dup2(null, 2)
     time.sleep(seconds)
     if settings().get("trying") != mark:                   # you chose a theme meanwhile
         os._exit(0)
-    null = os.open(os.devnull, os.O_WRONLY); os.dup2(null, 1); os.dup2(null, 2)
-    if folder:
-        t.save_project(folder, look=look)
-    for k in t.KEPT:
-        save_setting(k, before.get(k, {"theme": "steel", "theme-mode": "dark", "wallpaper": "normal"}.get(k, "-")))
-    save_setting("trying", "-")
+    end_trial()
     t.apply(save_setting); background()
     os._exit(0)
 
@@ -1476,16 +1553,21 @@ def fast(want="", ask=""):
                             "battery": "on battery only" + (", so on now" if now else ", so off now")}[mode]
 
 def glow(way):
-    """The text box's effect: brighter, dimmer or as it was."""
-    now = int(themes().effective(settings()).get("glow", "100"))
-    now = 100 if way == "reset" else max(0, min(130, now + (15 if way == "up" else -15)))
-    save_look("glow", str(now))
-    themes().apply(save_setting)
-    return f"Text box effect: {now} %" if now else "Text box effect: off"
+    """The text box's effect: brighter, dimmer, as it was, or so many percent. Without a word: how strong it is."""
+    now = themes().glow_of(themes().effective(settings()))
+    if way and way not in ("up", "down", "reset") and not re.fullmatch(r"\d{1,3}%?", way):
+        sys.exit(f"leet: glow doesn't know “{way}”. Say up, down, reset, or a number from 0 to 130")
+    if way:
+        now = 100 if way == "reset" else max(0, min(130, now + (15 if way == "up" else -15) if way in ("up", "down") else int(way.rstrip("%"))))
+        save_look("glow", str(now))
+        themes().apply(save_setting)
+    return (f"Text box effect: {now} %" if now else "Text box effect: off") + ("" if way else "\nChange it:  leet glow up | down | reset | 0 to 130")
 
 def only(kind):
     """These wallpapers only; the same again: the ones you had."""
     s = themes().effective(settings())
+    if chosen_kinds(s) != [kind] and kind not in here_kinds():
+        sys.exit(no_kind(kind))
     if chosen_kinds(s) == [kind]:
         save_look("pictures", s.get("pictures-before", "-")); says = "Wallpapers: as before"
     else:
@@ -1499,14 +1581,26 @@ def last_chat():
     sys.path.insert(0, HOME + "/.local/share/leet-blocks")
     import blocks, recent, recover, states
     lost = recover.lost()
+    typed = not os.environ.get("LEET_TTY") and os.isatty(0)    # without tabs it can open right here
     if lost:
-        blocks.tab(recover.back(lost[0]), lost[0]["folder"]); recover.dismiss(recover.key(lost[0]))
-        return "Back in the chat that was cut off"
+        words, d, command = "Back in the chat that was cut off", lost[0], recover.back(lost[0])
+        if not blocks.tab(command, d["folder"]):
+            if not typed:
+                return "This terminal has no tabs, so it is still waiting for you. Type there:  leet recover last"
+            print(words, flush=True)
+            recover.dismiss(recover.key(d))
+            blocks.become(command, d["folder"])
+        recover.dismiss(recover.key(d))
+        return words
     open_ = recover.claudes()
     row = next((r for r in recent.sessions(6) if recent.ident(r[5]) not in open_ and (r[1], r[3]) not in {(d["app"], d["folder"]) for d in states.all_()}), None)
     if not row:
-        return "Your last chats are all open"
-    blocks.tab(row[5], row[3])
+        return "Your last chats are all open" if recent.sessions(6) else "There are no chats yet"
+    if not blocks.tab(row[5], row[3]):
+        if not typed:
+            return "This terminal has no tabs. Type there:  leet continue"
+        print("Back in: " + row[2][:40], flush=True)
+        blocks.become(row[5], row[3])
     return "Back in: " + row[2][:40]
 
 SWITCHES = {  # name in the settings: (in words, on at first?)
@@ -1648,31 +1742,47 @@ def toggle(what, tty_=""):
         return "Wallpapers: " + (new or "all kinds")
     sys.exit("leet: these can be turned on or off: " + ", ".join(list(SWITCHES) + ["light", "theme", "wallpaper", "kind"]))
 
+def tidy_name(words):
+    """The name a look is kept under: my-look for "My Look"."""
+    return re.sub(r"[^\w-]+", "-", " ".join(words)).strip("-").lower()
+
+def known(want, s):
+    """Stop before anything changes if one of these words is no theme and no look you saved."""
+    t = themes()
+    if s.get("saved-" + tidy_name(want), "-") == "-":
+        wrong = next((w for w in want if w not in t.MODES and w not in ("dark", "light", "auto", "again")), None)
+        if wrong is not None:
+            sys.exit(f"leet: there is no theme “{wrong}”. The themes are " + ", ".join(t.MODES) + "; add dark, light or auto")
+
 def theme(want):
     """leet theme [pixel|clean|leet|steel] [dark|light|auto]; "again" works it out anew, as when the Mac turns dark."""
     t = themes()
     s = t.effective(settings())
     if want[:1] == ["try"]:
         seconds = int(want[-1]) if want[-1].isdigit() else 60
-        return try_look([w for w in want[1:] if not w.isdigit()] or ["silk"], seconds)
+        names = [w for w in want[1:] if not w.isdigit()]
+        names = names or [list(t.MODES)[(list(t.MODES).index(t.now().split("-")[0]) + 1) % len(t.MODES)]]      # none said: the next one
+        known(names, s)
+        return try_look(names, seconds)
     if want and want != ["again"] and settings().get("trying", "-") != "-" and sys._getframe(1).f_code.co_name != "try_look":
         save_setting("trying", "-")                         # kept, or something else was chosen
     saved = {k[6:]: v.split() for k, v in s.items() if k.startswith("saved-") and v != "-"}
     if want[:1] in (["save"], ["forget"]):
-        name = re.sub(r"[^\w-]+", "-", " ".join(want[1:])).strip("-").lower()
+        name = tidy_name(want[1:])
         if want[0] == "save" and not name:                  # no name given: my-look-1, my-look-2 ...
             name = next(f"my-look-{i}" for i in range(1, 999) if f"my-look-{i}" not in saved)
-        if name in t.MODES or name in ("dark", "light", "auto", "again", "save", "forget", ""):
-            sys.exit("leet: choose another name for it")
+        if want[0] == "save" and (name in t.MODES or name in ("dark", "light", "auto", "again", "save", "forget", "try")):
+            sys.exit(f"leet: {name} is a word of leet theme itself. Choose another name for it")
         if want[0] == "forget":
             if name not in saved:
-                sys.exit(f"leet: nothing is saved as {name}")
+                sys.exit(f"leet: nothing is saved as {name}" if name else "leet: say which one:  leet theme forget NAME")
             save_setting("saved-" + name, "-")
             return print(f"{name} is no longer saved.")
         save_setting("saved-" + name, " ".join((s.get("theme", "steel"), s.get("theme-mode", "dark"), s.get("wallpaper", "normal"), background())))
         return print(f"Saved the theme, light or dark, and this wallpaper as {name}. Go back to it with:  leet theme {name}")
-    if want and want[0] in saved:
-        for k, v in zip(("theme", "theme-mode", "wallpaper", "pin"), saved[want[0]]):
+    known(want, s)
+    if want and tidy_name(want) in saved:
+        for k, v in zip(("theme", "theme-mode", "wallpaper", "pin"), saved[tidy_name(want)]):
             save_look(k, v)
         want = ["again"]
     for w in want:
@@ -1682,8 +1792,6 @@ def theme(want):
             save_look("theme", w)
         elif w in ("dark", "light", "auto"):
             save_look("theme-mode", w)
-        elif w != "again":
-            sys.exit("leet: the themes are " + ", ".join(t.MODES) + "; add dark, light or auto")
     if want:
         t.apply(save_setting)
         background()
@@ -1698,6 +1806,19 @@ def change_minutes(s):
         return max(1, int(s.get("wallpaper-every", "120")))
     except ValueError:
         return 120
+
+IN_WINDOWS = []                                            # [(the picture, its strength), does Windows Terminal have it?]
+def unseen(what="wallpaper"):
+    """What to add when this terminal can't show what was chosen."""
+    if themes().shown():
+        return ""
+    if what == "wallpaper":
+        if not IN_WINDOWS:
+            background()
+        if IN_WINDOWS[1:] == [True]:
+            return "\nWindows Terminal shows it once you close all its windows and open it again."
+        return "\nThis terminal can't show wallpapers. Your choice is kept for Ghostty, which can."
+    return "\nThis terminal can't show effects round the text box. Your choice is kept for Ghostty, which can."
 
 def background(skip=0):
     """Choose the picture for this moment. Every caller works out the same one
@@ -1718,6 +1839,9 @@ def background(skip=0):
     m = re.search(r"^skipped (-?\d+)", old, re.M)
     skipped = (int(m[1]) if m else 0) + skip
     name, strength = rows[shuffled(int(time.time() // (60 * change_minutes(s))) + skipped, len(rows))]
+    while skip and len(rows) > 1 and old.split()[:1] == [name]:      # asked for another one: never the one you see
+        skipped += 1 if skip > 0 else -1
+        name, strength = rows[shuffled(int(time.time() // (60 * change_minutes(s))) + skipped, len(rows))]
     pin = s.get("pin", "-")                       # a saved look keeps its picture, until the next one is asked for
     if skip and pin != "-":
         save_look("pin", "-")
@@ -1746,6 +1870,11 @@ def background(skip=0):
                    f"background-image-opacity = {strength}\nbackground-image-fit = cover\n"
                    f"custom-shader = {shader}\ncustom-shader-animation = {str(moves).lower()}\n") and shutil.which("pkill"):
             subprocess.run(["pkill", "-USR2", "-x", "ghostty"])
+        if not t.shown() and IN_WINDOWS[:1] != [(name, strength)]:
+            IN_WINDOWS[:] = [(name, strength), False]
+            with contextlib.suppress(Exception):           # Windows Terminal has a place for a picture of its own
+                import windows
+                IN_WINDOWS[1] = bool(windows.put(BG_DIR + name, float(strength)))
     if sys.platform == "darwin" and ("auto" in (s.get("textbox", "auto"), s.get("scheme", "auto")) or s.get("textbox-effect", "auto") not in ("none", "off")):
         with contextlib.suppress(Exception):               # the text box takes on its colours
             themes().apply(save_setting)
@@ -1756,10 +1885,18 @@ def my_tty():
         return ""                                          # in a pipe or a script
     return os.environ.get("LEET_TTY") or os.ttyname(0)      # tmux keys have no terminal
 
+WORDS = {  # what these can be told, and the setting they change
+    "start": ("on or off", ("start", "on")), "context": ("on, off, ai-on, ai-off, buttons-on or buttons-off", ("context", "on")), "scheme": ("auto or theme", ("scheme", "auto")),
+    "tabs": ("on, off, buttons-on or buttons-off", ("tabs", "on")), "menu": ("simple or full", ("menu", "simple")), "toggle": ("light, theme, wallpaper, kind, effect, motion, pin, fast, reload, or " + ", ".join(SWITCHES), None),
+}
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "bar"
     inner = {"_bar": bar, "_connect": connect, "_run": run_block, "_put": lambda: put(*sys.argv[2:])}
+    unknown = lambda words, where, choices: sys.exit(f"leet: {where} doesn't know “{words}”. Say: {choices}")
     try:
+        if cmd in ("_run", "_put", "_own", "_in", "_blocks") and not sys.argv[2:] or cmd == "_run" and sys.argv[2] not in COMMANDS or cmd == "_own" and len(sys.argv) < 4:
+            sys.exit(f"leet: {cmd} is only for Leet Terminal itself")
         if cmd in inner:
             sys.stdout.write(f"\x1b]2;{sys.argv[2] if cmd == '_run' else cmd[1:]}\x07")
             sys.stdout.flush()
@@ -1796,6 +1933,8 @@ def main():
                 sys.exit("leet: say on, off, or how many chats, from 5 to 10")
             now = settings()
             print(f"New terminals show your last {now.get('recent-count', '9')} chats." if now.get("recent", "on") == "on" else "New terminals don't show your last chats.")
+        elif cmd == "tabs" and sys.platform != "darwin":
+            sys.exit("leet: the title bar has buttons only on a Mac. Here:  leet menu, leet terminal, leet bar")
         elif cmd == "tabs" and sys.argv[2:3] and sys.argv[2] in ("on", "off", "buttons-on", "buttons-off"):
             name, on = ("tab-buttons", sys.argv[2][8:]) if sys.argv[2].startswith("buttons") else ("tabs", sys.argv[2])
             save_setting(name, on)
@@ -1811,23 +1950,30 @@ def main():
         elif cmd == "reading":
             print(toggle("reading", my_tty()))
         elif cmd == "toggle" and sys.argv[2:3]:
-            print(toggle(sys.argv[2], os.environ.get("LEET_TTY") or (os.ttyname(0) if os.isatty(0) else "")))
+            print(toggle(sys.argv[2], os.environ.get("LEET_TTY") or (os.ttyname(0) if os.isatty(0) else ""))
+                  + (unseen() if sys.argv[2] in ("wallpaper", "kind", "pin") else unseen("effect") if sys.argv[2] in ("effect", "motion") else ""))
         elif cmd == "wallpapers":                          # leet wallpapers sci-fi fantasy, or all
             want = " ".join(sys.argv[2:]).replace(",", " ").lower().replace("scifi", "sci-fi").replace("old west", "old-west").replace("neon 80s", "neon-80s").split()
             new = [k for k in KINDS if k.replace(" ", "-") in want]
             if want and want != ["all"] and len(new) != len(set(want)):
-                sys.exit("leet: the kinds are " + ", ".join(k.replace(" ", "-") for k in KINDS) + ", or all")
+                unknown(" ".join(w for w in want if w not in [k.replace(" ", "-") for k in KINDS]), "wallpapers", ", ".join(k.replace(" ", "-") for k in KINDS) + ", or all")
+            if new and not set(new) & set(here_kinds()):
+                sys.exit(no_kind(" or ".join(new)) if len(new) > 1 else no_kind(new[0]))
             if want:
                 save_look("pictures", ",".join(new) or "-"); save_look("pin", "-")
                 background()
-            print("Wallpapers: " + (", ".join(chosen_kinds(themes().effective(settings()))) or "all kinds"))
+            print("Wallpapers: " + (", ".join(chosen_kinds(themes().effective(settings()))) or "all kinds") + (unseen() if want else ""))
         elif cmd == "fast":
             print(fast("".join(sys.argv[2:3]), "".join(sys.argv[3:4])))
             for p, (words, about, _, _) in FAST.items():
                 print(f"  {'●' if p in fast_parts(settings()) else '○'} {p:<10} {words}. {about}")
             print("\n  leet fast on | off | battery | never     leet fast max | max battery | normal     leet fast PART: take a part in, or leave it out. ● is turned down in fast mode.\n  Under 20% battery it turns on by itself, except with never.     leet fast ask on | off: the question when you unplug.")
         elif cmd in ("glow", "kind", "last"):
-            print(last_chat() if cmd == "last" else glow("".join(sys.argv[2:3])) if cmd == "glow" else only(" ".join(sys.argv[2:])) if "".join(sys.argv[2:3]) in KINDS else "The kinds: " + ", ".join(KINDS))
+            want = " ".join(sys.argv[2:])
+            kind = next((k for k in KINDS if k.replace(" ", "-") == want.lower().replace(" ", "-")), "")
+            if cmd == "kind" and want and not kind:
+                unknown(want, "kind", ", ".join(KINDS))
+            print(last_chat() if cmd == "last" else glow(want) + unseen("effect") if cmd == "glow" else only(kind) + unseen() if kind else "The kinds: " + ", ".join(KINDS) + "\nThis theme has: " + (", ".join(here_kinds()) or "one kind"))
         elif cmd == "recover-list":                       # the key: what was cut off, or your last chat
             sys.path.insert(0, HOME + "/.local/share/leet-blocks")
             import recover
@@ -1860,27 +2006,31 @@ def main():
             elif want and want[0] in (*t.BOXES, "auto"):
                 set_box(want[0])
             elif want:
-                sys.exit("leet: choose one of: auto, " + ", ".join(t.BOXES) + "\n      or: leet box shape " + " | ".join(t.SHAPES) + "\n      or: leet box colour " + " | ".join(t.TONES))
+                sys.exit(f"leet: there is no text box “{' '.join(want)}”. Choose one of: auto, " + ", ".join(t.BOXES) + "\n      or: leet box shape " + " | ".join(t.SHAPES) + "\n      or: leet box colour " + " | ".join(t.TONES))
             name, shape, fx_, tone = t.box(effective_now())
-            print(f"Steel text box: {name} (shape {shape}, colours {tone})" + ("" if t.minimal() else "\nIt shows in the steel theme:  leet theme steel"))
+            print(f"Steel text box: {name} (shape {shape}, colours {tone})" + ("" if t.minimal() else "\nIt shows in the steel theme:  leet theme steel") + unseen("effect"))
             want or print("\n".join(f"  {n:<10} {v[3]}" for n, v in t.BOXES.items()) + "\nChange it:  leet box NAME | auto,  leet box shape NAME,  leet box colour NAME")
         elif cmd == "textbox":
-            want = "".join(sys.argv[2:3])
-            what = "textbox-effect" if want == "effect" or want in all_effects() and want not in BOXES + ("auto",) else "textbox"
-            if want == "effect":                             # leet textbox effect fire: "fire" is a colour as well
-                want = "".join(sys.argv[3:4])
+            want = "-".join(sys.argv[2:]).lower()           # a group can have a name of several words
+            group = re.match("effects?(-|$)", want)
+            what = "textbox-effect" if group or want in all_effects() and want not in BOXES + ("auto",) else "textbox"
+            if group:                                       # leet textbox effect fire: "fire" is a colour as well
+                want = re.sub("^(group|any)-", "", want[group.end():])
             if want and want not in (BOXES + TONES if what == "textbox" else all_effects()):
-                sys.exit("leet: the text box's colours can be " + ", ".join(BOXES) + "; for its effects see: leet textbox")
+                sys.exit(f"leet: there is no text box effect “{want}”. See them all, and their groups:  leet textbox" if what == "textbox-effect" else f"leet: the text box doesn't know “{want}”. Its colours are " + ", ".join(BOXES) + "; for its effects see: leet textbox")
             if want:
                 save_look(what, want)
                 themes().apply(save_setting)
             print("Effect: " + themes().effective(settings()).get("textbox-effect", "auto") + "  (now: " + ", ".join(themes().chosen(themes().effective(settings()))) + ")\nChange it:  leet textbox effect NAME, a group, auto, surprise or none")
             want or print("\n".join(f"  {g}: " + ", ".join(v) for g, v in effects().items()))
-            print("Colours: " + themes().effective(settings()).get("textbox", "auto") + ("" if want else "\nChange it:  leet textbox " + " | ".join(BOXES)))
+            print("Colours: " + themes().effective(settings()).get("textbox", "auto") + ("" if want else "\nChange it:  leet textbox " + " | ".join(BOXES)) + unseen("effect"))
         elif cmd == "widgets":
             themes()
             import widgets
-            what, want = (sys.argv[2:3] or [""])[0].replace("color", "colour").replace("borders", "border").replace("effects", "effect"), " ".join(sys.argv[3:])
+            what, want = (sys.argv[2:3] or [""])[0], " ".join(sys.argv[3:])
+            what = {"color": "colour", "colors": "colour", "colours": "colour", "borders": "border", "effects": "effect", "letter": "letters"}.get(what, what)
+            if what and what not in widgets.WHAT:
+                unknown(what, "widgets", "effect, border, letters or colour, and a name")
             if what in widgets.WHAT and want:
                 key, all_ = widgets.WHAT[what]
                 group = next((g for g in widgets.FILLS if g.lower() == want.lower()), "") if what == "effect" else ""
@@ -1931,18 +2081,29 @@ def main():
         elif cmd == "_settle":
             settle(my_tty())
         elif cmd == "background":
-            print(background({"next": 1, "previous": -1}.get("".join(sys.argv[2:3]), 0)))
+            if sys.argv[2:3] and sys.argv[2] not in ("next", "previous"):
+                unknown(sys.argv[2], "background", "next or previous")
+            print(background({"next": 1, "previous": -1}.get("".join(sys.argv[2:3]), 0)) + unseen())
         elif cmd == "review" and sys.argv[2:] == ["--if-changed"]:
             sys.path.insert(0, HOME + "/.local/share/leet-blocks")
             sys.dont_write_bytecode = True
             import snap, states
-            d = next(d for d in states.all_() if d["tty"] == my_tty())
+            d = next((d for d in states.all_() if d["tty"] == my_tty()), None)
+            if not d:                                       # no chat here
+                return
             one = snap.Snap(d["folder"])
             last = next((x for x in one.list() if x[3] == "prompt"), None)
             if last and one.changed(last[0]) and not any(opened_as(t[0]) == "review" for t in tab_terminals(my_tty())):
                 open_block("review", my_tty())
         elif cmd in COMMANDS or cmd in ("terminal", "connect", "picture"):
             open_block(cmd, my_tty(), " ".join(sys.argv[2:]))
+        elif cmd in WORDS:                                  # one of ours, with a word it doesn't know or without one
+            now = settings().get(*WORDS[cmd][1]) if WORDS[cmd][1] else ""
+            if sys.argv[2:]:
+                unknown(" ".join(sys.argv[2:]), cmd, WORDS[cmd][0])
+            print((f"leet {cmd} is {now}. " if now else "") + f"Say: leet {cmd}, and then {WORDS[cmd][0]}")
+        elif cmd not in ("help", "--help", "-h", "--version"):
+            sys.exit(f"leet: there is no command “{cmd}”. See them all:  leet help")
         else:
             themes()
             from ui import local

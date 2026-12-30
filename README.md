@@ -5,13 +5,13 @@
 ![Leet Terminal in the Steel theme: nine projects, the tools and the tool bar](docs/hero.jpg)
 
 A new terminal opens on your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
-It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. No account, no tracking.
+It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. It also runs in Windows Terminal, with fewer looks. No account, no tracking.
 
 ## What it does
 
 - **Type `/` to see every command** and what it does. Keep typing to narrow the list, or run one straight away: `/theme steel`.
 - **Continue.** One click goes back into your last chat. Search every chat, or get back one that was cut off.
-- **Every AI agent in one place.** A notification says when one needs you.
+- **Every AI agent in one place.** You hear when one needs you.
 - **A job queue.** Claude works through your list when your limit has room.
 - **See what an AI changed, and undo it.** `leet review` and `leet undo`.
 - **Files, git, notes and web pages** open beside your chat.
@@ -47,7 +47,7 @@ Then quit and reopen Ghostty, and say yes if macOS asks about *Accessibility*.
 
 ## Help
 
-`leet check` finds most problems and says what to do. `Cmd R` reloads Leet Terminal; your chats go on.
+`leet check` finds most problems and says what to do. `Cmd R` (`Alt R` on Linux and Windows) reloads Leet Terminal; your chats go on.
 More answers: [common problems](docs/INSTALL.md#common-problems).
 
 **Privacy:** nothing is sent to the makers of Leet Terminal. Some features send short pieces of your chats or screen to an AI you already use:

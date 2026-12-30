@@ -181,6 +181,30 @@ def move(p, folder, name=None):
     os.rename(os.path.join(ROOT, p), os.path.join(ROOT, to))
     return to
 
+def recase(old, new):
+    """The same note, its name or section written in other capitals. On a Mac both are one file, so nothing may be deleted."""
+    a, b = section(old), section(new)
+    if a != b and a in sections() and b not in sections():
+        os.rename(os.path.join(ROOT, a), os.path.join(ROOT, b))
+        old = f"{b}/{os.path.basename(old)}"
+    if old != new:
+        os.rename(os.path.join(ROOT, old), os.path.join(ROOT, new))
+
+def rename_section(s, to):
+    """The whole folder, or its notes into a section that is there already. Returns {note: where it is now}."""
+    have, notes = next((x for x in sections() if x != s and x.lower() == to.lower()), None), [p for p in paths() if section(p) == s]
+    if not have and to:
+        os.rename(os.path.join(ROOT, s), os.path.join(ROOT, to))
+        return {p: f"{to}/{os.path.basename(p)}" for p in notes}
+    now = {p: move(p, have or "") for p in notes}
+    try:
+        if os.listdir(os.path.join(ROOT, s)) == [".DS_Store"]:
+            os.remove(os.path.join(ROOT, s, ".DS_Store"))
+        os.rmdir(os.path.join(ROOT, s))
+    except OSError:
+        pass                                               # something that is not a note is in it
+    return now
+
 def find(want):
     all_, w = paths(), want.lower().strip()
     w = w[:-3] if w.endswith(".md") else w
@@ -229,6 +253,13 @@ def snapshot():
 def hub(get, put):
     """The Air's side: take the other computer's changes, then send back everything."""
     m = json.loads(get())
+    ch = m["changes"]
+    for p in [p for p, c in ch.items() if c[1] is None and safe(p)]:      # gone, and there again in other capitals: a new name
+        q = next((q for q, c in ch.items() if q != p and c[1] is not None and q.lower() == p.lower() and safe(q)), None)
+        if q:
+            ch[q][0] = ch.pop(p)[0]
+            if p in paths() and q not in paths():
+                recase(p, q)
     now = snapshot()
     for p, (base, text, mtime) in m["changes"].items():
         if not safe(p):
@@ -265,6 +296,14 @@ def peer(get, put):
     changes.update({p: [h, None, 0] for p, h in base.items() if p not in mine})
     put(json.dumps({"name": here(), "changes": changes}))
     files, new = json.loads(get())["files"], {}
+    for p in [p for p in mine if p not in files]:          # the same note in other capitals
+        q = next((q for q in files if q.lower() == p.lower() and safe(q)), None)
+        if q and q not in mine:
+            if p in paths() and q not in paths():
+                recase(p, q)
+            mine[q] = mine.pop(p)
+            if p in base:
+                base[q] = base.pop(p)
     for p, (text, mtime) in files.items():
         if not safe(p):
             continue
@@ -986,16 +1025,21 @@ class App:
             self.leave()
             self.new_section()
         elif a == "sections":
+            self.leave()
             s = ui.choose("Which section?", [(s, s) for s in sections()]) if sections() else None
             what = s and ui.choose(s, [("Rename", "rename"), ("Remove the section, keep its notes", "remove")])
             to = name_ok(ui.ask("New name", s) or "") if what == "rename" else ""
+            have = to and next((x for x in sections() if x != s and x.lower() == to.lower()), None)
+            if have and ui.choose(f"There is a section “{have}” already.", [(f"Put the notes of “{s}” into it", 1), ("Cancel", 0)]) != 1:
+                return
             if what and (to or what == "remove") and to != s:
-                for q in [q for q in paths() if section(q) == s]:
-                    move(q, to)
                 try:
-                    os.rmdir(os.path.join(ROOT, s))
-                except OSError:
-                    pass
+                    now = rename_section(s, to)
+                    self.sel = now.get(self.sel, self.sel)
+                    if os.path.isdir(os.path.join(ROOT, s)) and (have or not to):
+                        self.say(f"“{s}” stays: it holds files that are not notes")
+                except OSError as e:
+                    self.say(f"Not renamed: {e.strerror}")
                 self.look(True)
                 sync_soon()
         elif a == "sync":

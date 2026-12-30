@@ -36,11 +36,15 @@ Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/
    ./install.sh
    ```
 
-3. Close the terminal and open it again. Many `Cmd` keys are `Alt` here.
+3. Close the terminal and open it again. Many `Cmd` keys are `Alt` here: see [the list](FEATURES.md#keys-on-linux-and-windows).
+
+- **zsh:** it starts from zsh too. The blocks themselves run bash.
+- **VS Code:** it doesn't start by itself in the terminal there. Type `leet-shell`.
+- **A plain shell:** `LEET_PLAIN=1 bash`, or `LEET_PLAIN=1 zsh`.
 
 ## Windows
 
-Runs in Ubuntu, inside Windows. For the full look, with wallpapers and web pages in blocks, install [Ghostty](https://ghostty.org/docs/install/binary) in that Ubuntu and start it with `ghostty`. Or use Windows Terminal, with plain colours:
+Runs in Ubuntu, inside Windows. For the full look, with wallpapers and web pages in blocks, install [Ghostty](https://ghostty.org/docs/install/binary) in that Ubuntu and start it with `ghostty`. Or use Windows Terminal:
 
 1. Right-click Start, choose **Terminal (Admin)**, type `wsl --install -d Ubuntu`, and restart if it asks.
 2. Open **Ubuntu** from the Start menu and run the commands under Linux, step 2.
@@ -51,9 +55,8 @@ The installer adds that profile and its font (Hack Nerd Font, 18 MB) for your Wi
 
 - **Attach a file:** `Alt U`, the **attach** button, or drag it into the window.
 - **Update:** `cd ~/Leet-Terminal && git pull && ./install.sh`, then close and reopen Windows Terminal.
-- **A plain shell:** type `LEET_PLAIN=1 bash`.
 - **Keys:** `Alt /` lists them. `Alt E` splits down, because Windows Terminal keeps `Alt Shift D` for itself.
-- **Not in Windows Terminal:** wallpapers and moving effects (it shows plain colours). Web pages open in your normal browser.
+- **Windows Terminal shows less than Ghostty:** the wallpaper is a still picture, and each new window gets the newest one. There are no text box effects or moving wallpapers. Web pages open in your normal browser.
 
 ## Android
 
@@ -106,20 +109,23 @@ laptop   | laptop   | mac
 desktop  | desktop  | wsl
 ```
 
-`leet update --dry` shows what would change. `leet update back laptop` and `leet update look back laptop` undo an update.
-
-When a phone is on the list, its menu says so if the computer it needs is asleep.
+`leet update --dry` shows what would change. For Windows, write `wsl`. Update a phone on the phone itself: `git pull`, then `./install.sh`. `leet update back laptop` and `leet update look back laptop` undo an update.
 
 ## What works where
 
-| | Mac | Linux | Windows | Android | iPhone |
-| --- | --- | --- | --- | --- | --- |
-| Notes, git, attach, resume, agents | yes | yes | yes | yes | yes |
-| Tool bar and blocks | yes | yes | yes | no | small |
-| Project cards on the start page | yes | not yet | not yet | no | no |
-| Themes and wallpapers | yes | in Ghostty | colours only | no | no |
-| Text box effects | yes | in Ghostty | no | no | no |
-| Moving borders, floating agents panel | yes | no | no | no | no |
+| | Mac | Linux, in Ghostty | Linux, in another terminal | Windows Terminal | Android | iPhone |
+| --- | --- | --- | --- | --- | --- | --- |
+| Notes, git, attach, resume, agents | yes | yes | yes | yes | yes | yes |
+| Tool bar and blocks | yes | yes | yes | yes | no | small |
+| Project cards on the start page | yes | yes | yes | yes | no | no |
+| Shortcut keys | `Cmd` | `Alt` | `Alt` | `Alt` | no | no |
+| Buttons in a block's top line | title bar | yes | yes | yes | no | yes |
+| Theme colours | yes | yes | yes | yes | no | no |
+| Wallpapers | yes, also moving | yes | no | still picture | no | no |
+| Text box effects | yes | yes | no | no | no | no |
+| Web pages in a block | yes | yes | in your browser | in your browser | no | no |
+| Changes wallpaper by itself | every 2 hours | when you open a window | no | when it is opened again | no | no |
+| Moving borders, floating agents panel, tab menu | yes | no | no | no | no | no |
 
 | | Claude Code | Kiro | Codex, Gemini and others |
 | --- | --- | --- | --- |
@@ -138,8 +144,9 @@ The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Wi
 | What you see | What to do |
 | --- | --- |
 | `command not found: leet` | Open a new terminal |
-| Squares for icons | `brew install --cask font-hack-nerd-font`, then reopen Ghostty |
-| No close buttons or tab menu | System Settings → Privacy & Security → Accessibility → turn on Ghostty, then reopen it |
+| Squares for icons | Mac: `brew install --cask font-hack-nerd-font`, then reopen Ghostty. Linux: install Hack from [nerdfonts.com](https://www.nerdfonts.com) and choose it in your terminal. Windows: run `./install.sh` again |
+| No close buttons or tab menu (Mac) | System Settings → Privacy & Security → Accessibility → turn on Ghostty, then reopen it |
+| Tool bar or blocks missing in VS Code | Type `leet-shell` |
 | "Skipped: install Apple's command line tools" | `xcode-select --install`, then `./install.sh` again |
 | Slow, warm, or a short battery life | `leet fast on`, or `leet fast max` |
 | *Edit* and *Delete* in Claude | They change the conversation, not your files |

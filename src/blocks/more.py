@@ -100,10 +100,7 @@ class Review(Page):
             self.asked, self.kept, self.view = folder_now(), {}, {}
         try:
             self.s = snap.Snap(self.asked)
-            self.snaps = [x for x in self.s.list()]
-            last = self.s.commit()
-            if last:                                       # chats from before this was here: what changed since your last commit
-                self.snaps = sorted(self.snaps + [last], key=lambda x: -x[1])
+            self.snaps = self.remembered()
         except OSError:                                    # your home folder, for example: choose a project
             self.s, self.snaps, self.files, self.title = None, [], [], "What an AI changed"
             self.look_elsewhere()
@@ -120,6 +117,11 @@ class Review(Page):
         self.refresh()
         if not self.files:
             self.look_elsewhere()
+
+    def remembered(self):
+        """The snapshots and your last commit, newest first."""
+        last = self.s.commit()                             # chats from before this was here: what changed since your last commit
+        return sorted(self.s.list() + [last] * bool(last), key=lambda x: -x[1])
 
     def look_elsewhere(self):
         """Other projects with changes, looked up beside the page."""
@@ -237,7 +239,9 @@ class Review(Page):
             self.say(f"Put back: {len(did)} file" + "s" * (len(did) != 1) + ". Changed your mind? Another prompt… → Before you put files back.")
         except OSError as e:
             self.say(str(e))
-        self.snaps = self.s.list()
+        self.snaps = self.remembered()
+        if not any(x[0] == self.at for x in self.snaps):   # you committed meanwhile
+            return self.load()
         self.refresh()
 
     def do(self, a):
@@ -302,6 +306,12 @@ class Undo(Review):
             self.do("since")
 
 # ------------------------------------------------------------- saved prompts
+MARK = " ↵ "                                               # a new line, in a question of one line
+def one_line(s):
+    return s.replace("\n", MARK)
+def many_lines(s):
+    return re.sub(" ?↵ ?", "\n", s).strip()
+
 class Prompts(Attach):
     title, every, words, said_words = "Your saved prompts. Click one to put it in your text box.", 30, "", ""
     DIR = G + "prompts/"
@@ -323,8 +333,11 @@ class Prompts(Attach):
                 pass
         self.rows = sorted(rows, reverse=True)
 
+    def named(self, name):
+        return re.sub(r"[/\x00-\x1f:]+", " ", name).strip()[:80].lstrip(".") or "Prompt"
+
     def write(self, name, text):
-        name = re.sub(r"[/\x00-\x1f:]+", " ", name).strip()[:80].lstrip(".") or "Prompt"
+        name = self.named(name)
         with open(self.DIR + name + ".md", "w", encoding="utf-8") as f:
             f.write(text + "\n")
 
@@ -361,15 +374,21 @@ class Prompts(Attach):
 
     def do(self, a):
         if a in ("new", "last"):
-            text = self.ui.ask("The prompt", self.last() if a == "last" else "")
+            text = many_lines(self.ui.ask("The prompt (↵ is a new line)" if a == "last" else "The prompt", one_line(self.last()) if a == "last" else "") or "")
             name = text and self.ui.ask("A short name for it", " ".join(text.split()[:5]))
+            if name and os.path.exists(self.DIR + self.named(name) + ".md"):
+                how = self.ui.choose(f"You already have a prompt “{self.named(name)}”.", [("Keep both", 1), ("Replace the old one", 2), ("Cancel", 0)])
+                k = 2
+                while how == 1 and os.path.exists(f"{self.DIR}{self.named(name)[:76]} {k}.md"):
+                    k += 1
+                name = f"{self.named(name)[:76]} {k}" if how == 1 else name if how == 2 else ""
             if name:
                 self.write(name, text)
                 self.load()
         elif a[0] == "edit":
             old = next(s for _, p, s in self.rows if p == a[1])
-            text = self.ui.ask("The prompt", old.replace("\n", " "))
-            if text:
+            text = many_lines(self.ui.ask("The prompt (↵ is a new line)", one_line(old)) or "")
+            if text and text != old:
                 self.write(os.path.basename(a[1])[:-3], text)
                 self.load()
         elif a[0] == "drop":
@@ -432,7 +451,10 @@ class Handover(Page):
             for r in self.rows:
                 rows += [([(cut(clean(r[2]), w), "1;" + TEXT)], ("chat", r)), ([(cut(f"{r[1]} · {os.path.basename(r[3])} · {ago(r[0])}", w), DIM)], ("chat", r)), ([], None)]
             return rows or [([("No chats found.", DIM)], None)]
-        rows = [([("To  ", "1;" + BOLD)] + [(name + (" (stays on your computers)" if not firm else ""), GREEN, ("to", i)) for i, (exe, name, firm, _) in enumerate(AIS) if shutil.which(exe) and name != self.chat[1]], None), ([], None)]
+        to = [(name + (" (stays on your computers)" if not firm else ""), GREEN, ("to", i)) for i, (exe, name, firm, _) in enumerate(AIS) if shutil.which(exe) and name != self.chat[1]]
+        if not to:
+            return [([("There is no other AI on this computer to hand it to.", AMBER)], None), ([("It works with " + ", ".join(a[1] for a in AIS if a[1] != self.chat[1]) + ", once one of them is installed.", DIM)], None)]
+        rows = [([("To  ", "1;" + BOLD)] + to, None), ([], None)]
         if self.left_out:
             rows += [([(f"{self.left_out} parts that mention private folders of this project were left out.", AMBER)], None)]
         rows += [([("This is what it will be told. Nothing is sent until you choose.", DIM)], None), ([], None)]
@@ -664,28 +686,42 @@ class Find(Attach):
         """Slower things, while you already type."""
         more = [("Project", os.path.basename(p), short(p), ("project", p)) for _, p in projects()]
         self.things = self.things + more
-        try:
-            more = []
-            for p in glob.glob(HOME + "/Notes/**/*.md", recursive=True):
-                more.append(("Note", os.path.basename(p)[:-3], os.path.basename(os.path.dirname(p)), ("note", p)))
-            for p in glob.glob(Prompts.DIR + "*.md"):
-                more.append(("Prompt", os.path.basename(p)[:-3], cut(open(p, encoding="utf-8").read().replace("\n", " "), 80), ("prompt", p)))
-            self.things = self.things + more
-            more = [("Chat", clean(r[2]), f"{r[1]} · {os.path.basename(r[3])} · {ago(r[0])}", ("run", r[5], r[3])) for r in recent.sessions(60)]
-            self.things = self.things + more
-            hist, seen = [], set()
-            for l in reversed(open(HOME + "/.zsh_history", encoding="utf-8", errors="replace").read().split("\n")[-4000:]):
-                l = re.sub(r"^: \d+:\d+;", "", l).strip()
-                if 2 < len(l) < 200 and l not in seen and not re.search(r"(?i)key|token|secret|passw", l):
-                    seen.add(l)
-                    hist.append(("Command", clean(l), "typed before", ("type", l)))
-            self.things = self.things + hist[:1500]
-            import chats                                   # everything said in every chat
-            chats.fill()
-            self.said_for = None
-        except Exception:
-            pass
+        for find in (self.papers, lambda: self.talks(recent), self.typed_before, self.all_said):
+            try:                                           # one that fails does not keep the others away
+                self.things = self.things + (find() or [])
+            except Exception:
+                pass
         self.stamp += 1
+
+    def papers(self):
+        more = []
+        for p in glob.glob(HOME + "/Notes/**/*.md", recursive=True):
+            more.append(("Note", os.path.basename(p)[:-3], os.path.basename(os.path.dirname(p)), ("note", p)))
+        for p in glob.glob(Prompts.DIR + "*.md"):
+            more.append(("Prompt", os.path.basename(p)[:-3], cut(open(p, encoding="utf-8", errors="replace").read().replace("\n", " "), 80), ("prompt", p)))
+        return more
+
+    def talks(self, recent):
+        return [("Chat", clean(r[2]), f"{r[1]} · {os.path.basename(r[3])} · {ago(r[0])}", ("run", r[5], r[3])) for r in recent.sessions(60)]
+
+    def typed_before(self):
+        hist, seen, all_ = [], set(), []
+        for n in (".bash_history", ".zsh_history"):        # the last of these comes first
+            try:
+                all_ += open(f"{HOME}/{n}", encoding="utf-8", errors="replace").read().split("\n")[-4000:]
+            except OSError:
+                pass
+        for l in reversed(all_):
+            l = re.sub(r"^: \d+:\d+;", "", l).strip()
+            if 2 < len(l) < 200 and l not in seen and not re.match(r"#\d+$", l) and not re.search(r"(?i)key|token|secret|passw", l):
+                seen.add(l)
+                hist.append(("Command", clean(l), "typed before", ("type", l)))
+        return hist[:1500]
+
+    def all_said(self):
+        import chats                                       # everything said in every chat
+        chats.fill()
+        self.said_for = None
 
     def results(self):
         each = self.words.lower().split()
@@ -752,7 +788,7 @@ class Find(Attach):
             self.after = ()
         elif a[0] == "project":
             visit(a[1])
-            self.after = () if open_project(a[1]) else ("exec zsh", a[1])
+            self.after = () if open_project(a[1]) else ("exec zsh" if sys.platform == "darwin" else "exec bash", a[1])
         elif a[0] == "run":
             self.after = () if tab(a[1], a[2]) else (a[1], a[2])
         elif a[0] == "note":
@@ -769,7 +805,7 @@ class Find(Attach):
 
 # ------------------------------------------------------------- keys
 class Keys(Page):
-    title, every = "Shortcut keys. Click one to do it.", 5
+    title, every = "Shortcut keys. Click one to do it; the grey ones only work as keys.", 5
     def load(self):
         self.rows = keys()
     def buttons(self):
@@ -780,7 +816,7 @@ class Keys(Page):
             if h != head:
                 rows += [([], None)] * bool(head) + [([(h, "1;" + BOLD)], None)]
                 head = h
-            rows.append(([(f"  {key:<20}", GREEN), (cut(what, w - 22), TEXT)], ("leet", command) if command else None))
+            rows.append(([(f"  {key:<20}", GREEN if command else DIM), (cut(what, w - 22), TEXT if command else DIM)], ("leet", command) if command else None))
         return rows
     def do(self, a):
         if a == "edit":

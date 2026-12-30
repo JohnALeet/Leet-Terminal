@@ -1,13 +1,13 @@
 # Every feature
 
-The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) for the rest.
+The keys here are the Mac's, and **(Mac)** means only there. On Linux and Windows, see [their keys](#keys-on-linux-and-windows) and [what works where](INSTALL.md#what-works-where).
 
 **Projects and chats**
 
 | Feature | How |
 | --- | --- |
 | Start page with a card for each project, or that project's chats | Open a terminal |
-| Back to the main menu, from anywhere | **‹ Menu** in the title bar, **menu** on the tool bar, `Cmd Shift M`, or `leet back` |
+| Back to the main menu, from anywhere | **‹ Menu** in the title bar (Mac), **menu** in a block's top line (Linux, Windows) or on the tool bar, `Cmd Shift M`, or `leet back` |
 | The main menu's buttons keep working after you type commands | Click one |
 | Go on with your last chat | **Continue** on the start page, or `leet continue` |
 | Go back into a chat, in its own tab | `resume`, or `leet last` for the latest |
@@ -26,8 +26,8 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Feature | How |
 | --- | --- |
 | See every agent: go to it, reply, rename it, stop it, change its AI | `leet agents` |
-| The same in a panel that floats over every window | `leet agents-panel` |
-| Go to the chat that needs you, with a Mac notification | `Cmd Shift I` |
+| The same in a panel that floats over every window (Mac) | `leet agents-panel` |
+| Go to the chat that needs you. On a Mac, a notification tells you | `Cmd Shift I` |
 | What an AI did, what it changed, and put that back | `leet summary`, `leet review`, `leet undo` |
 | Run the project's tests each time an AI finishes | `leet tests on` |
 | Every command, inside Claude too: type `/leet`, and more letters to narrow it. `/leet-today` runs `leet today` | `/leet` |
@@ -47,7 +47,9 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Move the buttons, or put them on other pages | Drag them |
 | Choose where each block opens, how big, and lock it there | `leet layout` |
 | Split, magnify or close a block | `Cmd D`, `Cmd M`, `Cmd W` |
-| Buttons and a right-click menu for tabs | On the title bar |
+| Buttons and a right-click menu for tabs (Mac) | On the title bar |
+| Buttons for the menu, a new terminal and the tool bar (Linux, Windows) | **menu**, **+ terminal** and **widgets** in the top line of each block at the top; shorter in a narrow one |
+| New tabs open with the tool bar and the blocks you locked | `Cmd T` |
 
 **Text box**
 
@@ -55,10 +57,10 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | --- | --- |
 | Attach files, folders, screenshots, the clipboard or a note | The paperclip, `Cmd U`, or drag and drop |
 | Select only what you are typing | `Cmd A` |
-| Select everything else | Click above the box, then `Cmd A` |
-| 229 moving effects, matched to the wallpaper | `leet textbox effect NAME`, `surprise` or `none` |
+| Select everything else (Mac) | Click above the box, then `Cmd A` |
+| 229 moving effects, matched to the wallpaper (in Ghostty) | `leet textbox effect NAME`, `surprise` or `none` |
 | Steel only: 13 ready text boxes, or mix a shape and colours yourself | `leet box lamplight`, `leet box shape bevel`, `leet box colour brass`; `Cmd Opt E` for the next |
-| Dimmer or brighter effects | `Cmd Opt -`, `Cmd Opt =` |
+| Dimmer or brighter effects | `leet glow down`, `leet glow up`; on a Mac also `Cmd Opt -`, `Cmd Opt =` |
 
 **Notes**
 
@@ -75,8 +77,8 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Pixel, Clean, Steel and Leet themes: dark, light, or following the Mac (Leet is always dark) | `leet theme steel light` |
 | Try a theme for a minute | `leet theme try steel` |
 | Save your own look | `leet theme save NAME` |
-| 20 wallpapers in four themes, and [144 more](INSTALL.md#more-wallpapers) in an add-on. A new one every 2 hours; choose another time in the settings | `Cmd Opt ]` for the next one |
-| One kind of wallpaper, such as mining or places | `leet kind mining`, `leet kind places` |
+| 20 wallpapers in four themes, and [144 more](INSTALL.md#more-wallpapers) in an add-on. On a Mac, a new one every 2 hours, or the time you choose in the settings. On Linux and Windows, when you open a window or change the look | `Cmd Opt ]` for the next one |
+| One kind of wallpaper, such as mining or places, in a theme that has that kind (Pixel) | `leet kind mining`, `leet kind places` |
 | Terminal colours taken from the wallpaper | `leet scheme auto` |
 | 59 effects, 25 borders and 18 colour sets for the tool bar | `leet widgets` |
 
@@ -90,10 +92,26 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | Reload the theme, text box, buttons, bar and menus. Chats and programs go on | `Cmd R`, or `leet reload` |
 | Update your other computers, or give them the same look | `leet update`, `leet update look` |
 | Reading mode: calmer, without the moving parts | `Cmd Opt R` |
-| Change the shortcut keys | Edit `~/.config/ghostty/leet-keys` |
+| Change the shortcut keys (Mac) | Edit `~/.config/ghostty/leet-keys` |
 | On a phone: the menu says so when the computer it needs is asleep | Open Termux |
 | Shorter lists of tools and settings | `leet menu simple` |
 | Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
+
+## Keys on Linux and Windows
+
+They work in every terminal, and can't be changed in a file yet. `Alt /` lists them all.
+
+| Keys | What they do |
+| --- | --- |
+| `Alt P`, `Alt Shift M`, `Alt Shift I` | Find anything, main menu, the chat that needs you |
+| `Alt B`, `Alt T`, `Alt N` | Tool bar, new tab, new block |
+| `Alt D`, `Alt E`, `Alt M`, `Alt W` | Split right, split down, make a block big, close it |
+| `Alt U`, `Alt J`, `Alt G` | Attach, notes, your computers |
+| `Alt Shift T`, `Alt Shift S`, `Alt Shift R` | Today, summary, what an AI changed |
+| `Alt R`, `Ctrl Alt Y`, `Ctrl Alt R` | Reload, job queue, reading mode |
+| `Ctrl Alt ]`, `Ctrl Alt Q`, `Ctrl Alt K` | Next wallpaper, keep this one, next kind |
+
+An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper: unsent words come back, changes can be undone, and you hear when it needs you. `NO_WRAP=1 claude` starts it without.
 
 ## Pictures
 
@@ -113,12 +131,12 @@ The full set is on the Mac. See [what works where](INSTALL.md#what-works-where) 
 | --- | --- |
 | Save power now, or as much as possible | `leet fast on`, `leet fast max` |
 | Save power whenever you unplug (Mac) | `leet fast battery`, or `leet fast max battery` for the most |
-| Never by itself (otherwise it always does under 20% battery) | `leet fast never` |
+| Never by itself (otherwise a Mac always does under 20% battery) | `leet fast never` |
 | Go back to normal saving, or to the full look | `leet fast normal`, `leet fast off` |
 | The question when you unplug a Mac | `leet fast ask on`, `leet fast ask off` |
 
 - The battery and the time it will be empty are next to Claude's session, week and context meters.
-- Tool bars in other tabs and windows stand still, and so does everything while you use another app.
+- On a Mac, tool bars in other tabs and windows stand still, and so does everything while you use another app.
 
 ## The moving parts
 

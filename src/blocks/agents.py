@@ -302,9 +302,16 @@ def show(a):
     pane = "" if done else tmux_pane(a)
     if pane:
         run("tmux", "-L", "leet", "select-window", "-t", pane); run("tmux", "-L", "leet", "select-pane", "-t", pane)
-        for l in run("tmux", "-L", "leet", "list-clients", "-F", "#{client_tty}").splitlines()[:1]:
-            ghostty({"tty": l.replace("/dev/", "")}, "focus x")
-        done = "Opened"
+        at = lambda p: run("tmux", "-L", "leet", "display-message", "-p", "-t", p, "#{session_id} #{window_index}").split() if p else []
+        there, mine = at(pane), at(os.environ.get("TMUX_PANE") if "/leet," in os.environ.get("TMUX", "") else "")
+        shown = run("tmux", "-L", "leet", "list-clients", *(["-t", there[0]] if there else []), "-F", "#{client_tty}").splitlines()
+        front = [ghostty({"tty": l.replace("/dev/", "")}, "focus x") for l in shown[:1]]
+        if any(front) or there[:1] == mine[:1]:
+            done = "Opened"
+        elif shown:                                        # tmux cannot bring a window to the front
+            done = f"It is in another Leet Terminal window, tab {there[1]} there. Go to that window" if there else "It is in another Leet Terminal window"
+        else:
+            return "It goes on, but no window shows it. See it with: tmux -L leet attach -t '" + (there[0] if there else "") + "'"
     if not done and a.get("app") == "Terminal" and script(TERMINAL % "set selected tab of w to x\n        set index of w to 1\n        activate", a):
         done = "Opened, in the Terminal app"
     if not done and a.get("app") not in (None, "", "tmux", "Ghostty") and sys.platform == "darwin":

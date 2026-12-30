@@ -1,10 +1,10 @@
 """A small toolkit for clickable terminal blocks: buttons, questions, menus.
 Used by notes.py and blocks.py. Plain Python 3.8, nothing to install."""
-import codecs, os, re, select, shutil, signal, sys, termios, tty, unicodedata
+import codecs, os, re, select, shutil, signal, sys, termios, textwrap, tty, unicodedata
 try:
-    from themes import recolor
+    from themes import recolor, stamp
 except ImportError:                                      # a computer without the themes
-    recolor = lambda s: s
+    recolor, stamp = lambda s: s, lambda: None
 
 GREEN, TEXT, DIM, BOLD = "38;2;110;214;88", "38;2;222;230;220", "38;2;150;164;150", "1;38;2;245;255;240"
 AMBER, RED, BLUE = "38;2;236;190;92", "38;2;240;112;100", "38;2;120;180;240"
@@ -56,13 +56,16 @@ def cut(s, n):
 
 class UI:
     def __init__(self, title):
-        self.title, self.buf, self.mouse, self.last = title, "", (-1, -1), None
+        self.title, self.buf, self.mouse, self.last, self.look = title, "", (-1, -1), None, None
         self.decode = codecs.getincrementaldecoder("utf-8")("ignore").decode
         self.resized, self.down = True, (-9, -9)
         self.frame()
 
     def __enter__(self):
-        self.old = termios.tcgetattr(0)
+        try:
+            self.old = termios.tcgetattr(0)
+        except termios.error:                              # from a pipe or a script
+            sys.exit("This page needs a terminal: run it in one, without a pipe.")
         tty.setraw(0)
         signal.signal(signal.SIGWINCH, lambda *_: setattr(self, "resized", True))
         for s in (signal.SIGHUP, signal.SIGTERM):          # the block was closed: leave in good order
@@ -89,8 +92,12 @@ class UI:
         self.touch = PHONE or (self.w < 62 and self.h >= 30)      # room for fingers: tall buttons and rows
 
     def put(self, x, y, text, style=TEXT, room=None):
+        first = x
         for ch in clean(cut(text, room) if room is not None else text):
             n = wide(ch)
+            if n == 0 and x > first and 0 <= y < self.h and unicodedata.category(ch) != "Cf" and not "\ufe00" <= ch <= "\ufe0f":
+                at = x - 1 if self.cells[y][x - 1][0] else x - 2      # an accent of its own: it goes with the letter before it
+                self.cells[y][at] = (self.cells[y][at][0] + ch, self.cells[y][at][1])
             if n == 0 or not (0 <= y < self.h) or x < 0 or x + n > self.w:
                 continue
             if "48;2" not in style:                         # no background of its own: keep the one that is there
@@ -154,7 +161,9 @@ class UI:
             self.put(x, r, " " * w, PANEL)
 
     def flush(self):
-        s, lines = "", []
+        s, lines, look = "", [], stamp()
+        if look != self.look:                              # another theme: lines that say the same have other colours now
+            self.look, self.last = look, None
         if self.resized or not self.last or len(self.last) != self.h:
             s, self.last, self.resized = "\x1b[0m\x1b[2J", [None] * self.h, False
         for y, row in enumerate(self.cells):
@@ -322,17 +331,21 @@ class UI:
             self.frame()
             if len(back) == self.h and len(back[0]) == self.w:
                 self.cells = [r[:] for r in back]
-            w = min(self.w, max([width(question)] + [width(l) + 5 for l, _ in options]) + 6)
+            w = min(self.w, max([width(l) for l in question.split("\n")] + [width(l) + 5 for l, _ in options]) + 6)
             high = 1
             if self.touch:                                 # taller choices, if they fit
                 w, high = min(self.w, max(w, 40)), 3 if len(options) * 3 + 5 <= self.h else 2
-            show = max(1, min(len(options), (self.h - 5) // high))
+            asks = [x for l in question.split("\n") for x in textwrap.wrap(clean(l), max(10, w - 4)) or [""]]
+            asks = asks[:max(1, self.h - 4 - min(len(options), 3) * high)]      # the choices always have room
+            down = len(asks) - 1
+            show = max(1, min(len(options), (self.h - 5 - down) // high))
             top = max(min(top, pick), pick - show + 1)
-            x, y = (self.w - w) // 2, max(0, (self.h - show * high - 5) // 2)
-            self.box(x, y, w, show * high + 4)
-            self.put(x + 2, y + 1, question, f"{BOLD};{PANEL}", w - 4)
+            x, y = (self.w - w) // 2, max(0, (self.h - show * high - 5 - down) // 2)
+            self.box(x, y, w, show * high + 4 + down)
+            for i, l in enumerate(asks):
+                self.put(x + 2, y + 1 + i, l, f"{BOLD if not i else TEXT};{PANEL}", w - 4)
             for i in range(top, top + show):
-                r = y + 3 + (i - top) * high
+                r = y + 3 + down + (i - top) * high
                 if self.over(x + 1, r, w - 2, high):
                     pick = i
                 on = i == pick and not self.touch

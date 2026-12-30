@@ -70,4 +70,4 @@ end = """void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     fragColor = typing(fragColor, c, fragCoord);
 }
 """
-open(HERE + "halo-linux.glsl", "w").write(head + "\n// >>> the text box you are typing in, and the cursor\n" + consts + "\n" + tools + edge + "\n" + fx + "\n" + ty + "// <<< the text box\n\n" + end)
+open(HERE + "halo-linux.glsl", "w").write(head + "\n// >>> the text box you are typing in, and the cursor\n" + consts + "\n" + tools + edge + cut("vec3 rainbow(", "\n") + "\n" + fx + "\n" + ty + "// <<< the text box\n\n" + end)

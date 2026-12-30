@@ -155,7 +155,14 @@ async function history(step) {
 }
 const reload = () => fire(loading ? "Page.stopLoading" : "Page.reload");
 const edit = () => { editing = url; fresh = true; drawBar(); };
-const external = () => /^https?:/.test(url) && spawn(LINUX ? "/mnt/c/Windows/explorer.exe" : "/usr/bin/open", CHOSEN ? ["-a", BROWSER, url] : [url], { stdio: "ignore" }).on("error", () => {});
+const EXPLORER = "/mnt/c/Windows/explorer.exe";           // Windows' own, from the Ubuntu inside it; it says 1 even when it worked
+function external() {
+  if (!/^https?:/.test(url)) return;
+  const windows = LINUX && fs.existsSync(EXPLORER);
+  const failed = () => { note = "[no browser opened: copy the address]"; drawBar(); };
+  spawn(windows ? EXPLORER : LINUX ? "xdg-open" : "/usr/bin/open", CHOSEN ? ["-a", BROWSER, url] : [url], { stdio: "ignore" })
+    .on("error", failed).on("exit", (code) => { if (code && !windows) failed(); });
+}
 let quitting = false;
 function quit() {
   if (quitting) return; quitting = true;
@@ -284,11 +291,17 @@ handlers["Page.screencastFrame"] = (p) => {
   lastFrame = p.data; log("frame", ++frames, p.data.length);
   drawFrame(p.data, ack);   // the next frame waits until this one is written
 };
+// The block's name is the page's title. Chrome tells of the address first, and not always of the title after it.
+async function named() {
+  const r = await send("Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(() => null);
+  const t = clean(r?.result?.value ?? "").trim() || url.replace(/^https?:\/\/|\/$/g, "");
+  if (t) out(`\x1b]2;${t}\x07`);
+}
 const moved = (u) => { url = u === "about:blank" ? "" : u; if (editing === null) drawBar(); };
 handlers["Page.frameNavigated"] = ({ frame }) => { if (!frame.parentId) { note = ""; moved(frame.unreachableUrl || frame.url); } };
-handlers["Page.navigatedWithinDocument"] = (p) => { if (p.frameId === target) moved(p.url); };
+handlers["Page.navigatedWithinDocument"] = (p) => { if (p.frameId === target) { moved(p.url); setTimeout(named, 500); } };
 handlers["Page.frameStartedLoading"] = (p) => { if (p.frameId === target) { loading = true; drawBar(); } };
-handlers["Page.frameStoppedLoading"] = (p) => { if (p.frameId === target) { loading = false; drawBar(); } };
+handlers["Page.frameStoppedLoading"] = (p) => { if (p.frameId === target) { loading = false; drawBar(); named(); } };
 handlers["Page.javascriptDialogOpening"] = (p) => {
   if (p.type === "confirm") { ask = p; drawBar(); }
   else fire("Page.handleJavaScriptDialog", { accept: p.type !== "prompt" });

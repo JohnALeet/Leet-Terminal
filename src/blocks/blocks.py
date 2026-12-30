@@ -44,7 +44,14 @@ def become(command, folder=None):
         os.chdir(folder)
     if sys.platform == "darwin":
         os.execv("/bin/zsh", ["zsh", "-lic", command])
-    os.execvp("bash", ["bash", "-ic", command])
+    os.execvp("bash", ["bash", "-ic", wrapped(command)])
+
+def wrapped(command):
+    """For bash: an AI runs inside wrap.py, as attach.zsh does it on a Mac. Once: where .bashrc has a function for it, that one."""
+    m = re.match(r"(?:\w+=\S* +)*(claude|kiro-cli|gemini|codex|aider|opencode|goose|copilot|cursor-agent|qwen)(?![^\s;&|])", command)
+    if not m or sys.platform == "darwin" or "com.termux" in os.environ.get("PREFIX", ""):
+        return command
+    return f"declare -F {m[1]} >/dev/null || function {m[1]} {{ {WRAP}{m[1]} \"$@\"; }}; {command}"
 
 def tab(command, folder, blocks=""):
     """Run a command in a new tab, with these blocks beside it. False where this terminal has no tabs of its own."""
@@ -67,7 +74,8 @@ def tab(command, folder, blocks=""):
             end tell
           end run""", "/bin/zsh -lic " + shlex.quote(inner), folder)[0]
     if os.environ.get("TMUX") and "/leet," in os.environ["TMUX"]:
-        return out("tmux", "-L", "leet", "new-window", "-c", folder, "exec bash -ic " + shlex.quote(command + "; exec bash"))[0]
+        more = f'( {shlex.quote(BIN + "leet")} _blocks {blocks} <"$(tty)" >/dev/null 2>&1 & ); ' if blocks else ""      # the bar comes from a tmux hook
+        return out("tmux", "-L", "leet", "new-window", "-c", folder, "exec bash -ic " + shlex.quote(more + wrapped(command) + "; exec bash"))[0]
     return False
 
 def chat_command(id_, copy=False):
@@ -201,12 +209,14 @@ def chat(path):
             d = json.loads(l)
         except ValueError:
             continue
+        if not isinstance(d, dict):
+            continue
         if d.get("entrypoint", "cli") not in ("cli", "claude-vscode", "claude-desktop"):   # started by a program
             return None
         folder = folder or d.get("cwd", "")
-        c = (d.get("message") or {}).get("content") if d.get("type") == "user" and not d.get("isMeta") else None
+        c = d["message"].get("content") if d.get("type") == "user" and not d.get("isMeta") and isinstance(d.get("message"), dict) else None
         c = next((p.get("text") for p in c if isinstance(p, dict) and p.get("type") == "text"), "") if isinstance(c, list) else c
-        if c and not first and c[0] != "<":
+        if isinstance(c, str) and c and not first and c[0] != "<":
             first = c.strip().split("\n")[0]
     for kind in (b'"customTitle":', b'"aiTitle":'):         # the last one is the newest
         i = max(tail.rfind(kind), -1)
@@ -382,8 +392,11 @@ def projects():
     found = dict(visited())
     def saw(root, t):
         found[root] = max(found.get(root, 0), t)
-    for g in glob.glob(HOME + "/[Pp]rojects/*/.git") + glob.glob(HOME + "/[Pp]rojects/*/*/.git") + glob.glob(HOME + "/*/.git"):
-        root = os.path.dirname(g)
+    import recent
+    usual = [os.path.dirname(g) for g in glob.glob(HOME + "/[Pp]rojects/*/.git") + glob.glob(HOME + "/[Pp]rojects/*/*/.git") + glob.glob(HOME + "/*/.git")]
+    real = {os.path.realpath(p) for p in usual}
+    for root in usual + [p for p in recent.scan() if os.path.realpath(p) not in real and os.path.exists(p + "/.git")]:
+        g = root + "/.git"
         if os.path.isfile(g):                              # a second copy of a project keeps its record elsewhere
             try:
                 g = os.path.join(root, open(g).read().split("gitdir:", 1)[1].strip())
@@ -910,8 +923,16 @@ class Settings(Page):
         import notes
         W, s, rows = self.leet, self.leet.settings(), []
         full = s.get("menu", "simple") == "full" or self.all_
+        drawn = getattr(W.themes(), "shown", lambda: True)()     # does this terminal draw wallpapers and effects?
+        pictures = drawn or WSL and os.path.exists(os.path.dirname(os.path.abspath(__file__)) + "/windows.py")
+        unseen = (() if drawn else ("The text box's shape", "What moves")) + (() if pictures else ("A new wallpaper", "Kinds of wallpaper", "Wallpaper"))
+        if unseen:
+            import textwrap
+            rows += [([(l, AMBER)], None) for l in textwrap.wrap("This terminal can't draw " + ("text box effects" if pictures else "wallpapers or text box effects") + ", so those choices are left out. Ghostty can.", w)] + [([], None)]
         def group(name, about, choices):
             from ui import local
+            if name.startswith(unseen):
+                return
             name, about = local(name), local(about)
             if not full and not name.startswith(self.MAIN):    # simple mode: the rest is one click away
                 return
@@ -977,7 +998,7 @@ class Settings(Page):
         for g, names in W.effects().items():
             if full or fx in names or self.effects_:
                 group(f"What moves: {g}", "Choose one for every terminal, or a changing one from this group.", [("Any of these", ("textbox-effect", g.lower().replace(" ", "-")), fx == g.lower().replace(" ", "-"))] + [(nice(n), ("textbox-effect", n), n == fx) for n in names])
-        if not (full or self.effects_):
+        if drawn and not (full or self.effects_):
             rows[-1:] = [([(f"See all {sum(map(len, W.effects().values()))} effects", GREEN, ("effects",))], None), ([], None)]
         box = s.get("textbox", "auto")
         group("The text box's colours", "Auto: the colours of the wallpaper you see.", [(n.capitalize(), ("textbox", n), n == box) for n in W.BOXES[:1] + (W.TONES if T.choose(s).startswith("steel") else ()) + W.BOXES[1:]])

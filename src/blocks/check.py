@@ -2,7 +2,7 @@
 """Is everything in Leet Terminal working?
   leet check            test every button, key, page, wallpaper and computer: about 20 seconds
   leet check --quick    only this computer, without the slow parts
-  leet check --fix      also mend what is safe to mend: links, file rights, the helper. Never your settings
+  leet check --fix      also mend what is safe to mend: links, file rights, the helper, and a setting that Leet can't start with
 Nothing is opened, typed or changed by a check. Pages are drawn in a closed box: no network, no writing, no AI."""
 import ast, glob, json, os, plistlib, re, shlex, shutil, stat, struct, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +13,7 @@ P, MAC = G + "backgrounds/", sys.platform == "darwin"
 PY = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
 GHOSTTY = "/Applications/Ghostty.app/Contents/MacOS/ghostty" if MAC else "ghostty"
 OK, WARN, BAD = "ok", "warn", "bad"
+AGAIN = "In your Leet-Terminal folder: git pull, then ./install.sh"
 sys.dont_write_bytecode = True
 sys.path.insert(0, B)
 
@@ -73,7 +74,7 @@ def understood(L, words):
 
 # ---------------------------------------------------------------- the checks: each yields (level, words, what to do)
 def scripts(o):
-    files = sorted(set(glob.glob(B + "*.py") + [BIN + n for n in ("leet", "ai-usage", "crossover", "leet-picture", "agents")] + glob.glob(G + "*.zsh") + glob.glob(G + "*.sh") + [G + "web.mjs"] + glob.glob(G + "linux/*") + glob.glob(G + "termux/*") + glob.glob(G + "closer/*.swift")))
+    files = sorted(set(glob.glob(B + "*.py") + [BIN + n for n in ("leet", "ai-usage", "crossover", "leet-picture", "agents", "leet-shell", "tools")] + glob.glob(B + "*.bash") + glob.glob(G + "*.bash") + glob.glob(G + "*.zsh") + glob.glob(G + "*.sh") + [G + "web.mjs"] + glob.glob(G + "linux/*") + glob.glob(G + "termux/*") + glob.glob(G + "closer/*.swift")))
     files = [f for f in files if os.path.isfile(f) and ".before" not in f]
     def one(f):
         first = read(f)[:80].split("\n")[0]
@@ -84,7 +85,7 @@ def scripts(o):
             except SyntaxError as e:
                 return f, f"line {e.lineno}: {e.msg}"
             return f, ""
-        cmd = ["zsh", "-n", f] if f.endswith(".zsh") or "zsh" in first else ["node", "--check", f] if f.endswith(".mjs") else ["swiftc", "-parse", f] if f.endswith(".swift") else ["bash", "-n", f] if first.startswith("#!") and "sh" in first or f.endswith(".sh") else None
+        cmd = ["zsh", "-n", f] if f.endswith(".zsh") or "zsh" in first else ["node", "--check", f] if f.endswith(".mjs") else ["swiftc", "-parse", f] if f.endswith(".swift") else ["bash", "-n", f] if first.startswith("#!") and "sh" in first or f.endswith((".sh",) if MAC else (".sh", ".bash", "/bashrc-add")) else None      # the bash of a Mac is too old for those
         if not cmd or not shutil.which(cmd[0]) or cmd[0] == "swiftc" and o["quick"]:
             return f, None
         code, said = run(*cmd, wait=20)
@@ -139,7 +140,8 @@ def menu(o):
 def keys(o):
     L, seen, bad, n = o["leet"], {}, 0, 0
     codes = set(re.findall(r'"([^"]+|\\\\)": kVK_', read(G + "closer/closer.swift")))
-    for l in read(G + "leet-keys").split("\n"):
+    file = "leet-keys" if MAC else "leet-keys-linux"       # there it is a list to look at: the keys are set in leet-shell and tmux.conf
+    for l in read(G + file).split("\n"):
         m = re.match(r"(\S+) = (.*?) \| (.+)", l)
         if not m:
             if l.strip() and not l.startswith("#"):
@@ -150,7 +152,7 @@ def keys(o):
         n += 1
         if key in seen:
             bad += 1
-            yield BAD, f"{key} is there twice: “{seen[key]}” and “{about}”", "Only one can work. Give one of them another key in ~/.config/ghostty/leet-keys"
+            yield BAD, f"{key} is there twice: “{seen[key]}” and “{about}”", f"Only one can work. Give one of them another key in ~/.config/ghostty/{file}"
         seen.setdefault(key, about)
         if command == "-":
             continue
@@ -159,11 +161,11 @@ def keys(o):
             why = "the helper doesn't know this key"
         if why:
             bad += 1
-            yield BAD, f"Key {key} ({about}): {why}", "Change its line in ~/.config/ghostty/leet-keys"
+            yield BAD, f"Key {key} ({about}): {why}", f"Change its line in ~/.config/ghostty/{file}"
     if n and not bad:
         yield OK, f"All {n} keys lead to a real command", ""
     elif not n:
-        yield BAD, "The keys file is empty or missing", "Run: leet update back, or ask Claude"
+        yield BAD, f"The keys file {file} is empty or missing", "Run: leet update back, or ask Claude" if MAC else AGAIN
 
 CHILD = r'''
 import io, os, sys, threading, time
@@ -206,21 +208,54 @@ BOX = """(version 1)(allow default)(deny network*)(deny appleevent-send)
 (deny file-write*)(allow file-write* (literal "/dev/null") (literal "/dev/tty") (subpath "%s"))
 (deny process-exec (literal "/usr/bin/osascript") (literal "/usr/bin/open") (regex #"/(claude|gemini|codex|kiro-cli|ssh|qwen)$") (regex #"/claude/versions/"))"""
 
+# Linux has no such box, so Python itself refuses there: writing outside the temporary folder, the network, and every program but a few that only look.
+GUARD = r'''
+def _guard():
+    import os, sqlite3, sys
+    tmp, look = os.environ["TMPDIR"], {"git", "ps", "df", "uname", "uptime", "free", "nproc", "id", "locale", "tmux"}
+    reads = {"display-message", "display", "list-panes", "list-windows", "list-sessions", "list-clients", "show-options", "show", "capture-pane", "has-session"}
+    changes = {"os.rename", "os.remove", "os.mkdir", "os.rmdir", "os.chmod", "os.chown", "os.link", "os.symlink", "os.truncate", "os.utime"}
+    never = {"socket.connect", "socket.sendto", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.kill", "os.killpg", "signal.pthread_kill", "pty.spawn", "ctypes.dlopen"}
+    mine = lambda p: isinstance(p, int) or os.path.abspath(os.fsdecode(p)).startswith((tmp, "/dev/null", "/dev/tty"))
+    def hook(what, a):
+        no = what in never
+        if what == "open":
+            no = bool(a[2] and a[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)) and a[0] is not None and not mine(a[0])
+        elif what in changes:
+            no = not mine(a[1] if what in ("os.link", "os.symlink") else a[0])
+        elif what == "subprocess.Popen":
+            words = [os.fsdecode(w) for w in a[1]] if not isinstance(a[1], (str, bytes)) else ["sh"]
+            name = os.path.basename(words[0])
+            no = name not in look or name == "tmux" and not reads & set(words[1:6])
+        elif what == "sqlite3.connect":
+            no = str(a[0]) != ":memory:" and "mode=ro" not in str(a[0])
+        if no:
+            raise PermissionError(1, "not while it is being checked", str(a[0])[:80] if a else what)
+    was = sqlite3.connect
+    def connect(p, *a, **k):
+        if str(p) == ":memory:" or str(p).startswith("file:"): return was(p, *a, **k)
+        from urllib.parse import quote
+        return was("file:" + quote(os.path.abspath(p)) + "?mode=ro", *a, **{**k, "uri": True})
+    sqlite3.connect = connect
+    sys.addaudithook(hook)
+_guard()
+'''
+
 def boxed(code, *args, wait=20):
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="leet-check"))
     try:
-        env = {**os.environ, "TMPDIR": tmp, "PYTHONDONTWRITEBYTECODE": "1", "LEET_CHECKING": "1"}
+        env = {**os.environ, "TMPDIR": tmp, "PYTHONDONTWRITEBYTECODE": "1", "LEET_CHECKING": "1", "GIT_OPTIONAL_LOCKS": "0"}
         for k in ("LEET_TTY", "TMUX"):
             env.pop(k, None)
         box = ["/usr/bin/sandbox-exec", "-p", BOX % tmp] if MAC else []
-        return run(*box, PY, "-c", code, *args, wait=wait, env=env)[1]
+        if not MAC:
+            env["TMUX_TMPDIR"] = tmp                       # no tmux of yours is there
+        return run(*box, PY, "-c", code if MAC else GUARD + code, *args, wait=wait, env=env)[1]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 def pages(o):
     names = sorted(n for n, c in o["leet"].COMMANDS.items() if "blocks.py" in str(c))
-    if not MAC:
-        return
     jobs = [(n, s) for n in names for s in (("100x30",) if o["quick"] else ("100x30", "42x44"))]
     def one(j):
         said = boxed(CHILD, B, *j)
@@ -232,6 +267,65 @@ def pages(o):
         yield BAD, f"The page “{n}” doesn't open: {why}", f"Try: leet {n}   and show Claude this line"
     if not bad:
         yield OK, f"All {len(names)} pages open and draw" + ("" if o["quick"] else ", wide and narrow"), ""
+
+def linux(o):
+    """What opens Leet Terminal on Linux and Windows: tmux, its settings, leet-shell, and the line in .bashrc or .zshrc."""
+    if MAC or "com.termux" in HOME:
+        return
+    bad, mended = 0, 0
+    if not shutil.which("tmux"):
+        bad += 1
+        yield BAD, "tmux isn't installed, so Leet Terminal can't open", "Run: sudo apt install tmux   (or your system's way)"
+    elif not read(G + "tmux.conf"):
+        bad += 1
+        yield BAD, "The settings for tmux are missing: ~/.config/ghostty/tmux.conf", AGAIN
+    else:                                                  # a tmux of our own, in a folder of its own: yours isn't touched
+        tmp = tempfile.mkdtemp(prefix="leet-check")
+        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        env.update(TMUX_TMPDIR=tmp, TERM="xterm-256color")
+        try:
+            code, said = run("tmux", "-L", "check", "-f", "/dev/null", "new-session", "-d", "-x", "80", "-y", "24", "sleep 20", env=env)
+            if code:
+                bad += 1
+                yield BAD, "tmux doesn't start: " + said.split("\n")[-1][:160], "Show Claude this line"
+            else:
+                code, said = run("tmux", "-L", "check", "source-file", G + "tmux.conf", env=env)
+                if code or said:
+                    bad += 1
+                    yield BAD, "tmux doesn't accept its settings: " + said.replace(HOME, "~").split("\n")[0][:200], AGAIN + ". Leet needs tmux 3.3 or newer; you have " + run("tmux", "-V")[1]
+        finally:
+            run("tmux", "-L", "check", "kill-server", env=env)
+            shutil.rmtree(tmp, ignore_errors=True)
+    for n in ("leet-shell", "tools"):
+        p = BIN + n
+        if not os.path.isfile(p):
+            bad += 1
+            yield BAD, f"The program {n} isn't there", AGAIN
+        elif not read(p).strip():
+            bad += 1
+            yield BAD, f"The program {n} is empty or can't be read", AGAIN
+        elif not os.access(p, os.X_OK):
+            if o["fix"]:
+                os.chmod(p, 0o755)
+                mended += 1
+            else:
+                bad += 1
+                yield BAD, f"The program {n} may not run", "Run: leet check --fix"
+    shell = os.path.basename(os.environ.get("SHELL") or "bash")
+    if not re.search(r"(?m)^[^#\n]*ghostty/leet\.bash|^# (?:Leet Terminal|Wave)-style blocks", read(HOME + "/.bashrc")):
+        bad += 1
+        yield BAD, "Your ~/.bashrc doesn't load Leet Terminal, so terminals and blocks open without it", AGAIN
+    elif re.search(r"(?m)^[^#\n]*ghostty/leet\.bash", read(HOME + "/.bashrc")) and not read(G + "leet.bash").strip():
+        bad += 1
+        yield BAD, "~/.config/ghostty/leet.bash is missing or empty, so terminals open without Leet Terminal", AGAIN
+    if shell == "zsh" and not (re.search(r"(?m)^[^#\n]*ghostty/leet-start\.zsh", read(HOME + "/.zshrc")) and read(G + "leet-start.zsh").strip()):
+        bad += 1
+        yield BAD, "You use zsh, and your ~/.zshrc doesn't start Leet Terminal", AGAIN
+    for n, what, how in (("btop", "the system info and processes blocks", "sudo apt install btop"), ("node", "web pages in a block", "sudo apt install nodejs"), ("yazi", "the files block", "see yazi-rs.github.io/docs/installation")):
+        if not shutil.which(n):
+            yield WARN, f"{n} isn't installed; {what} need it", "Only if you want it: " + how
+    if not bad:
+        yield OK, "tmux, leet-shell and the start line are in order" + (f" ({mended} mended)" if mended else ""), ""
 
 def ghostty(o):
     if not MAC and not shutil.which(GHOSTTY):               # Windows Terminal or another one: Ghostty isn't needed
@@ -330,7 +424,7 @@ def arrow(o):
 def settings(o):
     L = o["leet"]
     import themes, widgets
-    onoff, last, bad = {"on", "off"}, {}, 0
+    onoff, last, bad, crash = {"on", "off"}, {}, 0, []
     allowed = {**{k: onoff for k in L.SWITCHES}, "start": onoff, "fast": onoff | {"battery", "never"}, "fast-auto": {"off", "battery", "never"}, "fast-ask": onoff, "saver": onoff, "motion": onoff, "tabs": onoff, "tab-buttons": onoff, "context-ai": onoff, "quick-shell": onoff, "fast-now": onoff, "menu": {"simple", "full"},
                "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES + L.TONES), "box-theme": {"auto", *themes.BOXES}, "box-shape": {"auto", *themes.SHAPES}, "textbox-effect": set(L.all_effects()), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"},
                **{key: set(names) | {"auto", "surprise"} | (set(widgets.FILLS) | {"none"} if what == "effect" else set()) for what, (key, names) in widgets.WHAT.items()}}
@@ -343,6 +437,9 @@ def settings(o):
         if k in last:
             why = "is there twice"
         last[k] = v
+        if k in number and not re.fullmatch(r"-?\d+", v):     # Leet counts with it
+            crash.append((k, v))
+            continue
         if v in ("", "-"):
             pass
         elif k in allowed and v not in allowed[k]:
@@ -358,8 +455,18 @@ def settings(o):
         if why:
             bad += 1
             yield WARN, f"Your setting “{k}” {why}", "Choose it again on the settings page: leet settings"
+    if crash and o["fix"]:
+        kept = [l for l in read(G + "leet-settings").split("\n") if tuple(x.strip() for x in l.partition(" ")[::2]) not in crash]
+        with open(G + "leet-settings.new", "w", encoding="utf-8") as f:
+            f.write("\n".join(kept))
+        os.replace(G + "leet-settings.new", os.path.realpath(G + "leet-settings"))
+        yield OK, "Taken out, so they are as at first again: " + few(f"{k} {v}".strip() for k, v in crash), ""
+    else:
+        for k, v in crash:
+            bad += 1
+            yield BAD, f"Your setting “{k}” is “{v}”, and it must be a number: leet can stop with an error", "Run: leet check --fix"
     if not bad:
-        yield OK, f"Your {len(last)} settings are all valid", ""
+        yield OK, f"Your {len(last) - len(crash)} settings are all valid", ""
 
 def whole(path):
     """Is this picture complete? Looks at its start and end only."""
@@ -443,6 +550,9 @@ def notes(o):
     n = len(glob.glob(HOME + "/Notes/**/*.md", recursive=True))
     if not os.path.isdir(HOME + "/Notes"):
         yield WARN, "You have no notes yet", "The notes button, or: notes new \"A title\" \"some words\""
+        return
+    if "notes-computers" in read(B + "notes.py") and not read(G + "notes-computers").strip():      # nobody to share them with
+        yield OK, f"{n} notes, on this computer only", ""
         return
     f = B + "state/last-sync.txt"
     days = (time.time() - os.path.getmtime(f)) / 86400 if os.path.exists(f) else 99
@@ -543,7 +653,7 @@ def tests(o):
     elif d:
         yield OK, "The finish check is on for " + few(map(os.path.basename, d)), ""
 
-CHECKS = (("Search", search), ("Tests", tests), ("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
+CHECKS = (("Search", search), ("Tests", tests), ("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Linux", linux), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
           ("Settings", settings), ("Wallpapers", wallpapers), ("AIs", ais), ("Notes", notes), ("Recover", journals), ("Computers", others))
 
 def check(quick=False, fix=False, tell=lambda name: None):

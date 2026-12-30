@@ -13,7 +13,7 @@ if [[ $- == *i* && -t 1 && $TERM != dumb && ${BASH_VERSINFO[0]} -ge 5 ]]; then
       _slash_all+=("$n|$d|$c|$m")
     done < ~/.local/bin/tools
     while IFS='|' read -r m n d; do
-      [[ $m == \#* || $m == *m* || $n == tools || $n == why ]] && continue
+      [[ $m == \#* || $m == *m* || $n == tools ]] && continue
       [[ -n $phone && $m != *p* ]] && continue
       d=${d//Cmd Option/Ctrl Alt}; d=${d//Cmd/Alt}
       _slash_all+=("$n|$d|$n|${m//[!f]/}")

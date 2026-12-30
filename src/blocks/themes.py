@@ -50,7 +50,7 @@ def settings():
 # everywhere else, and in every project without one, it is the look you chose for all.
 PROJECTS = DIR + "projects.json"                           # {folder: {"look": {...}, "blocks": [...], "private": [...]}}
 ACTIVE = HOME + "/.cache/leet-blocks/project-now"          # the project whose look is in use
-KEPT = ("theme", "theme-mode", "wallpaper", "pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "scheme", "widget-effect", "widget-border", "widget-letters", "widget-colour")
+KEPT = ("theme", "theme-mode", "wallpaper", "pin", "pictures", "box-theme", "box-shape", "textbox", "textbox-effect", "glow", "pictures-before", "scheme", "widget-effect", "widget-border", "widget-letters", "widget-colour")
 
 def projects():
     try:
@@ -82,6 +82,17 @@ def effective(s):
     folder = active()
     return {**s, **{k: "-" for k in ("pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "widget-effect", "widget-border", "widget-letters", "widget-colour") if folder}, **projects()[folder]["look"]} if folder else s
 
+def glow_of(s):
+    """How strong the text box's effect is, in percent. Anything that isn't a number counts as never set."""
+    try:
+        return max(0, min(130, int(s.get("glow", 100))))
+    except (TypeError, ValueError):
+        return 100
+
+def shown():
+    """Does this terminal draw wallpapers and text box effects? Only Ghostty does."""
+    return sys.platform == "darwin" or bool(os.environ.get("GHOSTTY_RESOURCES_DIR"))
+
 def mac_is_dark():
     if sys.platform != "darwin":
         return True
@@ -107,6 +118,10 @@ def now():
         _seen[:] = [t, look if look in LOOKS else "pixel-dark", int(hue) if hue.isdigit() and s.get("scheme", "auto") == "auto" else None]
         _made.clear()
     return _seen[1]
+
+def stamp():
+    """Another value whenever the blocks' colours change: then everything is drawn again."""
+    return now(), _seen[2]
 
 # Colours halo.glsl sets in motion: the six of the project windows, then what is under the mouse
 # (a frame, a name, a button). It knows them by these exact values, so they are never recoloured in Ghostty.
@@ -279,7 +294,7 @@ def embers(s, look):
         ha, sa, hb, sb = TONES[box(s)[3]] if want not in HUES else (h[0], .42, h[1], .42)
         c = lambda hue, s_, v: "vec3(%.3f, %.3f, %.3f)" % colorsys.hsv_to_rgb(hue / 360 % 1, s_, v)
         all4 = lambda v: "vec3[4](" + ", ".join([v] * 4) + ")"
-        glow = 0.0 if want == "plain" or not these else (0.90 if light else 0.72) * int(s.get("glow", "100") or 100) / 100
+        glow = 0.0 if want == "plain" or not these else (0.90 if light else 0.72) * glow_of(s) / 100
         return dict(DEEP=all4(c(ha, min(1, sa * 1.3), 0.30)), FIRE=all4(c(ha, min(1, sa * (1.5 if light else 1.0)), 0.62 if light else 0.80)), TIP=all4(c(hb, sb, 0.95 if light and sb > .3 else 0.70 if light else 0.96)),
                     MANY=str(len(these) or 1), EDGE=c(ha, sa, 0.55), EMBERS=f"{glow:.2f}", FORM=str(1 + list(SHAPES).index(box(s)[1])))
     three = []
@@ -290,7 +305,7 @@ def embers(s, look):
     three = (three * 4)[:4]
     pack = lambda i: "vec3[4](" + ", ".join(t[i] for t in three) + ")"
     return dict(DEEP=pack(0), FIRE=pack(1), TIP=pack(2), MANY=str(len(these) or 1), FORM="0", EDGE=rgb(*((h[1], 0.65, 0.75) if want != "fire" else (108, 0.58, 0.84))),
-                EMBERS="0.0" if want == "plain" or not these else f"{0.80 * int(s.get('glow', '100') or 100) / 100:.2f}")
+                EMBERS="0.0" if want == "plain" or not these else f"{0.80 * glow_of(s) / 100:.2f}")
 
 def shading(shader, s, look):
     """The shader with this look's colours and the chosen effects in it."""
@@ -343,7 +358,7 @@ def apply(save):
         + "".join(f"palette = {i}=#{c}\n" for i, c in enumerate(L["palette"].split())))
     if sys.platform == "linux":                             # the lines between the blocks; leet-shell has tmux read it
         write(DIR + "theme-tmux.conf", f"# Written by: leet theme ({look}).\nset -g pane-border-style \"fg=#{L['line']}\"\nset -g pane-active-border-style \"fg=#{L['accent']}\"\n"
-              f"set -g status-style \"bg=#{L['back']},fg=#{L['text']}\"\nset -g window-status-current-format \"#[bg=#{L['accent']},fg=#{L['ink']},bold] #{{=24:pane_title}} \"\n")
+              f"set -g status-style \"bg=#{L['back']},fg=#{L['text']}\"\nset -g window-status-current-format \"#[bg=#{L['accent']},fg=#{L['ink']},bold] #{{=24:#{{E:@tabname}}}} \"\n")
     if new and sys.platform == "darwin":
         subprocess.run(["/usr/bin/osascript", "-e", 'if application id "com.mitchellh.ghostty" is running then tell application id "com.mitchellh.ghostty" to perform action "reload_config" on focused terminal of selected tab of front window'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

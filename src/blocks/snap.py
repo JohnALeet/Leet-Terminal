@@ -100,7 +100,7 @@ class Snap:
                     large.append(n)
         if large:
             write(large)
-            self.git("rm", "-q", "--cached", "--ignore-unmatch", "--", *large)
+            self.git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", *large)      # -f: also one that has just grown
         self.git("add", "-A", "--ignore-errors", ".", ok=True)           # a file that cannot be read is left out
         return self.git("write-tree").decode().strip()
 

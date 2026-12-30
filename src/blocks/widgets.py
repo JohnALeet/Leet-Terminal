@@ -141,9 +141,9 @@ COLOURS = {"ocean": (200, 175, 230, 1), "sunset": (12, 38, 320, 1), "forest": (1
 
 # which go with a wallpaper: by the kind of its text box effect (effects.py)
 SUIT = {
- "Fire": (("embers", "flames", "forge", "fuse"), ("fire edge", "comet", "heartbeat"), ("shine", "flicker")),
+ "Fire and embers": (("embers", "flames", "forge", "fuse"), ("fire edge", "comet", "heartbeat"), ("shine", "flicker")),
  "Lava and volcanoes": (("lava", "eruption", "embers", "lava lamp"), ("fire edge", "comet", "sunrise"), ("shine", "wave")),
- "Water": (("tide", "bubbles", "ripples", "waves", "rain", "whirlpool"), ("raindrops", "wave", "ribbon"), ("wave", "shine")),
+ "Water and sea life": (("tide", "bubbles", "ripples", "waves", "rain", "whirlpool"), ("raindrops", "wave", "ribbon"), ("wave", "shine")),
  "Waves, wind and disasters": (("tsunami", "tornado", "lightning", "wind"), ("electric", "comet", "against each other"), ("twinkle", "shine")),
  "Winter": (("snow", "blizzard", "aurora", "fog"), ("twinkle", "spark", "breathing"), ("twinkle", "shine")),
  "Peaceful": (("silk", "petals", "fireflies", "breath", "sunrise", "aurora"), ("breathing", "sunrise", "soft", "ribbon"), ("shine", "two colours")),

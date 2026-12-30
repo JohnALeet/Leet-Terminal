@@ -1,5 +1,5 @@
--- Dividers that are easy to grab: 3 columns wide instead of 1, with a green
--- handle and a resize icon in the middle. Yazi itself does the resizing (Rail:drag).
+-- Dividers that are easy to grab: 3 columns wide instead of 1, with a
+-- handle in the theme's colour and a resize icon in the middle. Yazi itself does the resizing (Rail:drag).
 local new = Rail.new
 function Rail:new(id, area, chunks)
 	local me = new(self, id, area, chunks)
@@ -10,6 +10,20 @@ function Rail:new(id, area, chunks)
 	return me
 end
 
+-- The colour that leet theme wrote ("88 193 66"), a lighter one for under the pointer, and dark or light for the icon.
+local main, lit, ink = "#58c142", "#a3dd97", "#111111"
+local f = io.open((os.getenv("HOME") or "") .. "/.config/ghostty/accent")
+if f then
+	local r, g, b = (f:read("a") or ""):match("(%d+) (%d+) (%d+)")
+	f:close()
+	if r then
+		r, g, b = tonumber(r), tonumber(g), tonumber(b)
+		local half = function(c) return (c + 255) // 2 end
+		main, lit = string.format("#%02x%02x%02x", r, g, b), string.format("#%02x%02x%02x", half(r), half(g), half(b))
+		ink = 0.299 * r + 0.587 * g + 0.114 * b < 120 and "#ffffff" or "#111111"
+	end
+end
+
 local hovered = nil
 
 function Rail:redraw()
@@ -18,11 +32,11 @@ function Rail:redraw()
 		return {}
 	end
 	local h = math.min(7, a.h)
-	local color = hovered == self._id and "#a3dd97" or "#58c142"
+	local color = hovered == self._id and lit or main
 	return {
 		ui.Bar(ui.Edge.LEFT):area(a):symbol("│"):style(ui.Style():fg("#5a5a5a")),
 		ui.Bar(ui.Edge.LEFT):area(a { y = a.y + (a.h - h) // 2, h = h }):symbol("┃"):style(ui.Style():fg(color)),
-		ui.Text(self._area.w == 3 and " ↔ " or "↔"):area(self._area { y = a.y + a.h // 2, h = 1 }):style(ui.Style():fg("#111111"):bg(color):bold()),
+		ui.Text(self._area.w == 3 and " ↔ " or "↔"):area(self._area { y = a.y + a.h // 2, h = 1 }):style(ui.Style():fg(hovered == self._id and "#111111" or ink):bg(color):bold()),
 	}
 end
 

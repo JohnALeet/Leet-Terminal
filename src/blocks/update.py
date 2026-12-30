@@ -7,7 +7,7 @@
   leet update look back NAME     give a computer its own look back
 Which computers: ~/.config/ghostty/leet-computers. Each one keeps its own settings, notes, paths and keys you changed;
 only "look" copies settings, and only those of the look."""
-import base64, glob, hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile, threading, time
+import base64, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, threading, time
 
 HOME = os.path.expanduser("~")
 G, B = HOME + "/.config/ghostty/", HOME + "/.local/share/leet-blocks/"
@@ -17,6 +17,10 @@ TEST = os.environ.get("LEET_UPDATE_TEST", "")               # tests: a folder wi
 
 class Refused(Exception): pass
 class Away(Exception): pass
+
+KINDS = ("mac", "linux", "wsl", "windows", "phone")
+RC, START = G + "linux/bashrc-add", G + "linux/leet-start.zsh"       # what bash and zsh load over there
+OWN = ".config/ghostty/leet.bash", ".config/ghostty/leet-start.zsh", ".config/ghostty/leet-linux.conf"      # where install.sh puts those, and Ghostty's settings
 
 def computers():
     rows = []
@@ -49,12 +53,15 @@ def text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
 
-def tree(kind):
-    """{path under the home folder: (file here, may it run?)}. Backgrounds are apart: they are many."""
+def tree(kind, gone=None):
+    """{path under the home folder: (file here, may it run?)}. Backgrounds are apart: they are many.
+    gone: a list that gets the files this kind needs and that aren't here."""
     t = {}
-    def add(there, here, run=False):
+    def add(there, here, run=False, must=True):
         if os.path.isfile(here):
             t[there] = (here, run)
+        elif must and gone is not None:
+            gone.append(here)
     def folder(there, here):
         for d, ds, fs in os.walk(here):
             ds[:] = [x for x in ds if x not in ("__pycache__", "node_modules", "state", "attached") and "before" not in x]
@@ -68,25 +75,45 @@ def tree(kind):
         return t
     add(".local/bin/leet", HOME + "/.local/bin/leet", True)
     add(".local/bin/ai-usage", HOME + "/.local/bin/ai-usage", True)
-    add(".local/bin/crossover", HOME + "/.local/bin/crossover", True)
+    add(".local/bin/crossover", HOME + "/.local/bin/crossover", True, False)
     for f in ("web.mjs", "halo.glsl", "leet-keys", "SHORTCUTS.md", "themes/Leet Dark"):
-        add(".config/ghostty/" + f, G + f)
+        add(".config/ghostty/" + f, G + f, must=f != "SHORTCUTS.md")
     for d in ("btop", "yazi"):
         folder(".config/ghostty/" + d, G + d)
     folder(".claude/skills/hover-explain", HOME + "/.claude/skills/hover-explain")
     if kind == "mac":
         for f in ("attach.zsh", "extras.zsh", "tools.zsh", "leet.zsh", "leet.conf", "quick-conda.zsh"):
-            add(".config/ghostty/" + f, G + f)
+            add(".config/ghostty/" + f, G + f, must=f != "quick-conda.zsh")
         for f in ("closer", "agents", "drop"):
             add(f".config/ghostty/closer/{f}.swift", G + f"closer/{f}.swift")
-        add(".local/bin/leet-picture", HOME + "/.local/bin/leet-picture", True)
+        add(".local/bin/leet-picture", HOME + "/.local/bin/leet-picture", True, False)
     else:
         for f in ("config.ghostty", "tmux.conf", "halo-linux.glsl", "shader_now.py"):
             add(".config/ghostty/" + f, G + "linux/" + f)
         add(".config/ghostty/leet-keys-linux", G + "leet-keys-linux")
         for f, n in (("leet-shell", "leet-shell"), ("tools", "tools"), ("ghostty-leet", "ghostty-leet"), ("usage", "usage")):
-            add(".local/bin/" + n, G + "linux/" + f, True)
+            add(".local/bin/" + n, G + "linux/" + f, True, n in ("leet-shell", "tools"))
+        if gone is not None:
+            gone += [f for f in (RC, START) if not os.path.isfile(f)]
     return t
+
+def ready_for(kind):
+    """Stops, also in a dry run, when this computer doesn't have what that kind needs."""
+    known_kind(kind)
+    if kind == "phone" and not os.path.isfile(G + "termux/pack"):
+        raise RuntimeError("a phone is updated on the phone itself: in its Leet-Terminal folder, git pull and then ./install.sh. You can take it out of the list")
+    if kind == "windows" and not glob.glob(G + "windows/*"):
+        raise RuntimeError("Leet Terminal runs in the Ubuntu on that computer: write wsl instead of windows in the list")
+    if kind == "mac" and not shutil.which("swiftc"):
+        raise RuntimeError("a Mac's helpers can only be built on a Mac with Apple's command line tools (xcode-select --install). Or, on that Mac: git pull and then ./install.sh")
+    gone = []
+    tree(kind, gone)
+    if gone:
+        raise RuntimeError("nothing can be sent. Missing on this computer: " + ", ".join(p.replace(HOME, "~") for p in gone[:4]) + (f" and {len(gone) - 4} more" if len(gone) > 4 else "") + ". To get them: git pull in your Leet-Terminal folder, then ./install.sh")
+
+def known_kind(kind):
+    if kind not in KINDS:
+        raise RuntimeError(f"its kind is “{kind}” in ~/.config/ghostty/leet-computers; it can be " + ", ".join(KINDS))
 
 def body(there, here, facts):
     """The file as that computer needs it: its own home folder and programs."""
@@ -106,6 +133,8 @@ def version():
     for kind in ("mac", "wsl"):
         for there, (here, _) in sorted(tree(kind).items()):
             h.update(there.encode() + b"\0" + open(here, "rb").read())
+    for p in (RC, START):
+        h.update(open(p, "rb").read() if os.path.isfile(p) else b"")
     return h.hexdigest()[:12]
 
 def pictures(kind):
@@ -155,6 +184,7 @@ def facts(a):
         try: out["pictures"][p] = os.path.getsize(".config/ghostty/backgrounds/" + p)
         except OSError: pass
     out["keys"] = known().get("keys", ""); out["here"] = read(".config/ghostty/here").strip()
+    out["own"] = [p for p, f in ((".config/ghostty/leet.bash", ".bashrc"), (".config/ghostty/leet-start.zsh", ".zshrc")) if re.search(r"(?m)^[^#\n]*" + re.escape(p[8:]), read(f))]
     if a["kind"] == "mac":
         out["app"] = os.path.isdir("/Applications/Ghostty.app")
     return out
@@ -383,6 +413,7 @@ def call(name, host, kind, do, wait=120, /, **more):
     """Ask that computer to do one step. The program goes in through ssh; nothing is installed for it."""
     asked = base64.b64encode(json.dumps(dict(do=do, kind=kind, test=bool(TEST), **more)).encode()).decode()
     env = None
+    known_kind(kind)
     if kind == "windows":
         if TEST:
             raise Away("the pretend computers have no Windows")
@@ -464,6 +495,7 @@ def helpers(arch, say):
 def update(name, host, kind, say, dry=False, ver=""):
     if not TEST:
         allowed(name, host)
+    ready_for(kind)
     if kind == "windows":
         files = {os.path.basename(p): open(p, "rb").read() for p in glob.glob(G + "windows/*") if ".before" not in p}
         there = call(name, host, kind, "facts", 40, files=[f for f in files if not f.endswith(".cs")])
@@ -474,7 +506,11 @@ def update(name, host, kind, say, dry=False, ver=""):
         r = call(name, host, kind, "apply", 120, stamp=time.strftime("%Y%m%d-%H%M%S"), version=ver, data={f: base64.b64encode(b).decode() for f, b in files.items()}, files={f: hashlib.sha256(b).hexdigest() for f, b in files.items()})
         return report(r, say)
     files, pics = tree(kind), pictures(kind)
-    there = call(name, host, kind, "facts", 60, files=list(files), pictures=list(pics))
+    there = call(name, host, kind, "facts", 60, files=list(files) + list(OWN), pictures=list(pics))
+    if kind in ("linux", "wsl") and there["own"]:          # it was set up with install.sh, which has these under other names
+        files.update({p: (f, False) for p, f in zip(OWN, (RC, START)) if p in there["own"]})
+        if there["files"].get(OWN[2]):
+            files[OWN[2]] = files.pop(".config/ghostty/config.ghostty")
     there["kind"] = kind
     if there["python"] < [3, 8]:
         raise RuntimeError("its Python is too old (3.8 is needed)")
@@ -497,7 +533,7 @@ def update(name, host, kind, say, dry=False, ver=""):
         entries += [(".local/bin/" + n, b, True) for n, b in built.items()]
         hashes.update({".local/bin/" + n: hashlib.sha256(b).hexdigest() for n, b in built.items()})
     send(name, host, kind, "files.tgz", pack(entries))
-    rc = {"linux": G + "linux/bashrc-add", "wsl": G + "linux/bashrc-add"}.get(kind)
+    rc = {"linux": RC, "wsl": RC}.get(kind)
     ask = dict(stamp=stamp, version=ver, files=hashes, keep_keys=mine, keys=hashes.get(keys, "") if not mine else there["keys"], lists=more, bashrc=text(rc) if rc else "")
     r = call(name, host, kind, "apply", 180, **ask)
     if kind == "phone" and not r["bad"]:
@@ -581,6 +617,8 @@ def main(a):
     way_back = a[:1] == ["back"]
     a = a[1:] if way_back else a
     rows = computers()
+    if not rows:
+        return print("No other computers are listed, so there is nothing to update.\nList them in ~/.config/ghostty/leet-computers, one on each line:   name | ssh name | kind   (kind: " + ", ".join(KINDS) + ")\nThis computer itself: git pull in your Leet-Terminal folder, then ./install.sh")
     wrong = [n for n in a if n not in [r[0] for r in rows]]
     if wrong or way_back and len(a) != 1:
         sys.exit((f"Not in the list: {', '.join(wrong)}. " if wrong else "Say which computer: leet update back NAME. ") + "There are: " + ", ".join(r[0] for r in rows))

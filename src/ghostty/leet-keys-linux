@@ -3,6 +3,8 @@
 # Find and go
 alt+p = find | Find anything: chats, projects, files, notes, commands
 alt+shift+o = projects | Open a project with its layout
+alt+shift+m = back | Back to the main menu
+alt+shift+i = next | Go to the chat that needs you
 alt+; = prompts | Your saved prompts
 alt+/ = keys | All shortcut keys
 alt+shift+z = - | Back into the chat that was cut off last
@@ -40,6 +42,9 @@ ctrl+alt+r = toggle reading | Reading mode
 ctrl+alt+o = toggle motion | Moving light: on, or standing still
 ctrl+alt+b = toggle prompt-buttons | Buttons under your last prompt in Claude
 ctrl+alt+c = toggle context | Explaining cards in Claude
+ctrl+alt+q = toggle pin | Keep this wallpaper, or let them change
+ctrl+alt+k = toggle kind | Next kind of wallpaper
+ctrl+alt+] = background next | Next wallpaper
 ctrl+alt+n = toggle alerts | "Needs you" alerts
 # In a terminal
 alt+a = - | Select only what you are typing

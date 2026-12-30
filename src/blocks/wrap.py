@@ -134,8 +134,9 @@ class Watch:
             return
         if self.ready and now - self.last_out > 1.2 and now - self.book["started"] > 2 or self.typed and now - self.typed > 0.7:
             try:
-                found, _ = self.w.box()
-                if self.ready and found:                   # back after an interruption: your words, not sent
+                found, s = self.w.box()
+                y = textbox.cursor_row(s.rows, s.y, s.h)
+                if self.ready and textbox.there(s.rows, y) and not self.w.menu(s, y):      # back after an interruption: your words, not sent
                     text = json.load(open(self.ready))
                     os.unlink(self.ready)
                     self.ready = ""
@@ -146,7 +147,7 @@ class Watch:
                     self.book["draft"] = textbox.joined(found, self.w.w).strip()[:20000] if found else ""
             except (OSError, ValueError, IndexError):
                 self.ready, self.typed = "", 0
-        if self.ready and now - self.book["started"] > 40:
+        if self.ready and now - self.book["started"] > 120:
             self.ready = ""
         if self.app == "Claude" and not self.book["id"]:
             try:
@@ -340,7 +341,15 @@ class Wrap:
     def box(self):
         """The text box: its rows, and how far down our copy of the screen starts."""
         s = self.follow()
-        return textbox.find(s.rows, textbox.cursor_row(s.rows, s.y, s.h)), s
+        y = textbox.cursor_row(s.rows, s.y, s.h)
+        if self.menu(s, y):
+            return [], s
+        return textbox.find(s.rows, y), s
+
+    def menu(self, s, y):
+        """Claude's own text box lies between two lines. Without them, its arrow marks a choice in a list: No, exit."""
+        first, last, _ = textbox.area(s.rows, y)
+        return bool(self.watch) and self.watch.app == "Claude" and not first < y <= last
 
     def mark(self, start, end):
         """You dragged the mouse from one place (column, row) to another. In the text box, what you type next takes its place."""
@@ -410,6 +419,8 @@ class Wrap:
             try:
                 d = json.loads(l)
             except ValueError:
+                continue
+            if not isinstance(d, dict):
                 continue
             c = (d.get("message") or {}).get("content") if d.get("type") in ("user", "assistant") and not d.get("isMeta") and not d.get("isSidechain") else None
             text = c if isinstance(c, str) else "\n\n".join(p.get("text", "") for p in c or [] if isinstance(p, dict) and p.get("type") == "text")
@@ -570,6 +581,7 @@ class Wrap:
         if pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, size)
             termios.tcsetattr(0, termios.TCSANOW, self.old)
+            os.environ["LEET_WRAP"] = f"{os.getppid()} {os.ttyname(0)}"
             try:
                 os.execvp(self.command[0], self.command)
             except OSError as e:
@@ -674,15 +686,20 @@ def click_pipe():
     except OSError:
         return None
 
+def inside():
+    """Is this terminal already the inner one of another wrap.py? A new tab may inherit the mark, but not that terminal."""
+    pid, _, at = os.environ.get("LEET_WRAP", "").partition(" ")
+    return bool(at) and at == os.ttyname(0) and recover.alive(pid)
+
 def main():
     a, to, host = sys.argv[1:], "", ""
-    if a[:1] == ["--to"]:
+    if a[:1] == ["--to"] and a[1:]:
         to, a = a[1], a[2:]
-    elif a[:1] == ["--ssh"]:
+    elif a[:1] == ["--ssh"] and a[1:]:
         host, a = a[1], a[2:]
-    if not a:
+    if not a or a[0] in ("--to", "--ssh"):
         sys.exit(__doc__.strip())
-    if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("NO_WRAP"):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("NO_WRAP") or inside():
         os.execvp(a[0], a)
     sys.exit(Wrap(a, to, host).run())
 

@@ -207,9 +207,10 @@ def page():
             elif a[0] == "when":
                 edit(a[1], when=a[2])
             elif a[0] == "edit":
-                text = self.ui.ask("The request", item["text"].replace("\n", " "))
-                if text and text.strip():
-                    edit(a[1], text=text.strip())
+                import more
+                text = more.many_lines(self.ui.ask("The request (↵ is a new line)", more.one_line(item["text"])) or "")
+                if text and text != item["text"]:
+                    edit(a[1], text=text)
             elif a[0] == "move":
                 kind = [i["id"] for i in self.shown() if bool(i.get("done")) == bool(item.get("done")) and (i.get("when") == "later") == (item.get("when") == "later")]
                 move(a[1], a[2], kind)
@@ -217,9 +218,13 @@ def page():
                 import jobs
                 if not i_folder(item):
                     self.say("This one is for no project. Use: leet queue")
-                elif jobs.add(item["text"], item["project"]):
-                    edit(a[1], done=time.time())
-                    self.say("In the job queue: leet queue")
+                else:
+                    try:
+                        if jobs.add(item["text"], item["project"]):
+                            edit(a[1], done=time.time())
+                            self.say("In the job queue: leet queue")
+                    except (OSError, ValueError) as e:
+                        self.say(f"The job queue could not be read or written ({e}).")
             elif a[0] == "drop":
                 delete(a[1])
                 self.say("Deleted. Bring back the last deleted undoes it.")

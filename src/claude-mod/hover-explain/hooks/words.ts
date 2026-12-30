@@ -85,6 +85,29 @@ export function reason(said: string): string {
   return cut(plain.split(/(?<=[.!?:])\s+/).slice(-2).join(' '), 180)
 }
 
+/** Each program of a command with its own words, without what is quoted; and whether something is written into a file. */
+function steps(command: string): { each: string[]; writes: boolean } {
+  const inner = [...command.matchAll(/\b(?:ba|z|da)?sh\s+-\w*c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g)].map(m => steps(m[1] ?? m[2] ?? ''))
+  const bare = command
+    .replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' $3\n')
+    .replace(/'[^']*'/g, '""')
+    .replace(/"(?:\\.|[^"\\])*"/g, q => '""' + (q.match(/\$\([^()]*\)/g) ?? []).join(' '))
+    .replace(/(^|\s)#[^\n]*/g, '$1')
+    .replace(/\(\([^\n]*?\)\)|\[\[[^\n]*?\]\]/g, ' ')
+    .replace(/\d*>&\s*[\d-]+|&?\d*>>?\s*\/dev\/(null|stdout|stderr|tty)\b/g, ' ')
+  const each = bare.split(/\|\|?|&&?|;|\n|\$\(|\(|\{(?=\s)|`/).flatMap(part => {
+    const words = part.trim().split(/\s+/)
+    let sudo = false
+    while (words.length > 0 && (words[0] === '' || /^(\w+=|-|!$)/.test(words[0]!) || QUIET.has(name(words[0]!)) || /^(xargs|nohup|timeout|npx)$/.test(name(words[0]!)) || /^\d+[smh]?$/.test(words[0]!))) sudo = words.shift() === 'sudo' || sudo
+    if (words[0] === 'uv' && words[1] === 'run') words.splice(0, 2)
+    if (/^python3?$/.test(name(words[0] ?? '')) && words[1] === '-m') words.splice(0, 2)
+    const run = words.length === 0 ? '' : [name(words[0]!), ...words.slice(1)].join(' ')
+    const also = /\s-exec(?:dir)?\s+(.+)/.exec(run)?.[1]
+    return [...(sudo ? ['sudo'] : []), ...(run === '' ? [] : [run]), ...(also === undefined ? [] : [also])]
+  })
+  return { each: [...each, ...inner.flatMap(i => i.each)], writes: />>?\|?\s*[^\s&|;)]/.test(bare) || inner.some(i => i.writes) }
+}
+
 /** What a step changes, on what, and why you would care. Worked out here, from the step itself. */
 export function impact(c: Call): { effect: string; matters: string } {
   const i = (c.input ?? {}) as Record<string, unknown>, k = kind(c.tool), command = text(i.command)
@@ -95,19 +118,21 @@ export function impact(c: Call): { effect: string; matters: string } {
   if (k === 'look') return { effect: 'Nothing changes: it only reads.', matters: 'What it finds decides what Claude does next.' }
   if (command === '') return { effect: 'It hands work to another tool. Your files change only if that tool says so.', matters: 'Its answer decides what Claude does next.' }
   const says: Array<[RegExp, string, string]> = [
-    [/\bgit\s+push\b/, 'Sends saved work to GitHub, where others with access can see it.', 'This leaves your computer, and taking it back is hard.'],
-    [/\b(rm|rmdir|unlink)\s/, 'Deletes files on this computer.', 'Deleted files do not go to the Trash.'],
-    [/\b(ssh|scp|rsync)\s/, 'Works on another computer, not only this one.', 'Undo here does not reach the other computer.'],
-    [/\bgit\s+commit\b/, 'Saves the changes as a step in the project’s history, on this computer.', 'You can always come back to this point.'],
-    [/\bgit\s+(reset|checkout|restore|clean|rebase|merge)\b/, 'Changes which version of the project’s files you have.', 'Work that was not saved in git could be replaced.'],
-    [/\b(sudo|chmod|chown|launchctl|defaults\s+write)\b/, 'Changes a setting of the computer itself, not only of the project.', 'It can affect other programs too.'],
-    [/\b(brew|npm|pip3?|uv|cargo|pkg|apt(-get)?)\s+(install|add|i|upgrade|sync)\b/, 'Puts new software on this computer, for this project or for everything.', 'The project may need it from now on.'],
-    [/\b(kill|pkill|killall)\s/, 'Stops a program that is running.', 'What that program had not saved is lost.'],
-    [/\b(pytest|test|tests|check|lint|tsc|validate)\b/, 'Runs checks. It should not change your files.', 'It shows whether the last changes work.'],
-    [/\b(curl|wget|gh)\s/, 'Talks to a service on the internet.', 'What it fetches decides what Claude does next.'],
-    [/\b(mv|cp|ln|mkdir|touch|tar|unzip)\s|>\s*[^&\s]|\bsed\s+-i|\btee\b|write\(|\.write/, 'Makes, moves or changes files on this computer.', undo],
-    [/\b(make|build|swiftc|cargo|gcc|clang)\b/, 'Builds the program again from its parts.', 'What you start next is the new version.'],
+    [/^git\s+(?:-[Cc]\s+\S+\s+|--\S+\s+)*push\b/, 'Sends saved work to GitHub, where others with access can see it.', 'This leaves your computer, and taking it back is hard.'],
+    [/^(rm|rmdir|unlink)(\s|$)|^find\s.*\s-delete\b/, 'Deletes files on this computer.', 'Deleted files do not go to the Trash.'],
+    [/^(ssh|scp|rsync)\s/, 'Works on another computer, not only this one.', 'Undo here does not reach the other computer.'],
+    [/^git\s+(?:-[Cc]\s+\S+\s+|--\S+\s+)*commit\b/, 'Saves the changes as a step in the project’s history, on this computer.', 'You can always come back to this point.'],
+    [/^git\s+(?:-[Cc]\s+\S+\s+|--\S+\s+)*(reset|checkout|switch|restore|clean|rebase|merge|pull|stash)\b/, 'Changes which version of the project’s files you have.', 'Work that was not saved in git could be replaced.'],
+    [/^(sudo|chmod|chown|launchctl)\b|^defaults\s+write\b/, 'Changes a setting of the computer itself, not only of the project.', 'It can affect other programs too.'],
+    [/^(brew|npm|pip3?|uv|cargo|pkg|apt(-get)?)\s+(-\S+\s+)*(install|add|i|upgrade|sync)\b/, 'Puts new software on this computer, for this project or for everything.', 'The project may need it from now on.'],
+    [/^(kill|pkill|killall)\s/, 'Stops a program that is running.', 'What that program had not saved is lost.'],
+    [/^(pytest|tsc|eslint|ruff|mypy|jest|vitest|shellcheck)\b|^(npm|pnpm|yarn|bun|make|cargo|go|swift|leet|claude|node)\s(.*\s)?-{0,2}(test|tests|check|lint|validate)\b|^((ba|z)?sh|python3?|node)\s+(\S*\/)?tests?\b|^(run[-_]?)?tests?\.\w+/, 'Runs checks. It should not change your files.', 'It shows whether the last changes work.'],
+    [/^(curl|wget|gh)\s/, 'Talks to a service on the internet.', 'What it fetches decides what Claude does next.'],
+    [/^(mv|cp|ln|mkdir|touch|unzip|install|dd|truncate)\s|^tar\s+(?!-?\w*t)|^sed\s+(-\S+\s+)*(-\w*i|--in-place)|^tee\s+(?!\/dev\/)/, 'Makes, moves or changes files on this computer.', undo],
+    [/^(make|swiftc|cargo|gcc|clang|xcodebuild)\b|^(npm|pnpm|yarn|bun|go|swift|docker)\s(.*\s)?build\b|^build(\.\w+)?(\s|$)/, 'Builds the program again from its parts.', 'What you start next is the new version.'],
   ]
-  const hit = says.find(([re]) => re.test(command))
+  const { each, writes } = steps(command)
+  const inFile = writes || (each.some(x => /^(python3?|node|perl|ruby)\b/.test(x)) && /\bwrite(_\w+|File\w*)?\(/.test(command))
+  const hit = says.find(([re, effect]) => each.some(x => re.test(x)) || (inFile && effect.startsWith('Makes, moves')))
   return hit === undefined ? { effect: 'Mostly reads. No change to your files that can be seen from the command.', matters: 'What it finds decides what Claude does next.' } : { effect: hit[1], matters: hit[2] }
 }

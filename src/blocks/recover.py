@@ -68,7 +68,7 @@ def halfway(path):
             d = json.loads(l)
         except ValueError:
             continue
-        if d.get("type") not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
+        if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
             continue
         m = d.get("message") or {}
         if d["type"] == "assistant":

@@ -156,7 +156,7 @@ louvre="""float s = abs(fract((u.x + y * 0.55) / K0) - 0.5) * 2.0, n = smoothste
 carbon="""vec2 g = p / K0, o = floor(g), f = fract(g); float k = step(mod(o.x + o.y, 4.0), 1.5), v = k > 0.5 ? sin(f.y * 3.1416) : sin(f.x * 3.1416), s = (fract(t * K1) * (A + 9.0) - 4.5 - u.x + (k > 0.5 ? 0.6 : -0.6)) / 1.7; c = ramp(0.07 + K2 * (0.35 + 0.65 * v) * (0.55 + 0.45 * k)) + TP * K3 * exp(-s * s) * v;""",
 )
 L = """
-# Fire
+# Fire and embers
 fire: fire 1 .34 2.1 0
 inferno: fire 1.7 .42 2.8 0 | 8 34
 wildfire: fire 1.15 .30 3 .9 | 18 44
@@ -179,7 +179,7 @@ eruption: fountain 1.7 .30 .9 2.2 | 6 40
 lava-lamp: blobs 1.1 .35 .30 .62 | 340 35
 lava-surge: wave 3.4 .85 .9 .5 | 10 40
 hellmouth: tunnel .22 .7 3 2 | 4 36
-# Water
+# Water and sea life
 water: pool 1.7 .9 .16 .55
 sea-floor: pool 1 .5 .08 .42 | 200 175
 tropical-shallows: pool 2.4 1.1 .30 .45 | 178 165

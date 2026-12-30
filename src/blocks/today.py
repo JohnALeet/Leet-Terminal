@@ -166,7 +166,7 @@ class Day:
                 self.project(c["folder"])["chats"].append(c)
         self.step = "Reading git…"
         hashes = set()
-        places = [p["folder"] for p in self.projects] + sorted(os.path.dirname(g) for g in glob.glob(HOME + "/Projects/*/.git"))
+        places = [p["folder"] for p in self.projects] + sorted(f for f in recent.scan() if os.path.exists(f + "/.git"))
         for f in dict.fromkeys(places):
             if os.path.realpath(f) == os.path.realpath(HOME):
                 continue

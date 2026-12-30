@@ -1,4 +1,6 @@
 import { expect, test } from 'claude-code/testing'
+import { DARKER, MOVING, PAINTS } from '../hooks/register'
+import { COLOURS, RED } from '../hooks/words'
 import { about, asPath, codes, json, parts, tokens } from '../hooks/text'
 
 test('reading a reply', async () => {
@@ -15,8 +17,8 @@ test('reading a reply', async () => {
   expect((json('Sure: {"did":"x"}') as any).did).toBe('x')
 })
 
-const world = (on: any, settings = '', keys = '', list = '', names: string[] = []) => {
-  on('env.get', () => ({ value: '/Users/j' }))
+const world = (on: any, settings = '', keys = '', list = '', names: string[] = [], home = '/Users/j') => {
+  on('env.get', () => ({ value: home }))
   on('session.root', () => ({ value: '/p' }))
   on('session.id', () => ({ value: 's1' }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -176,4 +178,37 @@ test('/leet lists the commands, and /leet-today runs one', async ($: any, on: an
   expect(ran[ran.length - 1].slice(4).join(' ')).toBe('ask a new idea')
   await $.command.run({ command: 'leet', args: 'theme steel' })
   expect(ran[ran.length - 1].slice(4).join(' ')).toBe('theme steel')
+})
+
+test('the buttons above the text box go on while Claude works', async ($: any, on: any) => {
+  world(on)
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'hover-explain', component: 'AbovePrompt', requestId: 'b', surface: 'terminal', props: {} })
+  await $.turn.start({ text: 'Fix the leet chat command', turnId: 't1' })
+  for (const key of ['summary', 'attach', 'before', 'after']) expect((await band.find({ type: 'Button', key })) !== undefined).toBe(true)
+})
+
+const lum = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i]!, 0)
+const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + 0.05) / (y! + 0.05) }
+test('every theme can be read, also under the pointer', async () => {
+  expect(Object.keys(PAINTS).sort().join()).toBe('clean-dark,clean-light,leet-dark,pixel-dark,pixel-light,steel-dark,steel-light')
+  for (const [name, [ink, soft, bright, accent, link, ground]] of Object.entries(PAINTS)) {
+    const light = name.endsWith('-light'), kinds = [...Object.values(COLOURS), RED].map(c => (light ? DARKER[c] ?? c : c))
+    for (const c of [ink, soft, bright, accent, link, light ? bright : MOVING, ...kinds]) expect(`${name} ${c} ${contrast(c, ground) >= 4.5}`).toBe(`${name} ${c} true`)
+  }
+})
+
+test('Open shows a file on Linux too, and says so when it cannot', async ($: any, on: any) => {
+  world(on, '', '', '', [], '/home/j')
+  const ran: string[][] = [], said: string[] = []
+  on('process.run', (_: any, e: any) => { ran.push([...e.argv]); return { value: { exitCode: 1, stdout: '', stderr: '' } } })
+  on('ui.toast', (_: any, e: any) => { said.push(JSON.stringify(e)); return { value: undefined } })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(REPLY)
+  await ui.press({ key: 'open:l1:2' })
+  const pane = await $.ui.mount(PANEL)
+  await pane.press({ key: 'finder' })
+  expect(ran.at(-1)!.slice(0, 2).join(' ')).toBe('/bin/sh -c')
+  expect(/could not open/.test(said.join())).toBe(true)
 })

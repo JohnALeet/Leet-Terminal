@@ -132,6 +132,13 @@ def area(rows, y):
     top = found[0][0] if found else y
     return top, y, top - 1
 
+def there(rows, y):
+    """Is there a text box or command line at this row, also an empty one? A list to choose from is not one."""
+    first, last, _ = area(rows, y)
+    at = first + 1 if first < last else y
+    t = "".join(c or "" for c, _ in rows[at]) if 0 <= at < len(rows) else ""
+    return bool(re.match(r"\s*[│┃|]?\s*[❯›>](?:[ \u00a0]|$)(?!\s*\d+[.)])", t))
+
 def cursor_row(rows, y, h):
     """The row of the text box: the cursor's, or if a program keeps the cursor elsewhere, the lowest box's."""
     line = lambda r: "".join(c or "" for c, _ in rows[r])

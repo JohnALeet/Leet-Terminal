@@ -8,9 +8,14 @@ if [[ $- == *i* ]] && [ -t 1 ] && [ -z "$BASH_EXECUTION_STRING" ] && [ "$TERM" !
 fi
 if [[ $- == *i* && -n $TMUX && -n $TMUX_PANE ]]; then       # the list is drawn again when the block changes size, until you run something
   _leet_live=~/.cache/leet-blocks/list/${TMUX_PANE#%}
-  _leet_again() { [ -e "$_leet_live.live" ] && { printf '\e[H\e[2J\e[3J'; ~/.local/bin/tools; }; }
-  bind -x '"\e[9103~": _leet_again'
+  _leet_again() { [ -e "$_leet_live.live" ] && { printf '\e[H\e[2J\e[3J'; ~/.local/bin/tools $(<"$_leet_live.live"); }; }
+  bind -x '"\e[9103~": _leet_again'; bind -x '"\e\e[9103~": _leet_again'      # the second: you had just pressed Esc
   PS0+='$(command rm -f "$_leet_live.live")'
+fi
+if [[ $- == *i* && -r ~/.local/share/leet-blocks/wrap.py ]]; then   # AI programs run inside Leet's helper: unsent words come back, changes can be undone, alerts
+  for _c in claude kiro-cli gemini codex aider opencode goose copilot cursor-agent qwen; do      # NO_WRAP=1 claude starts one without it
+    alias "$_c" >/dev/null 2>&1 || eval "function $_c { if [[ -t 0 && -t 1 && -z \$NO_WRAP ]] && type -P $_c >/dev/null; then python3 ~/.local/share/leet-blocks/wrap.py $_c \"\$@\"; else command $_c \"\$@\"; fi; }"
+  done; unset _c
 fi
 if [[ $- == *i* ]]; then                                   # why: what went wrong with the last command
   _leet_was() { _leet_status=$?; local l; l=$(HISTTIMEFORMAT= history 1); l=${l#*[0-9]  }; [[ $l == why* ]] || _leet_last=$l; return $_leet_status; }

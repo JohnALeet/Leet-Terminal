@@ -1,6 +1,6 @@
 """What each AI in a terminal is doing: working, waiting for you, or finished. wrap.py writes it,
 a small file for each terminal; the bar, the alerts and "leet next" read it."""
-import glob, json, os, time
+import glob, json, os, sys, time
 
 HOME = os.path.expanduser("~")
 DIR = HOME + "/.cache/leet-blocks/state/"
@@ -98,5 +98,5 @@ def go():
     if not need:
         return "Nothing needs you"
     import agents
-    agents.show({"tty": need[0]["tty"].replace("/dev/", "")})
-    return f"{need[0].get('project', '')}: " + ("needs an answer" if need[0]["state"] == "waiting" else "finished") + (f"   ({len(need) - 1} more)" if len(need) > 1 else "")
+    said = agents.show({"tty": need[0]["tty"].replace("/dev/", "")})
+    return f"{need[0].get('project', '')}: " + ("needs an answer" if need[0]["state"] == "waiting" else "finished") + (f"   ({len(need) - 1} more)" if len(need) > 1 else "") + ("" if sys.platform == "darwin" or said.startswith("Opened") else ". " + said)

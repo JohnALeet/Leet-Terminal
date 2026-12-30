@@ -57,10 +57,13 @@ def claude(n):
     if not shutil.which("claude"):
         return
     for t, p in newest(HOME + "/.claude/projects/*/*.jsonl"):
-        known = blocks.chat(p)
-        if not known or not usable(known[1]):
-            continue
-        said = rows_at_end(p, lambda d: words((d.get("message") or {}).get("content")) if d.get("type") == "user" and not d.get("isMeta") else "")
+        try:
+            known = blocks.chat(p)
+            if not known or not usable(known[1]):
+                continue
+            said = rows_at_end(p, lambda d: words((d.get("message") or {}).get("content")) if d.get("type") == "user" and not d.get("isMeta") else "")
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue                                       # a damaged chat: still show the others
         busy = time.time() - t < 120                       # perhaps still open: go on in a copy, as resume does
         yield t, "Claude", known[0], known[1], said, blocks.chat_command(os.path.basename(p)[:-6], copy=busy)
 
@@ -71,6 +74,8 @@ def kiro(n):
         try:
             d = json.load(open(p))
         except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or not d.get("id"):
             continue
         folder, title = (d.get("workspacePaths") or [""])[0], d.get("title") or ""
         if d.get("parentSessionId") or title.startswith("Subagent") or not usable(folder):
@@ -105,6 +110,8 @@ def gemini(n):
         try:
             d, folder = json.load(open(p)), open(os.path.dirname(os.path.dirname(p)) + "/.project_root").read().strip()
         except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or not d.get("sessionId"):
             continue
         said = [words(m.get("content")) for m in d.get("messages", []) if m.get("type") == "user"]
         if said and usable(folder):
@@ -156,8 +163,10 @@ def home_of(folder):
 
 def scan():
     """Every project on this computer, whether or not an AI has been in it."""
-    found = {}
+    found, there = {}, os.listdir(HOME)
     for r in ROOTS:
+        if r.split("/")[0] not in there:                   # a Mac would also open code as Code
+            continue
         try:
             for e in os.scandir(os.path.join(HOME, r)):
                 if e.is_dir() and e.name[0] != "." and usable(e.path):
@@ -609,6 +618,8 @@ def menu(items, cols, first, hot, fancy):
     return "\n".join(l.rstrip() for l in lines) + "\n", len(lines), hits
 
 def main():
+    if len(sys.argv) < 4:
+        sys.exit(__doc__.strip())
     cols, room, where = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     items = [l for l in sys.stdin.read().split("\n") if l] if len(sys.argv) > 4 else []       # the tools, from tools.zsh
     fancy = os.environ.get("TERM_PROGRAM") == "ghostty" or bool(os.environ.get("LEET_ICONS")) or sys.platform == "linux" and settings().get("icons") == "on"      # LEET_ICONS: a terminal with a Nerd Font

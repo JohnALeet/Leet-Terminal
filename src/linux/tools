@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The list shown at the top of a new terminal on Linux. In Ghostty a click
+"""The list shown at the top of a new terminal on Linux. In Leet Terminal a click
 on a name starts it: leet-shell reads the "row" lines below."""
 import os, shutil, sys
 LIST = """
@@ -43,8 +43,8 @@ row tools     "Show this list again"
 """
 G, S, H, O = "\x1b[1;38;2;110;214;88m", "\x1b[38;2;176;188;176m", "\x1b[1;38;2;240;245;238m", "\x1b[0m"
 cols, rows = shutil.get_terminal_size()
-ghostty = bool(os.environ.get("TMUX"))
-MAIN = "claude codex gemini kiro-cli find today recover requests queue projects files notes attach git computers settings".split()
+ghostty = "/leet," in os.environ.get("TMUX", "")               # in Leet Terminal's own tmux: only there does a click do something
+MAIN = "claude codex gemini kiro-cli find today recover requests queue projects files notes attach git computers settings leet".split()
 OWN = "usage notes attach resume recover computers git today requests queue find projects summary review undo prompts handover agents files web sysinfo processes settings keys check".split()
 
 def page():
@@ -81,8 +81,15 @@ def page():
     else:
         items = ["# Tools"] + [rows[n][1] for n in MAIN if n in rows] + ["all tools|Everything else, by group|tools all"]
     cols, high = shutil.get_terminal_size()
-    r = subprocess.run([sys.executable, os.path.expanduser("~/.local/share/leet-blocks/recent.py"), str(cols), str(high - 3), kept, "tools"],
-                       input="\n".join(items), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    less = [] if all_ else [rows[n][1] for n in "computers queue projects requests git attach today notes files find recover settings kiro-cli gemini codex".split() if n in rows]
+    while True:
+        r = subprocess.run([sys.executable, os.path.expanduser("~/.local/share/leet-blocks/recent.py"), str(cols), str(high - 3), kept, "tools"],
+                           input="\n".join(items), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+        over = r.stdout.count("\n") + 2 - high             # a low window: the least used go first; "all tools" still has them
+        if over <= 0 or not less:
+            break
+        gone, less = less[:over], less[over:]
+        items = [i for i in items if i not in gone]
     if r.returncode or not r.stdout.strip():
         return False
     sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))
@@ -92,7 +99,10 @@ def page():
     text = r.stdout + themes.recolor("\x1b[38;2;176;188;176m" + says + "\x1b[0m") + "\n"
     with open(kept + ".text", "w") as f:
         f.write(re.sub(r"\x1b\[[0-9;]*[mK]", "", text))
-    open(kept + ".live", "w").close()
+    with open(kept + ".size", "w") as f:                    # leet-shell draws it again when the block is no longer this size
+        f.write(f"{cols}x{high}")
+    with open(kept + ".live", "w") as f:                    # which list it was: drawn again the same way
+        f.write(" ".join(sys.argv[1:2]))
     sys.stdout.write(text)
     return True
 
@@ -140,4 +150,4 @@ if lost:
         said = said if len(said) <= room else said[:max(0, room - 1)] + "…"
         top.append(f"{A}{name}{S}{said}{O}{S}{key}{O}")
     out = top + out[:max(1, rows - 3 - len(top))]
-print("\n".join(out) + f"\n{S}" + ("Click a name, or type as usual." if ghostty else "Type a name to start it.") + O)
+print("\n".join(out) + f"\n{S}" + ("Click a name, or type as usual." if ghostty else "Type a name to start it." + (" For buttons you can click, type: leet-shell" if shutil.which("tmux") and cols > 70 else "")) + O)

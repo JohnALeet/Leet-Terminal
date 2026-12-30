@@ -65,7 +65,14 @@ def suggest(top):
 
 def lacks(command, top):
     """What is missing to run these tests, or ""."""
-    if "-m pytest" in command and subprocess.run([command.split()[0], "-c", "import pytest"], cwd=top, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+    return missing(command, top, int(time.time() / 20))    # a page asks again and again
+
+@functools.lru_cache(64)
+def missing(command, top, _):
+    m = re.search(r"(\S*python[\d.]*) -m pytest", command)
+    with contextlib.suppress(OSError):
+        if not m or not subprocess.run([m[1], "-c", "import pytest"], cwd=top, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            return ""
         return "pytest is not installed, so these tests can't run. Install it (Ubuntu, Debian, Kali: sudo apt install python3-pytest), or say how to run them:  leet tests on COMMAND"
     return ""
 
@@ -101,7 +108,7 @@ def says(d):
     import blocks
     took = f" in {d['took']} s" if d.get("took", 0) >= 1 else ""
     return {"running": "Its tests are running…", "pass": f"✓ Tests pass{took} · {blocks.ago(d['t'])}", "fail": f"✗ Tests fail · {blocks.ago(d['t'])}",
-            "long": "✗ The tests took over 10 minutes and were stopped"}.get(d.get("state"), "")
+            "long": "✗ The tests took over 10 minutes and were stopped", "lacks": "The tests can't run: pytest is not installed"}.get(d.get("state"), "")
 
 def run(folder, show=False):
     """Run the project's tests. One at a time in a folder; its result is kept for the cards."""
@@ -151,6 +158,8 @@ def after(folder):
     before = next((x for x in s.list() if x[3] in ("prompt", "start")), None)
     if before and not s.changed(before[0]):
         return
+    if lacks(chosen(project), top):                        # that is no failed test
+        return write(file(top), dict(state="lacks", t=time.time(), command=chosen(project)))
     if not before and not subprocess.run(["git", "-C", top, "status", "--porcelain"], capture_output=True).stdout.strip():
         return
     run(folder)
@@ -167,6 +176,7 @@ def options(folder):
     if have:
         return out + [("Run the tests now", "tests", "run"), ("Stop testing by itself", "tests", "off")]
     s = suggest(top)
+    s = "" if s and lacks(s, top) else s
     return out + ([(f"Test each time it finishes: {s}", "tests", s)] if s else [])
 
 def do(folder, what):
@@ -175,12 +185,17 @@ def do(folder, what):
     if what == "off":
         choose(project, "")
         return "The tests no longer run by themselves here"
+    no = lacks(chosen(project) if what == "run" else what, top)
+    if no:
+        return no
     if what != "run":
         choose(project, what)
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "_run", top], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return "The tests are running" if what == "run" else f"From now on {what} runs each time an AI finishes here. The first time is now"
 
 def main(a):
+    if a[:1] in (["_after"], ["_run"]) and not a[1:]:
+        sys.exit("Which folder?")
     if a[:1] == ["_after"]:
         with contextlib.suppress(OSError):
             after(a[1])
@@ -189,8 +204,10 @@ def main(a):
         run(a[1])
         return
     top, project = place(os.getcwd())
-    if not top or a[:1] in (["-h"], ["--help"]):
-        return print(__doc__ if top or a else "Go into a project's folder first.")
+    if a[:1] in (["-h"], ["--help"], ["help"]):
+        return print(__doc__)
+    if not top:
+        sys.exit("Go into a project's folder first.")
     name, have = os.path.basename(project), chosen(project)
     if a[:1] == ["on"]:
         command = " ".join(a[1:]) or suggest(top)

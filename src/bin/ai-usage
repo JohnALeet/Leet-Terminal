@@ -9,7 +9,7 @@ The limit percentages are the ones Claude Code itself reports to its status line
 Token counts are added up from Claude Code's transcripts on this Mac; nothing is
 sent anywhere, and only counts are kept, never text.
 """
-import glob, json, os, re, select, shutil, signal, sqlite3, subprocess, sys, termios, time, tty
+import calendar, glob, json, os, re, select, shutil, signal, sqlite3, subprocess, sys, termios, time, tty
 
 HOME = os.path.expanduser("~")
 STORE = HOME + "/.cache/ai-usage"
@@ -54,7 +54,7 @@ def read_transcripts(db, paths):
                 try:
                     d = json.loads(line)
                     m, u = d["message"], d["message"]["usage"]
-                    t = time.mktime(time.strptime(d["timestamp"][:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+                    t = calendar.timegm(time.strptime(d["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
                     if d.get("type") != "assistant" or t < time.time() - KEEP or m.get("model") == "<synthetic>":
                         continue
                     db.execute("""insert into msg values(?,?,?,?,?,?,?,?) on conflict(id) do update set
@@ -80,9 +80,9 @@ def recent_files():
 def save_limits(db, limits):
     now = time.time()
     for name in WINDOWS:
-        w = limits.get(name) or {}
-        pct, resets = w.get("used_percentage"), w.get("resets_at")
-        if pct is None or not resets:
+        w = limits.get(name)
+        pct, resets = (w.get("used_percentage"), w.get("resets_at")) if isinstance(w, dict) else (None, None)
+        if not isinstance(pct, (int, float)) or not isinstance(resets, (int, float)) or not resets:
             continue
         old = db.execute("select pct, resets from now where name=?", (name,)).fetchone()
         # An idle chat can report an older, lower figure for the same window.
@@ -225,8 +225,7 @@ def prospect(resets, cap, end):
         return f"cap likely {clock(time.time() + cap)} ({span(cap)})", RED if cap < 3600 or cap < left / 4 else AMBER
     return (f"{until}, cap possible", AMBER) if end >= 90 else (f"{until}, cap unlikely", SOFT)
 
-def statusline():
-    d = json.load(sys.stdin)
+def statusline(d):
     db = store()
     save_limits(db, d.get("rate_limits") or {})
     path = d.get("transcript_path") or ""
@@ -246,7 +245,7 @@ def statusline():
     if not cells:
         print(rgb(SOFT, "Limits appear after Claude's first reply"))
     p = (d.get("context_window") or {}).get("used_percentage")
-    if p is not None:
+    if isinstance(p, (int, float)):
         cells.append(("Context", p, "at 100%, chat is summarized" if compacts(d) else "at 100%, type /compact", SOFT, None))
     b = battery()
     if b:
@@ -325,6 +324,8 @@ def ticker(width, step=None):
     return out + "\x1b[39m"
 
 def live(once=False):
+    if not once and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        sys.exit("The live meter needs a terminal. Print it once with:  ai-usage once")
     db = store()
     if not db.execute("select 1 from file limit 1").fetchone():
         print("\n  Adding up the last 8 days...", flush=True)
@@ -364,11 +365,29 @@ def live(once=False):
         sys.stdout.write("\x1b[?7h\x1b[?25h\x1b[?1049l")
         termios.tcsetattr(0, termios.TCSADRAIN, old)
 
+def whole(do, *a):
+    """Counts that got damaged are made again from the transcripts."""
+    try:
+        return do(*a)
+    except sqlite3.DatabaseError as e:
+        if type(e) is not sqlite3.DatabaseError:           # busy, or no room: nothing is damaged
+            raise
+        for end in ("", "-wal", "-shm", "-journal"):
+            if os.path.exists(STORE + "/usage.db" + end):
+                os.unlink(STORE + "/usage.db" + end)
+        return do(*a)
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "live"
     if mode == "statusline":
-        statusline()
+        try:
+            d = json.load(sys.stdin)
+        except ValueError:
+            d = {}
+        d = {k: v for k, v in d.items() if isinstance(v, (dict, str))} if isinstance(d, dict) else {}
+        d.update({k: {} for k in ("rate_limits", "context_window", "workspace") if not isinstance(d.get(k), dict)})
+        whole(statusline, d)
     elif mode in ("live", "once"):
-        live(mode == "once")
+        whole(live, mode == "once")
     else:
         print(__doc__.strip())

@@ -72,10 +72,10 @@ say "Commands and blocks"
 for f in "$SRC"/blocks/*; do put "$f" "$BLOCKS/$(basename "$f")"; done
 putpy "$SRC/bin/ai-usage" "$BIN/ai-usage"
 # Python, not sh: leet starts it as "python3 ~/.local/bin/notes".
-printf '#!%s\nimport os, sys\nos.execv("%s", ["%s", "%s/notes.py"] + sys.argv[1:])\n' "$PY" "$PY" "$PY" "$BLOCKS" > "$BIN/notes"
-for c in attach resume computers agents; do printf '#!/bin/sh\nexec %s %s/blocks.py %s "$@"\n' "$PY" "$BLOCKS" $c > "$BIN/$c"; done
-printf '#!/bin/sh\nexec %s %s/blocks.py git "$@"\n' "$PY" "$BLOCKS" > "$BIN/changes"
-chmod +x "$BIN"/{notes,attach,resume,computers,agents,changes,ai-usage}
+small() { local t; t=$(mktemp); cat > "$t"; chmod 755 "$t"; if [ -L "$BIN/$1" ]; then rm -f "$BIN/$1"; fi; put "$t" "$BIN/$1"; rm -f "$t"; }      # a link would send this into the file behind it
+printf '#!%s\nimport os, sys\nos.execv("%s", ["%s", "%s/notes.py"] + sys.argv[1:])\n' "$PY" "$PY" "$PY" "$BLOCKS" | small notes
+for c in attach resume computers agents; do printf '#!/bin/sh\nexec "%s" "%s/blocks.py" %s "$@"\n' "$PY" "$BLOCKS" $c | small $c; done
+printf '#!/bin/sh\nexec "%s" "%s/blocks.py" git "$@"\n' "$PY" "$BLOCKS" | small changes
 rc=$HOME/.bashrc; case "${SHELL:-}" in *zsh) rc=$HOME/.zshrc ;; esac
 line "$rc" 'export PATH="$HOME/.local/bin:$PATH"'
 
@@ -119,6 +119,10 @@ for p in sorted(glob.glob(ours + "/*.txt")):
     offered |= {f + " " + name(l) for l in base + more if l.strip() and l[0] != "#"}
 with open(known, "w", encoding="utf-8") as o: o.write("".join(l + "\n" for l in sorted(offered)))
 P
+  # leet update sends these to your other computers, whatever kind this one is
+  for f in "$SRC"/linux/*; do put "$f" "$CONF/linux/$(basename "$f")"; done
+  put "$SRC/linux/leet.bash" "$CONF/linux/bashrc-add"
+  for f in "$SRC"/mac/*.swift; do put "$f" "$CONF/closer/$(basename "$f")"; done
   if [ "$OS" = mac ]; then
     say "The Mac helper (wallpaper, close buttons, tab menu)"
     if have swiftc; then
@@ -149,6 +153,10 @@ P
     put "$SRC/linux/tmux.conf" "$CONF/tmux.conf"; put "$SRC/linux/halo-linux.glsl" "$CONF/halo-linux.glsl"; put "$SRC/linux/shader_now.py" "$CONF/shader_now.py"
     line "$HOME/.bashrc" '[ -f ~/.config/ghostty/leet.bash ] && . ~/.config/ghostty/leet.bash'
     put "$SRC/linux/leet.bash" "$CONF/leet.bash"
+    case "${SHELL:-}" in *zsh)                              # your terminals start with zsh: it opens Leet Terminal too
+      put "$SRC/linux/leet-start.zsh" "$CONF/leet-start.zsh"
+      line "$HOME/.zshrc" '[ -f ~/.config/ghostty/leet-start.zsh ] && . ~/.config/ghostty/leet-start.zsh' ;;
+    esac
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
     line "$CONF/config" "config-file = leet-linux.conf"
   fi
@@ -181,7 +189,7 @@ if [ "$OS" = linux ] && [ -n "$FULL" ] && [ -n "${WSL_DISTRO_NAME:-}" ]; then
   win=${LEET_WINDOWS:-$(cd /mnt/c 2>/dev/null && wslpath -u "$(/mnt/c/Windows/System32/cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')" 2>/dev/null || true)}      # LEET_WINDOWS: for tests
   if [ -d "$win" ]; then
     fonts=$win/Microsoft/Windows/Fonts
-    if ! ls "$fonts" /mnt/c/Windows/Fonts 2>/dev/null | grep -qi '^HackNerdFontMono-Regular'; then
+    if ! { ls "$fonts" 2>/dev/null || true; ls /mnt/c/Windows/Fonts 2>/dev/null || true; } | grep -i '^HackNerdFontMono-Regular' >/dev/null; then
       t=$(mktemp)
       if "$PY" - "$t" "$fonts" <<'P'
 import hashlib, os, sys, urllib.request, zipfile
@@ -202,20 +210,7 @@ P
     fi
     # Your own profiles may have a font with the icons already.
     if grep -qsE '"face": *"[^"]*(Nerd| NF)' "$win"/Packages/Microsoft.WindowsTerminal*/LocalState/settings.json && ! grep -qs '^icons ' "$CONF/leet-settings"; then echo "icons on" >> "$CONF/leet-settings"; fi
-    "$PY" - "$win/Microsoft/Windows Terminal/Fragments/LeetTerminal" "$WSL_DISTRO_NAME" "$CONF/theme-now.conf" <<'P' || warn "The Windows Terminal profile could not be written."
-import json, os, re, sys
-to, distro, theme = sys.argv[1:]
-s = open(theme).read()
-c = lambda k: "#" + re.search(rf"(?m)^{k} = #(\w{{6}})", s)[1]
-names = "black red green yellow blue purple cyan white".split()
-names += ["bright" + n.capitalize() for n in names]
-scheme = {"name": "Leet Terminal", "background": c("background"), "foreground": c("foreground"), "cursorColor": c("cursor-color"), "selectionBackground": c("selection-background")}
-scheme.update({names[int(i)]: "#" + v for i, v in re.findall(r"(?m)^palette = (\d+)=#(\w{6})", s) if int(i) < 16})
-profile = {"guid": "{5b1d1e57-1ee7-4c0d-9a51-7e2f0c1ee700}", "name": "Leet Terminal", "commandline": f'wsl.exe -d {distro} --cd ~ -- bash -lc "LEET_ICONS=1 ~/.local/bin/leet-shell || exec bash -l"',
-           "font": {"face": "Hack Nerd Font Mono", "size": 12}, "colorScheme": "Leet Terminal", "scrollbarState": "hidden", "padding": "8", "pathTranslationStyle": "wsl"}
-os.makedirs(to, exist_ok=True)
-json.dump({"profiles": [profile], "schemes": [scheme]}, open(to + "/leet-terminal.json", "w"), indent=2)
-P
+    "$PY" "$BLOCKS/windows.py" "$win/Microsoft/Windows Terminal/Fragments/LeetTerminal" "$WSL_DISTRO_NAME" || warn "The Windows Terminal profile could not be written."
   else warn "Windows' folder was not found, so there is no Windows Terminal profile. See docs/INSTALL.md."; fi
 fi
 
