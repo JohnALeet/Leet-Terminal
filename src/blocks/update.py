@@ -83,6 +83,7 @@ def tree(kind):
     else:
         for f in ("config.ghostty", "tmux.conf", "halo-linux.glsl", "shader_now.py"):
             add(".config/ghostty/" + f, G + "linux/" + f)
+        add(".config/ghostty/leet-keys-linux", G + "leet-keys-linux")
         for f, n in (("leet-shell", "leet-shell"), ("tools", "tools"), ("ghostty-leet", "ghostty-leet"), ("usage", "usage")):
             add(".local/bin/" + n, G + "linux/" + f, True)
     return t
@@ -112,7 +113,7 @@ def pictures(kind):
     P, out = G + "backgrounds/", {}
     if kind == "phone":
         return out
-    for pat in ("*.png", "*.txt", "*.py") + (("moving/*.webp",) if kind == "mac" else ("shader/*.glsl",)):
+    for pat in ("*.png", "*.jpg", "*.txt", "*.py") + (("moving/*.webp",) if kind == "mac" else ("shader/*.glsl",)):
         for p in glob.glob(P + pat):
             if os.path.basename(p) != "now.txt":
                 out[os.path.relpath(p, P)] = p
