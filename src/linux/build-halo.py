@@ -14,6 +14,7 @@ consts = consts.replace("const bool PANES = false;", "const bool PANES = true; "
 tools = cut("bool solid(", "// Is there a line between blocks")
 tools = r(tools, ("bool rule(float y, float h, float slack) {", "bool rule(float y, float h, float slack, float from, float to) {"),
           ("lineAt(iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.08 + 0.17 * float(i))", "lineAt(from + (to - from) * (0.08 + 0.17 * float(i))"),
+          ("lineAt(PAD + (iResolution.x - 2.0 * PAD) * (0.70 + 0.045 * float(i))", "lineAt(from + (to - from) * (0.70 + 0.045 * float(i))"),
           ("int lineNear(float y, float h, int a, int b) {", "int lineNear(float y, float h, int a, int b, float from, float to) {"), ("3.0 + float(i) * 0.5)) return i;", "3.0 + float(i) * 0.5, from, to)) return i;"))
 edge = """// Where the block with the cursor ends: at a line from top to bottom of the row, or at the window's edge.
 float edgeOf(float dir, float w, float top, float h) {

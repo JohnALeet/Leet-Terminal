@@ -26,7 +26,7 @@ const float DIMMEST = 0.45;   // how bright it stays at the faintest point; 1 = 
 const bool PANES = false;     // blocks drawn inside one terminal, with lines between them (tmux)
 const float ROW = 1.15;       // height of a row next to the cursor's (adjust-cell-height)
 const float PAD = 20.0;       // window-padding-x, in pixels
-const int MOST = 14;          // rows the box can grow to
+const int MOST = 30;          // rows the box can grow to
 
 float ink(vec2 p) {
     return clamp((texture(iChannel0, p / iResolution.xy).a - EMPTY) / (1.0 - EMPTY), 0.0, 1.0);
@@ -41,8 +41,11 @@ bool lineAt(float x, float y, float h, float slack) {
 }
 // Is this row a line across the screen, as above and below Claude's text box?
 bool rule(float y, float h, float slack) {
-    for (int i = 0; i < 5; i++)
-        if (!lineAt(iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.08 + 0.17 * float(i)), y, h, slack)) return false;
+    bool all = true;
+    for (int i = 0; i < 5 && all; i++) all = lineAt(iCurrentCursor.x + (iResolution.x - iCurrentCursor.x) * (0.08 + 0.17 * float(i)), y, h, slack);
+    if (all) return true;
+    // Something may be written over part of it: then its right end will do.
+    for (int i = 0; i < 6; i++) if (!lineAt(PAD + (iResolution.x - 2.0 * PAD) * (0.70 + 0.045 * float(i)), y, h, slack)) return false;
     return true;
 }
 // The nearest such line, from a to b rows below y (above, if h is negative). 0 = none.
