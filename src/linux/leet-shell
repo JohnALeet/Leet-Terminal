@@ -125,7 +125,7 @@ def keep_bar():
         if title == "widgets" and int(n) > 1 and int(wide) >= 40 and zoomed == "0" and now != "13":
             ask("resize-pane", "-t", p, "-x", "13")
 
-# Keys that only Ghostty's own settings know: Windows Terminal sends these codes for them.
+# Keys that Ghostty's settings (config.ghostty) don't have, or that only they have: a terminal sends these codes for them.
 def active():
     return ask("display-message", "-p", "-t", SESSION, "#{pane_id} #{pane_tty}").split()
 def run(*what):
@@ -149,6 +149,18 @@ def plain(d):
             d, rest[0] = d[:-k], d[-k:]
             break
     return SIGN.sub(lambda m: SIGNS[m[1]], d)
+
+NEWER = re.compile(rb"\x1b\[(?:27;(?P<m1>\d+);(?P<c1>\d+)~|(?P<c2>\d+)(?::\d*)*;(?P<m2>\d+)(?::1)?u)")
+def older(d):
+    """Alt and a letter, also as Ghostty writes it for programs that ask for exact keys, in the old way: Esc and the letter."""
+    m = NEWER.fullmatch(d)
+    if not m:
+        return d
+    code, held = int(m["c1"] or m["c2"]), int(m["m1"] or m["m2"]) - 1 & 7      # held: 1 Shift, 2 Alt, 4 Ctrl
+    if not held & 2 or not 32 < code < 127:
+        return d
+    c = chr(code).upper() if held & 1 else chr(code)
+    return b"\x1b" + (bytes([ord(c.upper()) & 31]) if held & 4 else c.encode())
 
 sizes, settling = {}, {}
 def refit():
@@ -275,7 +287,7 @@ pid, fd = pty.fork()
 if pid == 0:
     fcntl.ioctl(0, termios.TIOCSWINSZ, size)                # before tmux divides the window
     bar = ["sleep 0.3; exec bash", ";", "split-window", "-d", "-h", "-f", "-l", "13", f"/usr/bin/python3 {HOME}/.local/bin/leet _bar"]
-    os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "")] +
+    os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "1" if os.environ.get("GHOSTTY_RESOURCES_DIR") else "")] +
               (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []))
 
 resized = [False]
@@ -326,8 +338,9 @@ try:
             if not d:
                 break
             d = dropped(d)
-            if os.environ.get("WT_SESSION") and d in KEYS:
-                KEYS[d]()
+            key = older(d)
+            if key in KEYS and (os.environ.get("WT_SESSION") or key != b"\x1b]"):      # Ghostty has Alt ] itself; there this is the start of an answer
+                KEYS[key]()
                 continue
             if d[:1] == b"\x1b" and d[1:] in ALT:
                 d = b"\x1b[%d~" % ALT[d[1:]]

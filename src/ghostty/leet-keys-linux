@@ -28,7 +28,7 @@ alt+shift+w = - | Close the tab
 ctrl+shift+arrows = - | Go to the block on that side
 alt+g = - | Your other computers
 alt+j = - | Notes
-# In Windows Terminal
+# More
 alt+e = - | Split down
 alt+arrows = - | Go to the block on that side
 alt+r = toggle reload | Reload Leet Terminal; chats go on

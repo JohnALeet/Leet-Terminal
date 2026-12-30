@@ -25,7 +25,7 @@ Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/
 
 ## Linux
 
-1. Install [Ghostty](https://ghostty.org/docs/install/binary). Other terminals work too, with fewer looks.
+1. Install [Ghostty](https://ghostty.org/docs/install/binary). Leet Terminal is made for it. Other terminals work too, with fewer looks. Web pages in a block also need Chrome, Chromium, Brave or Edge.
 2. On Ubuntu or Debian:
 
    ```sh
@@ -40,7 +40,7 @@ Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/
 
 ## Windows
 
-Runs in Ubuntu, inside Windows.
+Runs in Ubuntu, inside Windows. For the full look, with wallpapers and web pages in blocks, install [Ghostty](https://ghostty.org/docs/install/binary) in that Ubuntu and start it with `ghostty`. Or use Windows Terminal, with plain colours:
 
 1. Right-click Start, choose **Terminal (Admin)**, type `wsl --install -d Ubuntu`, and restart if it asks.
 2. Open **Ubuntu** from the Start menu and run the commands under Linux, step 2.

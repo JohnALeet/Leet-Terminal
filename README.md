@@ -5,7 +5,7 @@
 ![Leet Terminal in the Steel theme: nine projects, the tools and the tool bar](docs/hero.jpg)
 
 A new terminal opens on your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
-It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal. No account, no tracking.
+It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. No account, no tracking.
 
 ## What it does
 
