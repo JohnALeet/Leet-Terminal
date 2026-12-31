@@ -421,7 +421,7 @@ def background(skip=0):
         shader = shader_now.make(picture, {**t.dressed(now, look)[0]["shader"], **t.embers(now, look), "FX": t.fx.code(t.chosen(now) or ["fire"]), **({"EMBERS": "0.0"} if calm else {})})
         if t.write(HOME + "/.config/ghostty/background.conf", f"# Written by leet.\nbackground-image = {BG_DIR}{name}\n"
                    f"background-image-opacity = {strength}\nbackground-image-fit = cover\n"
-                   f"custom-shader = {shader}\ncustom-shader-animation = {str(moves).lower()}\n") and shutil.which("pkill"):
+                   f"custom-shader = {shader}\ncustom-shader-animation = {str(moves).lower()}\n") and shutil.which("pkill") and not os.environ.get("LEET_CHECKING"):
             subprocess.run(["pkill", "-USR2", "-x", "ghostty"])
         if not t.shown() and IN_WINDOWS[:1] != [(name, strength)]:
             IN_WINDOWS[:] = [(name, strength), False]
