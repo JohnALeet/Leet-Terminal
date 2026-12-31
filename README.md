@@ -4,25 +4,26 @@
 
 ![Leet Terminal in the Steel theme: nine projects, the tools and the tool bar](docs/hero.jpg)
 
-A new terminal opens on your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
-It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. It also runs in Windows Terminal, with fewer looks. No account, no tracking.
+Open a terminal and see your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
+
+Works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. It also runs in Windows Terminal, with fewer looks. No account, no tracking.
 
 ## What it does
 
-- **Type `/` to see every command** and what it does. Keep typing to narrow the list, or run one straight away: `/theme steel`.
-- **Continue.** One click goes back into your last chat. Search every chat, or get back one that was cut off.
-- **Every AI agent in one place.** You hear when one needs you.
-- **A job queue.** Claude works through your list when your limit has room.
-- **See what an AI changed, and undo it.** `leet review` and `leet undo`.
-- **Files, git, notes and web pages** open beside your chat.
-- **Easy on the battery.** `leet fast on` cut graphics power from 1.4 W to 0.1 W on a MacBook Air M4.
+| | |
+| --- | --- |
+| **Never lose a chat** | Go on with your last one, search everything said in all of them, or get back one that was cut off, with the words you hadn't sent. `leet continue` · `leet search` · `leet recover` |
+| **See every AI agent** | All of them in one list. Reply, stop one, or go to the one that needs you. `leet agents` |
+| **Undo what an AI did** | See which files it changed, and put them back. `leet review` · `leet undo` |
+| **Queue up work** | Claude does your jobs one at a time, when your limit has room. `leet queue` |
+| **Work side by side** | Files, git, notes and web pages open next to your chat. |
+| **Find any command** | Type `/` at the prompt, and keep typing to narrow the list. |
 
 **[Every feature and its keys](docs/FEATURES.md)**
 
-## Themes
+## The Steel theme
 
-**Steel**, the newest, is what you start with: minimal, steel gray, dark or light (`leet theme steel light`).
-There are also Clean, Pixel and Leet. Try one for a minute with `leet theme try clean`.
+Minimal, steel gray, dark or light: `leet theme steel light`. Clean, Pixel and Leet are there too: `leet theme try clean` shows one for a minute.
 
 ![The Steel theme, light](docs/steel.jpg)
 
