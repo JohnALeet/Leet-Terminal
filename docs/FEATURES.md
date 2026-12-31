@@ -95,6 +95,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Change the shortcut keys (Mac) | Edit `~/.config/ghostty/leet-keys` |
 | On a phone: the menu says so when the computer it needs is asleep | Open Termux |
 | Shorter lists of tools and settings | `leet menu simple` |
+| Simple mode: an AI you start runs by itself, with nothing between you and it. No paperclip, select all, undo snapshots, alerts or unsent words back | `leet toggle simple` |
 | Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
 
 ## Keys on Linux and Windows
@@ -111,7 +112,7 @@ They work in every terminal, and can't be changed in a file yet. `Alt /` lists t
 | `Alt R`, `Ctrl Alt Y`, `Ctrl Alt R` | Reload, job queue, reading mode |
 | `Ctrl Alt ]`, `Ctrl Alt Q`, `Ctrl Alt K` | Next wallpaper, keep this one, next kind |
 
-An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper: unsent words come back, changes can be undone, and you hear when it needs you. `NO_WRAP=1 claude` starts it without.
+An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; if one of its extras fails, that extra is left out and your keys go on. Unsent words come back, changes can be undone, and you hear when it needs you. `NO_WRAP=1 claude` starts it without.
 
 ## Pictures
 

@@ -980,6 +980,7 @@ class Settings(Page):
                                  ("snapshots", "Remember files before each prompt", "So you can look at what an AI changed, and undo it. Kept 14 days on this computer only."),
                                  ("review-auto", "Open the review when an AI has changed files", "Otherwise Cmd Shift R opens it."),
                                  ("errors", "Marks on failed and slow commands", "Type why after a failed one and an AI explains it."),
+                                 ("simple", "Simple mode: nothing between you and an AI", "For AIs you start from now on. No paperclip, select all, snapshots for undo, alerts or unsent words back."),
                                  ("ticker", "The running line of keys", "Under the usage meter in Claude, and in the usage block.")):
             v = s.get(key, W.SWITCHES[key][1])
             group(name, about, [("On", (key, "on"), v == "on"), ("Off", (key, "off"), v != "on")])

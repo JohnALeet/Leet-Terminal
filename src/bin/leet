@@ -100,6 +100,7 @@ SWITCHES = {  # name in the settings: (in words, on at first?)
     "alerts": ("Alerts when an AI needs you", "on"), "ticker": ("The running line of keys", "on"), "context": ("Explaining cards in Claude", "on"),
     "prompt-buttons": ("Buttons under your last prompt", "on"), "tab-names": ("Project names on tabs", "on"), "snapshots": ("Remembering files before each prompt", "on"),
     "review-auto": ("Review opens by itself", "off"), "errors": ("Marks on failed and slow commands", "on"), "recent": ("Last chats in new terminals", "on"), "reading": ("Reading mode", "off"),
+    "simple": ("Simple mode, for AIs you start from now on", "off"),
 }
 def broken():
     """The first of our files that can't be read, so that a mistake in one never takes down what works now."""

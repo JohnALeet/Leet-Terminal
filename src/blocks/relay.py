@@ -1,0 +1,221 @@
+"""The one layer between you and an AI. It passes your keys to the program, and what the program draws to you.
+Nothing else belongs here. The extras (extras.py) are asked through a Guard: if one fails or hangs, your key
+goes on as you typed it, that part stays off, and `leet check` tells you."""
+import fcntl, os, pty, re, select, signal, struct, sys, termios, threading, time, traceback, tty
+
+FAULTS = os.path.expanduser("~/.cache/leet-blocks/faults")
+SUSPEND = (b"\x1a", b"\x1b[122;5u")                        # Ctrl Z
+FOCUS = re.compile(rb"\x1b\[[IO]")                         # you came to this terminal, or left it
+
+class Slow(BaseException):
+    """An extra took too long. Not an Exception, so that the extra can't catch it by accident."""
+
+class Guard:
+    def __init__(self, tries=1, limit=3):
+        self.tries, self.limit, self.bad, self.busy = tries, limit, {}, False      # a part is off after this many faults; seconds
+        signal.signal(signal.SIGALRM, self.late)
+        threading.excepthook = lambda a: self.fault("in the background", a.exc_value)     # else Python writes it over your screen
+
+    def late(self, *_):
+        if self.busy:
+            raise Slow(f"took over {self.limit} seconds")
+
+    def off(self, part):
+        return self.bad.get(part, 0) >= self.tries
+
+    def ask(self, part, f, *a, other=None):
+        """What f says, or `other` if it can't."""
+        if self.off(part):
+            return other
+        try:
+            self.busy = True
+            signal.setitimer(signal.ITIMER_REAL, self.limit)
+            return f(*a)
+        except (Exception, Slow) as e:
+            self.busy = False
+            self.fault(part, e)
+            return other
+        finally:
+            self.busy = False
+            signal.setitimer(signal.ITIMER_REAL, 0)
+
+    def fault(self, part, e):
+        self.bad[part] = self.bad.get(part, 0) + 1
+        try:
+            at = traceback.extract_tb(e.__traceback__)[-1:]
+            where = f"{os.path.basename(at[0].filename)} line {at[0].lineno}" if at else "?"
+            with open(FAULTS, "a") as f:                   # where and what kind; never what you typed
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t{part}\t{type(e).__name__} in {where}\n")
+        except OSError:
+            pass
+
+def unfinished(d):
+    """Where a code starts that this output breaks off in the middle of (a picture is one long code), or -1."""
+    at = max(d.rfind(b"\x1b" + c) for c in (b"_", b"P", b"^", b"X", b"]"))
+    if at >= 0 and not re.search(rb"\x1b\\|\x07" if d[at + 1:at + 2] == b"]" else rb"\x1b\\", d[at + 2:]):
+        return at
+    at = d.rfind(b"\x1b", max(0, len(d) - 64))
+    if at >= 0 and not re.match(rb"\x1b(\[[\d;:?<>=]*[ -/]*[@-~]|[^\[])", d[at:]):
+        return at
+    for k in (1, 2, 3):                                    # a letter of several bytes
+        c = d[-k] if len(d) >= k else 0
+        if c >= 0xc0:
+            return len(d) - k if k < (2 if c < 0xe0 else 3 if c < 0xf0 else 4) else -1
+        if c < 0x80:
+            break
+    return -1
+
+class Relay:
+    def __init__(self, command, to="", host=""):
+        self.command, self.to, self.host = command, to, host
+        self.modes, self.wait, self.left = {}, b"", b""    # what the program switched on; keys still to pass on; what an extra has not dealt with yet
+        self.open, self.held = b"", b""                    # the unfinished code at the end of the program's output; what we want to say after it
+        self.guard, self.extras = Guard(), None
+
+    def write(self, d):
+        while d:
+            d = d[os.write(1, d):]
+
+    def out(self, d):
+        """Something of ours. In the middle of one of the program's codes it would break that code: then it waits."""
+        if self.open:
+            self.held += d
+        else:
+            self.write(d)
+
+    def send(self, d):
+        """Keys, to the program."""
+        while d:
+            d = d[os.write(self.fd, d):]
+
+    def size(self, *_):
+        s = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
+        self.h, self.w = struct.unpack("HHHH", s)[:2]
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, s)
+
+    def load(self):
+        import extras
+        self.extras = extras.Extras(self)
+
+    def ask(self, part, name, *a, other=None):
+        """One of the extras: `box` is all about the text box, `watch` is names, alerts, snapshots and recovery."""
+        if not self.extras or self.guard.off(part):
+            return other
+        said = self.guard.ask(part, lambda: getattr(self.extras, name)(*a), other=other)
+        if part == "watch" and self.guard.off(part):       # it can't follow this chat any more: then the lists shouldn't show an old state
+            self.guard.ask("leave", self.extras.leave)
+        return said
+
+    def drawn(self, d):
+        """What the program draws."""
+        for m in re.finditer(rb"\x1b\[\?([\d;]+)([hl])", d):
+            for n in m[1].split(b";"):
+                if n and int(n) not in (2026, 6):
+                    self.modes[int(n)] = m[2] == b"h"
+        d = self.ask("watch", "filter", d, other=d)
+        self.write(d)
+        t = self.open + d
+        at = unfinished(t)
+        self.open = b"" if at < 0 else t[at:] if len(t) - at < 200 else t[at:at + 2] + t[-1:]
+        if self.held and not self.open:
+            mine, self.held = self.held, b""
+            self.write(mine)
+        if b"\x1b[?1004l" in d:
+            self.out(b"\x1b[?1004h")
+        self.ask("box", "drawn", d)
+
+    def typed(self, d):
+        """What you typed."""
+        self.ask("watch", "heard", d)
+        if not self.modes.get(1004):                       # the program didn't ask when you come and go
+            d = FOCUS.sub(b"", d)
+        if not d:
+            return
+        self.left = d
+        now = self.ask("box", "typed", d)
+        d = self.left if now is None else now
+        if d in SUSPEND and not self.to and not self.host:
+            self.suspend()
+        else:
+            self.send(d)
+
+    def suspend(self):
+        """Ctrl Z: step aside for the shell; fg comes back."""
+        self.out(b"\x1b[?1004l\x1b[<u" + b"".join(b"\x1b[?%dl" % m for m, on in self.modes.items() if on and m not in (7, 25)) + b"\x1b[?25h\r\n")
+        termios.tcsetattr(0, termios.TCSADRAIN, self.old)
+        os.kill(os.getpid(), signal.SIGSTOP)
+        tty.setraw(0)
+        self.out(b"".join(b"\x1b[?%d%s" % (m, b"h" if on else b"l") for m, on in self.modes.items()) + b"\x1b[?1004h\x1b[>1u")
+        s = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)   # a change of size makes it draw everything again
+        h, w, x, y = struct.unpack("HHHH", s)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", h, max(1, w - 1), x, y))
+        time.sleep(0.1)
+        self.size()
+
+    def cut(self, n, _):
+        """The window was closed, or the computer is shutting down."""
+        self.ask("end", "ended", False)
+        try:
+            os.kill(self.pid, n)
+        except OSError:
+            pass
+        sys.exit(128 + n)
+
+    def run(self):
+        size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
+        self.old = termios.tcgetattr(0)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            fcntl.ioctl(0, termios.TIOCSWINSZ, size)
+            termios.tcsetattr(0, termios.TCSANOW, self.old)
+            os.environ["LEET_WRAP"] = f"{os.getppid()} {os.ttyname(0)}"
+            try:
+                os.execvp(self.command[0], self.command)
+            except OSError as e:
+                print(f"{self.command[0]}: {e.strerror}")
+                os._exit(127)
+        self.size()
+        signal.signal(signal.SIGWINCH, self.size)
+        for s in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(s, self.cut)
+        tty.setraw(0)
+        self.guard.ask("start", self.load)
+        self.out(b"\x1b[?1004h")                           # tell us when you come and go
+        try:
+            while True:
+                self.ask("watch", "tick")
+                rest = self.ask("box", "rest", other=1)
+                also = [self.extras.clicks] if self.extras and self.extras.clicks is not None and not self.guard.off("box") else []
+                ready = select.select([0, self.fd] + also, [], [], 0 if self.wait else rest)[0]
+                if not ready and not self.wait:
+                    self.ask("box", "quiet")
+                    continue
+                if also and also[0] in ready:
+                    self.ask("box", "clicked")
+                if self.fd in ready:
+                    try:
+                        d = os.read(self.fd, 65536)
+                    except OSError:
+                        break
+                    if not d:
+                        break
+                    self.drawn(d)
+                if 0 in ready or self.wait:
+                    d, self.wait = self.wait, b""
+                    if 0 in ready:
+                        d += os.read(0, 65536)
+                        if not d:
+                            break
+                    while b"\x1b[200~" in d and b"\x1b[201~" not in d.rsplit(b"\x1b[200~", 1)[1] and select.select([0], [], [], 1)[0]:
+                        d += os.read(0, 65536)             # the rest of a long paste
+                    self.typed(d)
+        finally:
+            if self.open:                                  # it stopped halfway: close that code
+                self.open = b""
+                self.write(b"\x1b\\")
+            self.out(b"\x1b[?1004l")
+            self.ask("leave", "leave")
+            termios.tcsetattr(0, termios.TCSADRAIN, self.old)
+        code = os.waitpid(self.pid, 0)[1]
+        self.ask("end", "ended", os.WIFEXITED(code) and os.WEXITSTATUS(code) in (0, 1, 130))
+        return os.WEXITSTATUS(code) if os.WIFEXITED(code) else 128 + os.WTERMSIG(code)

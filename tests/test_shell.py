@@ -84,6 +84,26 @@ class Shell(unittest.TestCase):
             said = probe.check_shell(common.SHELL, common.TOOLS, h.at + "/tmux.conf")
         self.assertTrue([x for x in said if "widgets" in x], said)
 
+    def test_broken_extras(self):
+        """The buttons, Cmd A and what it does once a second all fail: the window stays, and keys arrive."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            p = h.at + "/.local/bin/leet-shell"
+            with open(p) as f:
+                words = f.read()
+            bad = "def bad(*a): raise KeyError\non_mouse = keep_bar = refit = colours = dropped = bad\nkeep_bar.__name__ = 'keep_bar'\n"
+            with open(p, "w") as f:
+                f.write(words.replace('if __name__ == "__main__":', bad + 'if __name__ == "__main__":'))
+            t = probe.shell(h)
+            try:
+                t.send(b"exec %s far.py got\r" % probe.PY.encode())
+                self.assertTrue(t.until(lambda: h.read("got"), 5))
+                probe.click(t, 5, 5)
+                self.assertEqual(probe.press(t, h, probe.KEYS), [])
+                self.assertIsNone(t.p.poll())
+                self.assertIn(b"KeyError", h.read(".cache/leet-blocks/faults"))
+            finally:
+                t.close()
+
     def test_closed_window(self):
         """The window goes away: tmux must not stay behind."""
         with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:

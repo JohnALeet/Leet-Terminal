@@ -217,4 +217,5 @@ def layers():
     if e.get("SSH_CONNECTION"): out.append("ssh")
     if e.get("WSL_DISTRO_NAME"): out.append("WSL")
     if e.get("TMUX"): out += ["leet-shell", "tmux"] if "/leet," in e["TMUX"] else ["tmux"]
-    return out + ["wrap.py", "the AI"]
+    import wrap
+    return out + ["the AI"] if wrap.simple() else out + ["relay.py", "the AI"]

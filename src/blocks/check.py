@@ -342,6 +342,11 @@ def layers(o):
             yield BAD, f"The fault is in {name}: " + "; ".join(wrong)[:300], "Until it is mended:  NO_WRAP=1 claude   starts Claude without that layer" if name == "wrap.py" else "Until it is mended:  LEET_PLAIN=1 bash   gives a shell without that layer"
         else:
             yield OK, f"Keys and drawing pass through {name} unchanged" + (", and its buttons work" if name != "wrap.py" else ""), ""
+    week = time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))
+    faults = [l.split("\t") for l in read(C + "faults").strip().split("\n") if l.count("\t") == 2 and l[:10] >= week]
+    if faults:
+        when, part, what = faults[-1]
+        yield WARN, f"{len(faults)} time{'s' * (len(faults) > 1)} in the last 7 days an extra failed and was left out; your keys went on. The last: {part}, {what}, {when}", "Show Claude this line. To do without the extras in an AI: leet toggle simple"
     missed = read(C + "box-unread").strip().split("\n")
     if len(missed) >= 3:
         yield WARN, f"The words in Claude's text box could not be read {len(missed)} times in a row, last on {missed[-1]}. An update of Claude may draw it in a new way", "Your chats go on, but recover and undo won't show those words. Show Claude this line"

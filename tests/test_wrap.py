@@ -1,6 +1,6 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
-import json, os, random, re, signal, time, unittest
-import common, probe, wrap
+import json, os, random, re, shutil, time, unittest
+import common, extras, probe, relay
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
 QUIET = "snapshots off\ntab-names off\nalerts off\n"
@@ -10,23 +10,23 @@ class Whole(unittest.TestCase):
     """Half a code must never be taken for a whole one: ours would land in the middle of it."""
     def test_every_cut(self):
         for code in (b"\x1b[31m", b"\x1b[?2026h", b"\x1b]2;name\x07", b"\x1b]8;;http://a\x1b\\", b"\x1b_Gf=32;AAAA\x1b\\", b"\x1bPq#0\x1b\\", "é".encode(), "你".encode(), "🙂".encode()):
-            self.assertEqual(wrap.unfinished(b"words" + code), -1, code)
+            self.assertEqual(relay.unfinished(b"words" + code), -1, code)
             for k in range(1, len(code)):
-                self.assertEqual(wrap.unfinished(b"words" + code[:k]), 5, (code, k))
+                self.assertEqual(relay.unfinished(b"words" + code[:k]), 5, (code, k))
     def test_words(self):
-        self.assertEqual(wrap.unfinished(b"plain words"), -1)
-        self.assertEqual(wrap.unfinished(b""), -1)
+        self.assertEqual(relay.unfinished(b"plain words"), -1)
+        self.assertEqual(relay.unfinished(b""), -1)
 
 class Dropped(unittest.TestCase):
     def test_files(self):
         with probe.Home() as h:
             h.put("a b.txt", ""); h.put("c.txt", "")
             a, c = h.at + "/a b.txt", h.at + "/c.txt"
-            self.assertEqual(wrap.dropped(a), [a])
-            self.assertEqual(wrap.dropped(wrap.written([a, c])), [a, c])
-            self.assertEqual(wrap.dropped("file://" + a.replace(" ", "%20")), [a])
+            self.assertEqual(extras.dropped(a), [a])
+            self.assertEqual(extras.dropped(extras.written([a, c])), [a, c])
+            self.assertEqual(extras.dropped("file://" + a.replace(" ", "%20")), [a])
             for words in ("", "hello", "/no/such/file", "/", c + " and words", "it's"):
-                self.assertIsNone(wrap.dropped(words), words)
+                self.assertIsNone(extras.dropped(words), words)
 
 class Keys(unittest.TestCase):
     def test_all_arrive(self):
@@ -140,6 +140,66 @@ class Unread(unittest.TestCase):
                     self.assertEqual(bool(h.read(".cache/leet-blocks/box-unread")), told)
                 finally:
                     t.close()
+
+class Broken(unittest.TestCase):
+    """The extras may fail, hang or be missing. Keys and drawing go on."""
+    KEYS = (b"a", b"\x1b[A", b"words", b"\x1b[<0;3;3M", b"\x1b[<0;3;3m", b"\r", b"more", "é你".encode(), b"\x03")
+    def broken(self, damage, keys=KEYS, file="extras.py", settings=QUIET, lost=b"", wait=3, page=b"the page"):
+        """wrap.py with this added to one of its files. Returns the notes about it and what was drawn."""
+        with probe.Home(settings=settings) as h:
+            shutil.copytree(probe.BLOCKS, h.at + "/blocks")
+            with open(h.at + "/blocks/" + file, "a") as f:
+                f.write("\n" + damage + "\n")
+            h.put("say", json.dumps([page.hex()]))
+            t = probe.Terminal([probe.PY, h.at + "/blocks/wrap.py", probe.PY, h.at + "/far.py", h.at + "/got", h.at + "/say"], h.env, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: h.read("got") and page in t.got), t.got[-300:])
+                for k in keys:
+                    t.send(k); t.read(0.08)
+                want = b"@" + b"".join(keys).replace(lost, b"") if lost else b"@" + b"".join(keys)
+                t.until(lambda: len(h.read("got")) >= len(want), wait)
+                "Extras.quiet" in damage and t.read(1.5)       # that one is only asked when nothing happens
+                self.assertEqual(h.read("got"), want)
+                self.assertNotIn(b"Traceback", t.got)
+                t.send(b"\x04")
+                self.assertTrue(t.until(lambda: t.p.poll() is not None)); self.assertEqual(t.p.returncode, 7)
+                return h.read(".cache/leet-blocks/faults").decode(), t.got
+            finally:
+                t.close()
+
+    def one(self, name):
+        notes, _ = self.broken(f"def bad(*a): raise KeyError('secret')\nExtras.{name} = bad")
+        self.assertIn("KeyError", notes); self.assertNotIn("secret", notes)
+        self.assertEqual(len(notes.splitlines()), 1, notes)              # off after the first time
+    def test_cannot_load(self):
+        self.assertIn("start", self.broken("this is not Python")[0])
+        self.assertIn("start", self.broken("import no_such_file")[0])
+    def test_the_core_itself_is_damaged(self):
+        self.broken("this is not Python", file="relay.py")
+    def test_hangs(self):
+        notes, _ = self.broken("def bad(*a):\n    while True:\n        try: time.sleep(9)\n        except Exception: pass\nExtras.typed = bad", wait=8)
+        self.assertIn("Slow", notes)
+    def test_halfway(self):
+        """It fails after it passed on some of the keys: none may come twice, none may be lost."""
+        notes, _ = self.broken("def bad(*a): raise ValueError\nExtras.select_all = bad", keys=(b"before\x1b[9005~after", b"x"), lost=b"\x1b[9005~")
+        self.assertIn("ValueError", notes)
+    def test_in_the_background(self):
+        notes, _ = self.broken("def bad(*a): raise OSError\ndef typed(self, d):\n    threading.Thread(target=bad).start()\n    return d\nExtras.typed = typed")
+        self.assertIn("background", notes)
+
+for _n in ("rest", "quiet", "drawn", "tick", "filter", "heard", "typed", "leave", "ended"):
+    setattr(Broken, "test_" + _n, lambda self, n=_n: self.one(n))
+
+class Simple(unittest.TestCase):
+    def test_nothing_between(self):
+        with probe.Home(settings=QUIET + "simple on\n") as h:
+            h.put("who.py", "import os\nprint('parent', os.getppid(), flush=True)\nos.read(0, 1)\n")
+            t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, h.at + "/who.py"], h.env, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: b"parent" in t.got))
+                self.assertEqual(t.got.split(), [b"parent", b"%d" % os.getpid()])      # nothing added, and no program of ours in between
+            finally:
+                t.close()
 
 class Life(unittest.TestCase):
     def test_exit_code(self):

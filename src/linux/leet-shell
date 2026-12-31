@@ -363,8 +363,12 @@ def main():
     tty.setraw(0)
     held = b""
     sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-    from textbox import InTmux
-    select_all = InTmux(ask, SESSION, lambda d: write_all(1, d))   # Cmd A, Alt A
+    from relay import Guard
+    guard = Guard(3, 5)                                        # an extra that fails never takes your keys or the window with it (relay.py)
+    def cmd_a():
+        from textbox import InTmux
+        return InTmux(ask, SESSION, lambda d: write_all(1, d))
+    select_all = guard.ask("select all", cmd_a)                # Cmd A, Alt A
     try:
         write_all(1, b"\x1b[?1003h\x1b[?1006h" + b"\x1b[?1036h" * bool(os.environ.get("XTERM_VERSION")))      # xterm: Alt B as Esc b, not as a letter with an accent
         checked, locked = 0, bool(re.search(r"(?m)^place-.* locked$", settings_text()))
@@ -374,11 +378,10 @@ def main():
                 if resized[0]:
                     time.sleep(0.05)                           # until tmux has it too
                 checked, resized[0] = time.time(), False
-                if locked and active():                        # the blocks you locked in place; new tabs get them from tmux.conf
-                    locked = run("_start")
-                keep_bar()
-                colours()
-                refit()
+                if locked and guard.ask("locked blocks", active):      # the blocks you locked in place; new tabs get them from tmux.conf
+                    locked = guard.ask("locked blocks", run, "_start")
+                for part in (keep_bar, colours, refit):
+                    guard.ask(part.__name__, part)
             if fd in ready:
                 try:
                     d = os.read(fd, 65536)
@@ -392,17 +395,18 @@ def main():
                 d = os.read(0, 65536)
                 if not d:
                     break
-                d = dropped(d)
-                key = older(d)
+                d = guard.ask("dropped files", dropped, d, other=d)
+                key = guard.ask("keys", older, d, other=d)
                 if key in KEYS and (not GHOSTTY or key != b"\x1b]"):      # Ghostty has Alt ] itself; there this is the start of an answer
-                    KEYS[key]()
+                    guard.ask("key actions", KEYS[key])
                     continue
                 if d[:1] == b"\x1b" and d[1:] in ALT:
                     d = b"\x1b[%d~" % ALT[d[1:]]
-                d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)
+                d = MOUSE.sub(lambda m: b"" if guard.ask("clicks", on_mouse, m) else m[0], held + d)
                 part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
                 held = part[0] if part else b""
-                write_all(fd, select_all.keys(d[:len(d) - len(held)]))
+                d = d[:len(d) - len(held)]
+                write_all(fd, guard.ask("select all", select_all.keys, d, other=d) if select_all else d)
             elif held and not ready:
                 write_all(fd, held)
                 held = b""

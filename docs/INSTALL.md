@@ -149,12 +149,12 @@ The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Wi
 | Tool bar or blocks missing in VS Code | Type `leet-shell` |
 | "Skipped: install Apple's command line tools" | `xcode-select --install`, then `./install.sh` again |
 | Slow, warm, or a short battery life | `leet fast on`, or `leet fast max` |
-| Keys or clicks go wrong and you can't tell why | `leet check` tries each layer by itself and names the faulty one. To leave one out: `NO_WRAP=1 claude`, or on Linux and Windows `LEET_PLAIN=1 bash` |
+| Keys or clicks go wrong and you can't tell why | `leet check` tries each layer by itself and names the faulty one. To leave one out: `leet toggle simple` for AIs, or once `NO_WRAP=1 claude`, or on Linux and Windows `LEET_PLAIN=1 bash` |
 | *Edit* and *Delete* in Claude | They change the conversation, not your files |
 
 ## Changing the code
 
 `python3 tests/run.py` tests the parts that every key passes through, in pretend terminals with home folders of their own. Run it before and after a change.
-`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar), `wrap.py` (what an AI runs in), `probe.py` (tries the layers).
+`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar), `wrap.py` (starts an AI), `relay.py` (passes its keys on, and nothing else), `extras.py` (everything around it), `probe.py` (tries the layers).
 
 Back to the [README](../README.md).
