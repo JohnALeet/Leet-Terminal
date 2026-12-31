@@ -188,6 +188,10 @@ def picture():
     except (OSError, IndexError):
         return ""
 
+def offered(s):
+    """The effects of the theme in use: a short list in pixel, all of them in the others."""
+    return fx.PIXEL if choose(s).startswith("pixel") else list(fx.ALL)
+
 def fitting(name):
     """The effects that suit a picture: effects.txt says what kind of place it is, effects.SUIT what goes with that."""
     try:
@@ -207,11 +211,13 @@ def chosen(s):
         return []
     if want in ("auto", "-") and choose(s).startswith("steel"):
         return [e for e in [box(s)[2]] if e]
-    if want in fx.ALL:
+    have = offered(s)
+    if want in have:
         return [want]
     import random
     name = picture()
-    pool = list(dict.fromkeys(fx.ALL if want == "surprise" else fitting(name) if want in ("auto", "-") else [n for n in fx.ALL if fx.ALL[n][3].lower().replace(" ", "-") == want] or ["fire"]))
+    group = [n for n in have if fx.ALL[n][3].lower().replace(" ", "-") == want]      # none: what you chose isn't in this theme, so what suits
+    pool = list(dict.fromkeys(have if want == "surprise" else group or [n for n in fitting(name) if n in have] or ["fire"]))
     try:
         turn = os.stat(DIR + "backgrounds/now.txt").st_mtime_ns // 10 ** 9     # another choice each time the picture changes
     except OSError:
@@ -359,7 +365,7 @@ def apply(save):
     if sys.platform == "linux":                             # the lines between the blocks; leet-shell has tmux read it
         write(DIR + "theme-tmux.conf", f"# Written by: leet theme ({look}).\nset -g pane-border-style \"fg=#{L['line']}\"\nset -g pane-active-border-style \"fg=#{L['accent']}\"\n"
               f"set -g status-style \"bg=#{L['back']},fg=#{L['text']}\"\nset -g window-status-current-format \"#[bg=#{L['accent']},fg=#{L['ink']},bold] #{{=24:#{{E:@tabname}}}} \"\n")
-    if new and sys.platform == "darwin":
+    if new and sys.platform == "darwin" and not os.environ.get("LEET_CHECKING"):
         subprocess.run(["/usr/bin/osascript", "-e", 'if application id "com.mitchellh.ghostty" is running then tell application id "com.mitchellh.ghostty" to perform action "reload_config" on focused terminal of selected tab of front window'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return look

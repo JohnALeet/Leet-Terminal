@@ -3,7 +3,7 @@
   leet check            test every button, key, page, wallpaper and computer: about 20 seconds
   leet check --quick    only this computer, without the slow parts
   leet check --fix      also mend what is safe to mend: links, file rights, the helper, and a setting that Leet can't start with
-Nothing is opened, typed or changed by a check. Pages are drawn in a closed box: no network, no writing, no AI."""
+Nothing of yours is opened, typed or changed by a check. Pages are drawn in a closed box: no network, no writing, no AI."""
 import ast, glob, json, os, plistlib, re, shlex, shutil, stat, struct, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -47,7 +47,7 @@ def program():
     m = module_from_spec(spec)
     spec.loader.exec_module(m)
     names = {}
-    for f in [n for n in ast.parse(read(BIN + "leet")).body if isinstance(n, ast.FunctionDef) and n.name in ("main", "toggle", "glow")]:
+    for f in [n for p in (BIN + "leet", B + "looks.py") for n in ast.parse(read(p)).body if isinstance(n, ast.FunctionDef) and n.name in ("main", "toggle", "glow")]:
         got = names.setdefault(f.name, set())
         for c in ast.walk(f):
             if isinstance(c, ast.Compare) and isinstance(c.left, ast.Name) and c.left.id in ("cmd", "what", "way"):
@@ -327,6 +327,41 @@ def linux(o):
     if not bad:
         yield OK, "tmux, leet-shell and the start line are in order" + (f" ({mended} mended)" if mended else ""), ""
 
+def layers(o):
+    """What a key goes through on its way to the AI. Each layer is tried by itself, so that you know which one to blame."""
+    import probe
+    yield OK, "A key goes through " + ", ".join(probe.layers()), ""
+    bad = []
+    for name, test in [("wrap.py", probe.check_wrap)] + [("leet-shell or tmux", lambda: probe.check_shell(BIN + "leet-shell", BIN + "tools", G + "tmux.conf"))] * (not MAC and not o["quick"] and "com.termux" not in HOME and bool(shutil.which("tmux"))):
+        try:
+            wrong = test()
+        except OSError as e:
+            wrong = [str(e)]
+        bad += wrong
+        if wrong:
+            yield BAD, f"The fault is in {name}: " + "; ".join(wrong)[:300], "Until it is mended:  NO_WRAP=1 claude   starts Claude without that layer" if name == "wrap.py" else "Until it is mended:  LEET_PLAIN=1 bash   gives a shell without that layer"
+        else:
+            yield OK, f"Keys and drawing pass through {name} unchanged" + (", and its buttons work" if name != "wrap.py" else ""), ""
+    missed = read(C + "box-unread").strip().split("\n")
+    if len(missed) >= 3:
+        yield WARN, f"The words in Claude's text box could not be read {len(missed)} times in a row, last on {missed[-1]}. An update of Claude may draw it in a new way", "Your chats go on, but recover and undo won't show those words. Show Claude this line"
+    if o["quick"]:
+        return
+    now = {n: re.sub(r"^\D*", "", said.split("\n")[0]).split(" ")[0] for n, code, said in ((n, *run(p, *a, wait=8)) for n, p, a in (("tmux", shutil.which("tmux"), ("-V",)), ("Claude", shutil.which("claude"), ("--version",))) if p) if not code}
+    try:
+        was = json.loads(read(C + "versions.json") or "{}")
+    except ValueError:
+        was = {}
+    new = [f"{n} went from {was[n]} to {v}" for n, v in now.items() if was.get(n, v) != v]
+    if new and not bad:
+        yield OK, " and ".join(new) + " since the last check, and everything above still works with it", ""
+    elif new:
+        yield WARN, " and ".join(new) + " since the last check that went well: that is the likely cause", "Show Claude this line"
+    if not bad and now != was:                             # only a check that went well is remembered
+        os.makedirs(C, exist_ok=True)
+        with open(C + "versions.json", "w") as f:
+            json.dump(now, f)
+
 def ghostty(o):
     if not MAC and not shutil.which(GHOSTTY):               # Windows Terminal or another one: Ghostty isn't needed
         return
@@ -426,7 +461,7 @@ def settings(o):
     import themes, widgets
     onoff, last, bad, crash = {"on", "off"}, {}, 0, []
     allowed = {**{k: onoff for k in L.SWITCHES}, "start": onoff, "fast": onoff | {"battery", "never"}, "fast-auto": {"off", "battery", "never"}, "fast-ask": onoff, "saver": onoff, "motion": onoff, "tabs": onoff, "tab-buttons": onoff, "context-ai": onoff, "quick-shell": onoff, "fast-now": onoff, "menu": {"simple", "full"},
-               "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES + L.TONES), "box-theme": {"auto", *themes.BOXES}, "box-shape": {"auto", *themes.SHAPES}, "textbox-effect": set(L.all_effects()), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"},
+               "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES + L.TONES), "box-theme": {"auto", *themes.BOXES}, "box-shape": {"auto", *themes.SHAPES}, "textbox-effect": set(L.all_effects(True)), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"},
                **{key: set(names) | {"auto", "surprise"} | (set(widgets.FILLS) | {"none"} if what == "effect" else set()) for what, (key, names) in widgets.WHAT.items()}}
     number = {"recent-count": (5, 10), "wallpaper-every": (1, 10080), "glow": (0, 130)}
     for l in read(G + "leet-settings").split("\n"):
@@ -653,7 +688,7 @@ def tests(o):
     elif d:
         yield OK, "The finish check is on for " + few(map(os.path.basename, d)), ""
 
-CHECKS = (("Search", search), ("Tests", tests), ("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Linux", linux), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
+CHECKS = (("Layers", layers), ("Search", search), ("Tests", tests), ("Buttons", menu), ("Keys", keys), ("Pages", pages), ("Programs", links), ("Scripts", scripts), ("Linux", linux), ("Ghostty", ghostty), ("Helper", helper), ("Clicks", clicks), ("Paperclip", arrow),
           ("Settings", settings), ("Wallpapers", wallpapers), ("AIs", ais), ("Notes", notes), ("Recover", journals), ("Computers", others))
 
 def check(quick=False, fix=False, tell=lambda name: None):

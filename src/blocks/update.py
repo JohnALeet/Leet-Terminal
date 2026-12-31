@@ -123,8 +123,6 @@ def body(there, here, facts):
     except UnicodeDecodeError:
         return b
     s = s.replace(HOME + "/", facts["home"] + "/")
-    if facts["kind"] == "mac" and not facts.get("brew") and there == ".local/bin/leet":
-        s = s.replace("/opt/homebrew/bin/", facts["home"] + "/.local/bin/")
     return s.encode()
 
 def version():

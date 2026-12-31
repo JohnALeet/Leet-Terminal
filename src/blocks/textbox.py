@@ -121,6 +121,15 @@ def find(rows, y):
         return []
     return [(r, x, "".join(c for c, _ in cells)) for r, x, cells in out]
 
+def found_box(rows, y, h):
+    """find(), or if a program keeps the cursor elsewhere, the lowest box on the screen."""
+    found = find(rows, y)
+    line = lambda r: "".join(c or "" for c, _ in rows[r])
+    for r in range(len(rows) - 1, max(0, len(rows) - h), -1) if not found else ():
+        if re.match(r"\s*[│┃]?\s*❯[ \u00a0]", line(r)) and RULE.match(line(r - 1)):
+            return find(rows, r)
+    return found
+
 def area(rows, y):
     """(first row, last row, last row of what lies above it) of the box or command line the cursor (row y) is in."""
     line = lambda r: "".join(c or "" for c, _ in rows[r])
@@ -251,13 +260,7 @@ class InTmux:
             return
         s = Screen(int(w) + 1, int(h) + 1)
         s.feed("\r\n".join(self.ask("capture-pane", "-e", "-p", "-t", pane).split("\n")[:int(h)]))
-        found = find(s.rows, int(y))
-        if not found:
-            for r in range(min(len(s.rows), int(h)) - 1, 0, -1):
-                t = "".join(c for c, _ in s.rows[r])
-                if re.match(r"\s*[│┃]?\s*❯[ \u00a0]", t) and RULE.match("".join(c for c, _ in s.rows[r - 1])):
-                    found = find(s.rows, r)
-                    break
+        found = found_box(s.rows, int(y), int(h))
         if found:
             self.sel = (found, -int(top), int(left))
             copy = base64.b64encode(joined(found, int(w)).encode()).decode()

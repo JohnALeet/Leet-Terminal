@@ -58,7 +58,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Attach files, folders, screenshots, the clipboard or a note | The paperclip, `Cmd U`, or drag and drop |
 | Select only what you are typing | `Cmd A` |
 | Select everything else (Mac) | Click above the box, then `Cmd A` |
-| 229 moving effects, matched to the wallpaper (in Ghostty) | `leet textbox effect NAME`, `surprise` or `none` |
+| 229 moving effects, matched to the wallpaper; the Pixel theme keeps to its best 54 (in Ghostty) | `leet textbox effect NAME`, `surprise` or `none` |
 | Steel only: 13 ready text boxes, or mix a shape and colours yourself | `leet box lamplight`, `leet box shape bevel`, `leet box colour brass`; `Cmd Opt E` for the next |
 | Dimmer or brighter effects | `leet glow down`, `leet glow up`; on a Mac also `Cmd Opt -`, `Cmd Opt =` |
 
@@ -86,7 +86,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 
 | Feature | How |
 | --- | --- |
-| Test every button, key, page and computer | `leet check` |
+| Test every button, key, page and computer. After an update of tmux or Claude it also says which layer broke | `leet check` |
 | Every command, with what it does; type on to narrow the list. Works with more words too: `/box lamplight` | `/` at the prompt |
 | Show 5 to 10 projects in a new terminal; 9 at first | `leet recent 9` |
 | Reload the theme, text box, buttons, bar and menus. Chats and programs go on | `Cmd R`, or `leet reload` |

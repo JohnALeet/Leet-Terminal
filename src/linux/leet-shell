@@ -8,8 +8,6 @@ HOME = os.path.expanduser("~")
 os.environ["PATH"] = HOME + "/.local/bin:" + os.environ["PATH"]
 TMUX = ["tmux", "-L", "leet"]
 SESSION = f"leet-{os.getpid()}"
-if not (os.isatty(0) and os.isatty(1)):
-    sys.exit("leet-shell: this opens Leet Terminal, so it needs a terminal window to run in")
 GHOSTTY = bool(os.environ.get("GHOSTTY_RESOURCES_DIR"))      # its settings (config.ghostty) send codes of their own for the keys
 def known(term):
     """Does this computer know that kind of terminal? Over ssh from Kitty or Ghostty it may not, and then tmux can't start."""
@@ -52,7 +50,10 @@ def top_button(x, y):
             if m.start() <= at < m.end():
                 return {"menu": "back", "+": "terminal", "+ terminal": "terminal"}.get(m[1], "bar"), tty_
 
-TOOLS = dict(re.findall(r'^row (\S+)\s+"(.*)"', open(HOME + "/.local/bin/tools").read(), re.M))
+try:
+    TOOLS = dict(re.findall(r'^row (\S+)\s+"(.*)"', open(HOME + "/.local/bin/tools").read(), re.M))
+except OSError:
+    TOOLS = {}                                             # no list to click on; the rest works
 
 LIST = HOME + "/.cache/leet-blocks/list/"
 FIELDS = "#{pane_id} #{pane_tty} #{pane_left} #{pane_right} #{pane_top} #{pane_bottom} #{pane_current_command} #{pane_active} #{window_zoomed_flag} #{pane_in_mode} #{scroll_position}"
@@ -321,8 +322,6 @@ def on_mouse(m):
     return False
 on_mouse.closing = on_mouse.down = on_mouse.taken = None
 
-subprocess.run([HOME + "/.local/bin/leet", "background"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
 def settings_text():
     try:
         return open(HOME + "/.config/ghostty/leet-settings").read()
@@ -331,24 +330,6 @@ def settings_text():
 def starts():
     """Should the widget bar open with this window? leet start off stops that."""
     return not re.search(r"^start off", settings_text(), re.M)
-pid, fd = pty.fork()
-if pid == 0:
-    fcntl.ioctl(0, termios.TIOCSWINSZ, size)                # before tmux divides the window
-    bar = ["sleep 0.3; exec bash", ";", "split-window", "-d", "-h", "-f", "-l", "13", "/usr/bin/python3 " + shlex.quote(HOME + "/.local/bin/leet") + " _bar"]
-    os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "1" if os.environ.get("GHOSTTY_RESOURCES_DIR") else "")] +
-              (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []) + [";", "set-option", "@buttons", "1"])
-
-resized = [False]
-def resize(*_):
-    resized[0] = True
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
-resize()
-signal.signal(signal.SIGWINCH, resize)
-for s in (signal.SIGHUP, signal.SIGTERM):
-    signal.signal(s, lambda *_: (ask("kill-session", "-t", SESSION), sys.exit(0)))
-old = termios.tcgetattr(0)
-tty.setraw(0)
-
 def write_all(f, d):
     while d:
         d = d[os.write(f, d):]
@@ -356,57 +337,84 @@ def write_all(f, d):
 # Other terminals send Alt B as Esc b; Ghostty's settings give each of these keys a code of its own.
 ALT = {b"n": 9010, b"d": 9011, b"D": 9012, b"m": 9013, b"w": 9014, b"A": 9001, b"g": 9002, b"j": 9004, b"u": 9006, b"a": 9005, b"b": 9003,
        b"p": 9040, b"O": 9041, b";": 9042, b"/": 9043, b"R": 9044, b"\x1a": 9045, b"H": 9046, b"S": 9047, b"T": 9048, b"Q": 9049, b"K": 9050, b"Z": 9051} if not GHOSTTY else {}
-held = b""
-sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-from textbox import InTmux
-select_all = InTmux(ask, SESSION, lambda d: write_all(1, d))   # Cmd A, Alt A
-try:
-    write_all(1, b"\x1b[?1003h\x1b[?1006h" + b"\x1b[?1036h" * bool(os.environ.get("XTERM_VERSION")))      # xterm: Alt B as Esc b, not as a letter with an accent
-    checked, locked = 0, bool(re.search(r"(?m)^place-.* locked$", settings_text()))
-    while True:
-        ready = select.select([0, fd], [], [], 0.03 if held else 1)[0]
-        if resized[0] or time.time() - checked > 1:         # a new theme, a new size
-            if resized[0]:
-                time.sleep(0.05)                           # until tmux has it too
-            checked, resized[0] = time.time(), False
-            if locked and active():                        # the blocks you locked in place; new tabs get them from tmux.conf
-                locked = run("_start")
-            keep_bar()
-            colours()
-            refit()
-        if fd in ready:
-            try:
-                d = os.read(fd, 65536)
-            except OSError:
-                break
-            if not d:
-                break
-            d = plain(d) if os.environ.get("WT_SESSION") else d
-            write_all(1, d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b""))
-        if 0 in ready:
-            d = os.read(0, 65536)
-            if not d:
-                break
-            d = dropped(d)
-            key = older(d)
-            if key in KEYS and (not GHOSTTY or key != b"\x1b]"):      # Ghostty has Alt ] itself; there this is the start of an answer
-                KEYS[key]()
-                continue
-            if d[:1] == b"\x1b" and d[1:] in ALT:
-                d = b"\x1b[%d~" % ALT[d[1:]]
-            d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)
-            part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
-            held = part[0] if part else b""
-            write_all(fd, select_all.keys(d[:len(d) - len(held)]))
-        elif held and not ready:
-            write_all(fd, held)
-            held = b""
-finally:
-    write_all(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\" * PLAIN)
-    termios.tcsetattr(0, termios.TCSADRAIN, old)
-    ask("kill-session", "-t", SESSION)
-try:                                                       # tmux could not start, or broke: say so, and the shell that asked stays open
-    how = os.waitpid(pid, 0)[1]
-except OSError:
-    how = 0
-sys.exit(os.WEXITSTATUS(how) if os.WIFEXITED(how) else 1)
+
+def main():
+    """Start tmux, and stand between it and the terminal until it ends."""
+    if not (os.isatty(0) and os.isatty(1)):
+        sys.exit("leet-shell: this opens Leet Terminal, so it needs a terminal window to run in")
+    subprocess.run([HOME + "/.local/bin/leet", "background"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
+    pid, fd = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, size)                # before tmux divides the window
+        bar = ["sleep 0.3; exec bash", ";", "split-window", "-d", "-h", "-f", "-l", "13", "/usr/bin/python3 " + shlex.quote(HOME + "/.local/bin/leet") + " _bar"]
+        os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "1" if os.environ.get("GHOSTTY_RESOURCES_DIR") else "")] +
+                  (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []) + [";", "set-option", "@buttons", "1"])
+
+    resized = [False]
+    def resize(*_):
+        resized[0] = True
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+    resize()
+    signal.signal(signal.SIGWINCH, resize)
+    for s in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(s, lambda *_: (ask("kill-session", "-t", SESSION), sys.exit(0)))
+    old = termios.tcgetattr(0)
+    tty.setraw(0)
+    held = b""
+    sys.path.insert(0, HOME + "/.local/share/leet-blocks")
+    from textbox import InTmux
+    select_all = InTmux(ask, SESSION, lambda d: write_all(1, d))   # Cmd A, Alt A
+    try:
+        write_all(1, b"\x1b[?1003h\x1b[?1006h" + b"\x1b[?1036h" * bool(os.environ.get("XTERM_VERSION")))      # xterm: Alt B as Esc b, not as a letter with an accent
+        checked, locked = 0, bool(re.search(r"(?m)^place-.* locked$", settings_text()))
+        while True:
+            ready = select.select([0, fd], [], [], 0.03 if held else 1)[0]
+            if resized[0] or time.time() - checked > 1:         # a new theme, a new size
+                if resized[0]:
+                    time.sleep(0.05)                           # until tmux has it too
+                checked, resized[0] = time.time(), False
+                if locked and active():                        # the blocks you locked in place; new tabs get them from tmux.conf
+                    locked = run("_start")
+                keep_bar()
+                colours()
+                refit()
+            if fd in ready:
+                try:
+                    d = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not d:
+                    break
+                d = plain(d) if os.environ.get("WT_SESSION") else d
+                write_all(1, d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b""))
+            if 0 in ready:
+                d = os.read(0, 65536)
+                if not d:
+                    break
+                d = dropped(d)
+                key = older(d)
+                if key in KEYS and (not GHOSTTY or key != b"\x1b]"):      # Ghostty has Alt ] itself; there this is the start of an answer
+                    KEYS[key]()
+                    continue
+                if d[:1] == b"\x1b" and d[1:] in ALT:
+                    d = b"\x1b[%d~" % ALT[d[1:]]
+                d = MOUSE.sub(lambda m: b"" if on_mouse(m) else m[0], held + d)
+                part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
+                held = part[0] if part else b""
+                write_all(fd, select_all.keys(d[:len(d) - len(held)]))
+            elif held and not ready:
+                write_all(fd, held)
+                held = b""
+    finally:
+        write_all(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\" * PLAIN)
+        termios.tcsetattr(0, termios.TCSADRAIN, old)
+        ask("kill-session", "-t", SESSION)
+    try:                                                       # tmux could not start, or broke: say so, and the shell that asked stays open
+        how = os.waitpid(pid, 0)[1]
+    except OSError:
+        how = 0
+    sys.exit(os.WEXITSTATUS(how) if os.WIFEXITED(how) else 1)
+
+if __name__ == "__main__":
+    main()

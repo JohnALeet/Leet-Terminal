@@ -11,6 +11,7 @@ import recover, states, textbox
 
 HOME = os.path.expanduser("~")
 ALL = (b"\x1b[9005~", b"\x1b[97;9u")                       # Cmd A
+UNREAD = HOME + "/.cache/leet-blocks/box-unread"           # a line for each time the words in Claude's box could not be read
 SUSPEND = (b"\x1a", b"\x1b[122;5u")
 TITLE = re.compile(rb"\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)")
 NOTICE = re.compile(rb"\x1b\](?:777;notify;|9;(?!4;))[^\x07\x1b]*(?:\x07|\x1b\\)")   # the program's own alerts; ours take their place
@@ -59,6 +60,7 @@ class Watch:
         self.last_out, self.looked, self.set, self.stamp = time.time(), 0, settings(), 0
         self.local = not w.to and not w.host
         self.book = dict(pid=os.getpid(), app=self.app, folder=self.folder, tty=self.tty, command=" ".join(shlex.quote(c) for c in w.command), started=time.time(), asked="", draft="", id="", state="", t=time.time())
+        self.count = 0                                     # letters typed since the last Return
         self.booked, self.typed, self.ready = None, 0, os.environ.pop("LEET_DRAFT", "")
         self.mine = ""
         self.snap("When you started " + self.app, "start")
@@ -82,6 +84,21 @@ class Watch:
             self.w.out(b"\x1b]133;A;redraw=0;aid=leet\x07")
         self.snap(words)
         self.turn("working")
+
+    def readable(self, words):
+        """Return was pressed after typing: could we read the words? leet check tells when that fails time after time,
+        because then an update of Claude draws its text box in a new way."""
+        typed, self.count = self.count, 0
+        if self.app != "Claude" or not self.local or typed < 12 and not words:
+            return
+        try:
+            if words:
+                os.path.exists(UNREAD) and os.unlink(UNREAD)
+            else:
+                with open(UNREAD, "a") as f:
+                    f.write(time.strftime("%Y-%m-%d %H:%M\n"))
+        except OSError:
+            pass
 
     def title(self):
         if not self.on("tab-names"):
@@ -210,7 +227,7 @@ def dropped(text):
     t = text.strip()
     if not t or len(t) > 20000 or "\n" in t and not t.startswith(("/", "'", "file:")):
         return None
-    if os.path.isabs(t) and os.path.exists(t):
+    if os.path.isabs(t) and t != "/" and os.path.exists(t):
         return [t]
     try:
         parts = shlex.split(t)
@@ -316,12 +333,7 @@ class Wrap:
         """The words in the text box."""
         try:
             s = self.follow()
-            found = textbox.find(s.rows, s.y)
-            for y in range(len(s.rows) - 1, max(-1, len(s.rows) - self.h), -1) if not found else ():
-                t = "".join(c for c, _ in s.rows[y])
-                if re.match(r"\s*[│┃]?\s*❯[ \u00a0]", t) and y and textbox.RULE.match("".join(c for c, _ in s.rows[y - 1])):
-                    found = textbox.find(s.rows, y)
-                    break
+            found = textbox.found_box(s.rows, s.y, self.h)
             return textbox.joined(found, self.w) if found else ""
         except Exception:                                  # never in the way of the Return itself
             return ""
@@ -450,13 +462,7 @@ class Wrap:
         at = self.cursor()
         if not at:
             return
-        found = textbox.find(s.rows, s.y)
-        if not found:                                      # the program may keep the cursor elsewhere: look for its box
-            for y in range(len(s.rows) - 1, max(-1, len(s.rows) - self.h), -1):
-                t = "".join(c for c, _ in s.rows[y])
-                if re.match(r"\s*[│┃]?\s*❯[ \u00a0]", t) and y and textbox.RULE.match("".join(c for c, _ in s.rows[y - 1])):
-                    found = textbox.find(s.rows, y)
-                    break
+        found = textbox.found_box(s.rows, s.y, self.h)
         if not found:
             return
         self.sel = (found, s.y - at[0])                    # where our copy of the screen lies on the real one
@@ -485,7 +491,11 @@ class Wrap:
             self.watch.focused = self.watch.focused or not states.told(self.watch.tty)   # typed by the agents page, not here
             self.watch.look()
         if d in (b"\r", b"\x1b[13u") and self.watch.state != "waiting":
-            self.watch.sent(self.typed())
+            words = self.typed()
+            self.watch.readable(words)
+            self.watch.sent(words)
+        elif d and d[0] >= 32 and d[0] != 127:
+            self.watch.count += len(d)
         press = re.search(rb"\x1b\[<0;(\d+);(\d+)M", d)
         if self.eaten and re.search(rb"\x1b\[<0;\d+;\d+m", d):   # the end of a click on the arrow
             self.eaten = False

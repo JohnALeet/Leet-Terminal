@@ -437,3 +437,9 @@ SUIT = dict(
  bubbles="bubbles jellyfish deep-sea-vents fizz kelp-forest", snow="snow blizzard first-snow winter-pines frost avalanche", mist="mist morning-fog misty-mountains haunted-wood ghosts reeds-at-dusk", runes="runes alien-script ancient-tablet labyrinth temple-fold celtic-knots",
  horror="eyes tentacles blood skulls ghosts spiders crows nerves black-tar", city="city-at-night circuit neon-grid falling-code motherboard night-train clockwork", battle="explosions tracer-fire artillery burning-city wildfire crows", space="hyperspace black-hole wormhole galaxy nebula stars supernova asteroid-belt solar-wind", cave="crystal-garden geode glowcaps cracked-earth forge embers root-system")
 SUIT = {k: [n for n in v.split() if n in ALL] for k, v in SUIT.items()}
+
+# The pixel theme offers only these, so that its list can be read at a glance. The other themes have them all.
+PIXEL = """fire embers forge candles lava volcano water rain ripples bubbles jellyfish koi-pond kelp-forest tsunami
+ storm tornado sand snow winter-pines frost northern-lights aurora mist leaves cherry-petals tall-grass hills-at-sunrise fireflies lanterns
+ mushrooms spores crystal-garden stars shooting-stars nebula galaxy hyperspace explosions fireworks tracer-fire laser-battle
+ eyes tentacles skulls ghosts runes labyrinth city-at-night neon-grid falling-code clockwork falling-blocks pixel-rain snake-game""".split()
