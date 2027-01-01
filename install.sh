@@ -185,6 +185,8 @@ if "statusLine" not in d:
     os.replace(p + ".new", os.path.realpath(p))
 P
 
+[ "$OS" = android ] || "$PY" "$BLOCKS/beside.py" on || warn "Claude's hooks could not be added. Run: leet check"
+
 # Windows: a "Leet Terminal" profile in Windows Terminal, with a font that has the icons.
 if [ "$OS" = linux ] && [ -n "$FULL" ] && [ -n "${WSL_DISTRO_NAME:-}" ]; then
   say "Windows Terminal: a Leet Terminal profile, and its font"

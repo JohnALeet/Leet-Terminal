@@ -23,6 +23,16 @@ class There(unittest.TestCase):
         self.run_there("back(A)")
         self.assertEqual((self.read("a/one"), self.read("rc"), os.readlink(self.home + "/link")), ("old", "old", self.home + "/a"))
         self.assertEqual([os.path.exists(f"{self.home}/{n}") for n in ("a/two", "new", ".config/leet-undo/1-ready")], [False] * 3); self.assertEqual(self.read(".config/leet-undo/1-replaced/a/two"), "new")
+    def test_updates_claude_hooks(self):
+        before = '{"model":"mine","hooks":{"Stop":[{"hooks":[{"command":"mine"}]}]}}'
+        self.put(".claude/settings.json", before)
+        for f in ("blocks", "notes"): self.put(".local/share/leet-blocks/" + f + ".py", "")
+        shutil.copyfile(common.SRC + "/blocks/beside.py", self.home + "/.local/share/leet-blocks/beside.py")
+        self.put(".local/bin/leet", "")
+        self.run_there('os.makedirs(IN); tarfile.open(IN + "files.tgz", "w:gz").close(); assert not apply(dict(stamp="1", files={}, lists=[], keep_keys=False))["bad"]')
+        hooks = json.loads(self.read(".claude/settings.json"))["hooks"]
+        self.assertEqual(hooks["Stop"][0]["hooks"], [{"command": "mine"}]); self.assertIn("UserPromptSubmit", hooks)
+        self.run_there('back(A)'); self.assertEqual(self.read(".claude/settings.json"), before)
     def test_back_damaged(self):
         """The archive can't be read to its end: then nothing has changed."""
         self.put("rc", "old" * 9999); self.run_there('keep(["rc"], "1")'); self.put("rc", "new"); p = self.home + "/.config/leet-undo/1.tgz"

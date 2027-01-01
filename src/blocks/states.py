@@ -1,19 +1,9 @@
-"""What each AI in a terminal is doing: working, waiting for you, or finished. extras.py or beside.py writes it,
+"""What each AI in a terminal is doing: working, waiting for you, or finished. watch.py or beside.py writes it,
 a small file for each terminal; the bar, the alerts and "leet next" read it."""
-import glob, json, os, sys, time
+import contextlib, fcntl, glob, json, os, sys, time
 
 HOME = os.path.expanduser("~")
 DIR = HOME + "/.cache/leet-blocks/state/"
-
-def save(tty, **what):
-    try:
-        os.makedirs(DIR, mode=0o700, exist_ok=True)
-        p = DIR + os.path.basename(tty)
-        with open(p + ".new", "w") as f:
-            json.dump({**what, "tty": tty}, f)
-        os.replace(p + ".new", p)
-    except OSError:
-        pass
 
 KEEP = HOME + "/.cache/leet-blocks/agents.json"            # what you have looked at and answered, by chat
 NAMES = HOME + "/.config/ghostty/agent-names.json"         # the names you gave to chats
@@ -37,6 +27,33 @@ def write(path, d):
     except OSError:
         pass
 
+@contextlib.contextmanager
+def pane(tty):
+    """Change a pane's record without losing a hook or a focus change arriving at the same time."""
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    fd = os.open(DIR, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)                     # only the read and write, never the snapshot
+        path = DIR + os.path.basename(tty)
+        old = read(path)
+        d = old.copy()
+        yield d
+        if d != old:
+            write(path, {**d, "tty": tty})
+    finally:
+        os.close(fd)
+
+def launch(tty, wrap=""):
+    """Only the Claude that Leet execs inherits this invitation. Its hook's stdin is a pipe."""
+    pid = os.getpid()
+    owner = int(wrap.split()[0]) if wrap else pid
+    with pane(tty) as d:
+        if d.get("pid") != owner:
+            d.clear()
+        d.update(pid=owner, child=pid, wrap=wrap, app="Claude", folder=os.getcwd())
+        d.setdefault("state", "")
+    os.environ["LEET_CHAT"] = f"{pid} {tty}"
+
 def see(ids=(), ttys=(), answered=False):
     """You looked at these chats, or answered them: they stop asking for you, here and on the widget bar."""
     if ids:
@@ -45,9 +62,9 @@ def see(ids=(), ttys=(), answered=False):
             d[i] = {**d.get(i, {}), "seen": now, **({"answered": now} if answered else {})}
         write(KEEP, {k: v for k, v in d.items() if v.get("seen", 0) > now - 14 * 86400})
     for t in ttys:
-        d = read(DIR + os.path.basename(t))
-        if d and not d.get("seen"):
-            save(d.pop("tty", t), **{**d, "seen": True})
+        with pane(t) as d:
+            if d:
+                d["seen"] = True
 
 def was_seen(tty):
     """For wrap.py: was this terminal looked at from somewhere else, such as the agents page?"""
@@ -91,7 +108,7 @@ def all_():
 
 def still(d):
     """Does Claude itself still say that it waits? You may have answered since. (Its number is in the file only if nothing is in between.)"""
-    return d.get("state") != "waiting" or read(f"{HOME}/.claude/sessions/{d['pid']}.json").get("status", "waiting") == "waiting"
+    return d.get("state") != "waiting" or read(f"{HOME}/.claude/sessions/{d.get('child', d['pid'])}.json").get("status", "waiting") == "waiting"
 
 def waiting():
     """The ones that need you, the longest wait first: they asked something, or finished and you have not looked."""

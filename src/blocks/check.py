@@ -347,14 +347,21 @@ def layers(o):
     if faults:
         when, part, what = faults[-1]
         yield WARN, f"{len(faults)} time{'s' * (len(faults) > 1)} in the last 7 days an extra failed and was left out; your keys went on. The last: {part}, {what}, {when}", "Show Claude this line. To do without the extras in an AI: leet toggle simple"
-    import beside
-    simple, hooks = o["leet"].settings().get("simple") == "on" if o.get("leet") else None, beside.installed()
-    if simple is not None and hooks != len(beside.MOMENTS) * simple:
-        bad_ = beside.install(simple) if o["fix"] else "not mended"
-        yield (OK, "Claude's hooks for simple mode are in order again", "") if not bad_ else (WARN, "Simple mode is on, but Claude doesn't tell us when you send a prompt, so undo and alerts are off" if simple else "Simple mode is off, but its hooks are still in Claude's settings (harmless)", "Run: leet check --fix")
+    import beside, states
+    simple = o.get("leet") and o["leet"].settings().get("simple") == "on"
+    off = " In simple mode, undo, status and alerts are off."
+    if states.read(beside.SETTINGS).get("disableAllHooks"):
+        yield WARN, "Claude's settings have disabled hooks." + (off if simple else " The watch is the fallback."), "Your setting was left alone"
+    elif beside.installed() != len(beside.MOMENTS):
+        if o["fix"] and not beside.install(True):
+            yield OK, "Claude's hooks are in order again", ""
+        else:
+            yield WARN, "Claude's hooks are missing or incomplete." + (off if simple else " The watch is the fallback."), "Run: leet check --fix"
+    if any(d.get("wrap") == "" and not d.get("hook") for d in states.all_()):
+        yield WARN, "An open simple-mode Claude has not run its hooks; its undo, status and alerts are off", "Check Claude's hook permissions, then start a new chat"
     missed = read(C + "box-unread").strip().split("\n")
     if len(missed) >= 3:
-        yield WARN, f"The words in Claude's text box could not be read {len(missed)} times in a row, last on {missed[-1]}. An update of Claude may draw it in a new way", "Your chats go on, but recover and undo won't show those words. Show Claude this line"
+        yield WARN, f"The words in Claude's text box could not be read {len(missed)} times in a row, last on {missed[-1]}. An update of Claude may draw it in a new way", "Without working hooks, undo and recovery may miss those prompts. Show Claude this line"
     if o["quick"]:
         return
     now = {n: re.sub(r"^\D*", "", said.split("\n")[0]).split(" ")[0] for n, code, said in ((n, *run(p, *a, wait=8)) for n, p, a in (("tmux", shutil.which("tmux"), ("-V",)), ("Claude", shutil.which("claude"), ("--version",))) if p) if not code}

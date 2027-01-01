@@ -29,7 +29,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | See every agent, also an AI that works in the background: go to it, reply, rename it, stop it, change its AI | `leet agents` |
 | The same in a panel that floats over every window (Mac) | `leet agents-panel` |
 | Go to the chat that needs you. On a Mac, a notification tells you | `Cmd Shift I` |
-| What an AI did, what it changed, and put that back | `leet summary`, `leet review`, `leet undo` |
+| What an AI did, what it changed, and put that back. It warns you if a copy was finished too late to be sure | `leet summary`, `leet review`, `leet undo` |
 | Run the project's tests each time an AI finishes | `leet tests on` |
 | Every command, inside Claude too: type `/leet`, and more letters to narrow it. `/leet-today` runs `leet today` | `/leet` |
 | Explain the command that just failed | `why`, or `Cmd Shift E` |
@@ -114,7 +114,7 @@ They work in every terminal, and can't be changed in a file yet. `Alt /` lists t
 | `Alt R`, `Ctrl Alt Y`, `Ctrl Alt R` | Reload, job queue, reading mode |
 | `Ctrl Alt ]`, `Ctrl Alt Q`, `Ctrl Alt K` | Next wallpaper, keep this one, next kind |
 
-An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; if one of its extras fails, that extra is left out and your keys go on. Unsent words come back, changes can be undone, and you hear when it needs you. `NO_WRAP=1 claude` starts it without.
+An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; if one of its extras fails, that extra is left out and your keys go on. Unsent words come back, changes can be undone, and you hear when it needs you. Local Claude reports prompts through its hooks in both modes. Until those hooks run, the helper reads the text box instead. Simple mode has no fallback; `leet check` reports missing hooks. `NO_WRAP=1 claude` starts it without.
 
 On a Mac, the shortcuts, the wallpaper and the buttons on the windows are three small programs. If the wallpaper or the buttons fail, they start again by themselves, and your shortcuts go on.
 

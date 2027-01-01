@@ -1,5 +1,5 @@
 """leet review: what an AI changed, piece by piece; and leet undo, the same page, starting with the list of prompts."""
-import difflib, os, threading
+import difflib, os, textwrap, threading
 import snap
 from opener import folder_now
 from page import Page
@@ -146,8 +146,10 @@ class Review(Page):
 
     def undo(self, files):
         what = f"{len(files)} files" if len(files) > 1 else files[0]
-        when = "in your last commit" if any(x[0] == self.at and x[3] == "commit" for x in self.snaps) else "before that prompt"
-        if self.ui.choose(f"Put {what} back as it was {when}?\nThis also takes back changes you or another AI made there since. You can undo this too.", [("Put back", 1), ("Leave it", 0)]) != 1:
+        kind, late = next(x[3:] for x in self.snaps if x[0] == self.at)
+        when = "in this copy" if late else "in your last commit" if kind == "commit" else "before that prompt"
+        warn = f"This copy {snap.LATE}.\n" if late else ""
+        if self.ui.choose(f"{warn}Put {what} back as it was {when}?\nThis also takes back changes you or another AI made there since. You can undo this too.", [("Put back", 1), ("Leave it", 0)]) != 1:
             return
         try:
             _, did = self.s.restore(self.at, files)
@@ -206,8 +208,10 @@ class Since(Page):
         super().__init__(ui)
     def lines(self, w):
         rows = []
-        for id_, t, words, kind in self.snaps[:300]:
+        for id_, t, words, kind, late in self.snaps[:300]:
             rows += [([("↶ " if kind == "undo" else "❯ " if kind == "prompt" else "● " if kind == "commit" else "• ", AMBER if kind == "undo" else GREEN), (cut(words.replace("\n", " "), w - 20), TEXT), (f"   {ago(t)}", DIM)], ("at", id_))]
+            if late:
+                rows.extend(([("  " + line, AMBER)], ("at", id_)) for line in textwrap.wrap(snap.LATE, max(1, w - 2)))
         return rows
     def do(self, a):
         self.chosen, self.after = a[1], ()

@@ -13,7 +13,7 @@ d = json.load(open(sys.argv[1]))
 if "ai-usage statusline" in str((d.get("statusLine") or {}).get("command")):
     del d["statusLine"]; json.dump(d, open(sys.argv[1], "w"), indent=2)
 P
-python3 "$HOME/.local/share/leet-blocks/beside.py" off 2>/dev/null || true      # its hooks for simple mode
+python3 "$HOME/.local/share/leet-blocks/beside.py" off 2>/dev/null || true
 # Older versions made a copy of Ghostty called Leet Terminal.app, with an updater: stop that too.
 launchctl bootout "gui/$(id -u)/local.leet-terminal-update" 2>/dev/null || true
 rm -f "$HOME/Library/LaunchAgents/local.leet-terminal-update.plist"

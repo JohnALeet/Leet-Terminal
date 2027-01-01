@@ -1,21 +1,31 @@
-"""beside.py: what happens beside Claude in simple mode. A stand-in for Claude runs our hooks just as it does: from its settings, without a terminal."""
-import json, os, shutil, subprocess, sys, unittest
-import common, beside, probe
+"""beside.py: what happens beside Claude in either mode. A stand-in for Claude runs our hooks just as it does: from its settings, without a terminal."""
+import glob, json, os, shutil, subprocess, sys, unittest
+from unittest import mock
+import common, beside, probe, states
 
-STAND_IN = r"""import json, os, subprocess, sys, tty
+STAND_IN = r"""import json, os, subprocess, sys, time, tty
 tty.setraw(0)
 os.makedirs(os.path.expanduser("~/.claude/sessions"), exist_ok=True)
 def says(status, kind="interactive"):
-    with open(os.path.expanduser("~/.claude/sessions/%d.json" % os.getpid()), "w") as f: json.dump(dict(pid=os.getpid(), sessionId="x", cwd=os.getcwd(), name="A topic", status=status, kind=kind), f)
+    with open(os.path.expanduser("~/.claude/sessions/%d.json" % os.getpid()), "w") as f: json.dump(dict(pid=os.getpid(), sessionId=str(os.getpid()), cwd=os.getcwd(), name="A topic", status=status, kind=kind), f)
 says("busy", os.environ.get("KIND", "interactive"))
 hooks = json.load(open(os.path.expanduser("~/.claude/settings.json")))["hooks"]
 out = open(os.path.expanduser("~/said"), "a")
-for l in sys.stdin.buffer:
+print("READY", flush=True)
+while True:
+    l = b""
+    while not l.endswith((b"\n", b"\r")):
+        l += os.read(0, 1)
+        if l in (b"None||", b"UserPromptSubmit|busy|"): os.write(1, b"PREFIX")
     what, status, words = l.decode().strip().split("|")
+    if what == "Draw":
+        for piece in words.split(","): os.write(1, bytes.fromhex(piece)); time.sleep(.04)
+        continue
     status and says(status)
     for g in hooks.get(what, []):
         for h in g["hooks"]:
-            r = subprocess.run(h["command"], shell=True, input=json.dumps(dict(hook_event_name=what, prompt=words, cwd=os.getcwd())).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            r = subprocess.run(h["command"], shell=True, input=json.dumps(dict(hook_event_name=what, prompt=words, session_id=str(os.getpid()), cwd=os.getcwd())).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            if r.stdout: os.write(1, json.loads(r.stdout).get("terminalSequence", "").encode())
             out.write(json.dumps([what, r.returncode, r.stdout.decode(), r.stderr.decode()]) + "\n"); out.flush()
 """
 class Settings(unittest.TestCase):
@@ -53,17 +63,41 @@ class Settings(unittest.TestCase):
             h = self.at(words)
             self.assertIn("left alone", beside.install(True)); self.assertEqual(h.read(".claude/settings.json").decode(), words)
 
+    def test_check_both_modes(self):
+        h = self.at(json.dumps(self.MINE)); cache = h.at + "/.cache/leet-blocks/"
+        with mock.patch.dict(os.environ, HOME=h.at):
+            import states, check
+        for simple in (False, True):
+            L = mock.Mock(); L.settings.return_value = {"simple": "on" if simple else "off"}
+            o = dict(leet=L, quick=True, fix=False)
+            with mock.patch.object(check, "C", cache), mock.patch.object(states, "DIR", cache + "state/"), mock.patch.object(probe, "layers", return_value=[]), mock.patch.object(probe, "check_wrap", return_value=[]):
+                report = lambda: str(list(check.layers(o)))
+                self.assertIn("undo, status and alerts are off" if simple else "hooks", report())
+                o["fix"] = True; report(); self.assertEqual(beside.installed(), len(beside.MOMENTS))
+                with states.pane("/dev/test") as d: d.update(pid=os.getpid(), wrap="", state="", hook=False)
+                self.assertIn("has not run its hooks", report())
+                with states.pane("/dev/test") as d: d["hook"] = True
+                self.assertNotIn("has not run its hooks", report())
+                h.put(".claude/settings.json", json.dumps({**json.loads(h.read(".claude/settings.json")), "disableAllHooks": True}))
+                self.assertIn("disabled", report()); self.assertTrue(json.loads(h.read(".claude/settings.json"))["disableAllHooks"])
+                h.put(".claude/settings.json", json.dumps(self.MINE))
+    def test_toggle_keeps_hooks(self):
+        h = self.at(json.dumps(self.MINE))
+        for _ in range(2):
+            subprocess.run([probe.PY, common.SRC + "/bin/leet", "toggle", "simple"], env=h.env, check=True, stdout=subprocess.PIPE)
+            self.assertEqual(beside.installed(), len(beside.MOMENTS))
+
 class Moments(unittest.TestCase):
-    def start(self, settings="simple on\n", env={}, damage=""):
+    def start(self, settings="simple on\n", env={}, damage="", launch=True):
         h = probe.Home(settings=settings); h.__enter__(); self.addCleanup(h.__exit__)
         if damage:
             os.unlink(h.at + "/.local/share/leet-blocks"); shutil.copytree(probe.BLOCKS, h.at + "/.local/share/leet-blocks")
             with open(h.at + "/.local/share/leet-blocks/" + damage, "a") as f: f.write("\nthis is not Python\n")
-        h.put("claude.py", STAND_IN); os.makedirs(h.at + "/shop")
+        h.put("claude", "#!" + probe.PY + "\n" + STAND_IN, 0o755); os.makedirs(h.at + "/shop")
         subprocess.run(["git", "init", "-q", h.at + "/shop"], check=True); h.put("shop/a.txt", "one\n"); h.put("shop/b.txt", "keep\n")
         subprocess.run([sys.executable, probe.BLOCKS + "/beside.py", "on"], env=h.env, check=True)
-        t = probe.Terminal([probe.PY, h.at + "/claude.py"], {**h.env, **env}, cwd=h.at + "/shop"); self.addCleanup(t.close)
-        self.assertTrue(t.until(lambda: os.path.isdir(h.at + "/.claude/sessions") and os.listdir(h.at + "/.claude/sessions")))
+        t = probe.Terminal(([probe.PY, probe.BLOCKS + "/wrap.py"] if launch else []) + [h.at + "/claude"], {**h.env, **env}, cwd=h.at + "/shop"); self.addCleanup(t.close)
+        self.assertTrue(t.until(lambda: b"READY" in t.got))
         return h, t
     def tell(self, h, t, what, status="", words=""):
         n = len(h.read("said").splitlines())
@@ -76,6 +110,9 @@ class Moments(unittest.TestCase):
     def ask(self, h, code):
         r = subprocess.run([sys.executable, "-c", "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, %r)\n" % probe.BLOCKS + code], env=h.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.stdout.decode().strip()
+
+    def copies(self, h):
+        return json.loads(self.ask(h, f"import snap, json; print(json.dumps(snap.Snap({h.at + '/shop'!r}).list()))"))
 
     def test_undo(self):
         """You send a prompt, the AI changes, adds and deletes files, and you put it all back."""
@@ -103,15 +140,67 @@ class Moments(unittest.TestCase):
         h, t = self.start(settings="simple on\nalerts off\ntab-names off\nsnapshots off\n")
         self.assertEqual(self.tell(h, t, "UserPromptSubmit", "busy", "a prompt"), ""); self.assertEqual(self.tell(h, t, "Stop", "idle"), "")
         t.read(0.5); self.assertFalse(os.path.exists(h.at + "/.local/state/leet-terminal/snaps"))
-    def test_never_twice(self):
-        """Inside wrap.py the extras do this already."""
+    def test_two_wrapped(self):
+        h, t = self.start(settings="")
+        w = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", h.at + "/claude", "--resume"], h.env, cwd=h.at + "/shop"); self.addCleanup(w.close)
+        self.assertTrue(w.until(lambda: b"READY" in w.got))
+        status = lambda: {r["pid"]: r for p in glob.glob(h.at + "/.cache/leet-blocks/state/*") for r in [json.loads(h.read(os.path.relpath(p, h.at)))]}
+        for pane in (t, w): self.tell(h, pane, "SessionStart", "idle")
+        for pane, words in ((t, "first"), (w, "another"), (t, "queued")):
+            self.tell(h, pane, "UserPromptSubmit", "busy", words)
+            self.assertEqual(status()[pane.p.pid]["state"], "working")
+        self.assertTrue(t.until(lambda: "🔵".encode() in t.got))
+        self.tell(h, w, "Notification", "waiting"); self.assertNotIn(b"needs an answer", w.read(.2) + w.got)
+        t.send(b"\x1b[O"); t.read(.15)
+        self.tell(h, t, "Notification", "waiting"); self.assertTrue(t.until(lambda: b"needs an answer" in t.got))
+        self.tell(h, t, "Notification", "waiting"); t.read(.15); self.assertEqual(t.got.count(b"needs an answer"), 1)
+        self.tell(h, t, "Stop", "idle"); self.assertEqual((status()[t.p.pid]["state"], status()[w.p.pid]["state"]), ("done", "waiting"))
+        listed = self.copies(h)
+        self.assertCountEqual([x[2] for x in listed], ["When you started Claude"] * 2 + ["first", "another", "queued"])
+        journal = lambda: json.loads(h.read(f".local/state/leet-terminal/open/{t.p.pid}.json"))
+        self.assertTrue(t.until(lambda: journal()["asked"] == "queued")); self.assertEqual(journal()["draft"], "")
+        self.assertNotIn(b"133;A;", t.got)                 # Claude refuses this code from a hook: Return makes the mark
+        t.send(b"words"); t.read(.2); t.send(b"\r"); self.assertTrue(t.until(lambda: t.got.count(b"133;A;") == 1))
+    def test_handoff_on_return(self):
+        h, t = self.start(settings="")
+        # The watch can read these last letters on Return, before the first hook has run.
+        t.send(b"UserPromptSubmit|busy|"); self.assertTrue(t.until(lambda: b"PREFIX" in t.got)); t.send(b"same words\r")
+        self.assertTrue(t.until(lambda: h.read("said")))
+        self.tell(h, t, "UserPromptSubmit", "busy", "same words")
+        self.tell(h, t, "UserPromptSubmit", "busy", "/clear"); self.tell(h, t, "SessionStart", "idle")
+        self.tell(h, t, "UserPromptSubmit", "busy", "after clear")
+        listed = self.copies(h)
+        self.assertCountEqual([x[2] for x in listed if x[3] == "prompt"], ["same words", "same words", "after clear"])
+    def test_hook_sends_notice(self):
         h, t = self.start(settings="snapshots off\n")
-        w = probe.Terminal([probe.PY, h.at + "/.local/share/leet-blocks/wrap.py", probe.PY, h.at + "/claude.py"], h.env, cwd=h.at + "/shop"); self.addCleanup(w.close)
-        self.assertTrue(w.until(lambda: len(os.listdir(h.at + "/.claude/sessions")) > 1, 20))
-        self.assertEqual(self.tell(h, w, "UserPromptSubmit", "busy", "a prompt"), "")
+        self.tell(h, t, "SessionStart", "idle"); t.send(b"\x1b[O"); t.read(.1)
+        self.assertIn("needs an answer", self.tell(h, t, "Notification", "waiting"))
+        t.send(b"Draw||1b,5d3737373b6e6f746966793b,6e61746976653b616c65727407\n")
+        t.read(.3); self.assertNotIn(b"native;alert", t.got); self.assertEqual(t.got.count(b"needs an answer"), 1)
+    def test_queued_at_handoff(self):
+        h, t = self.start(settings="")
+        for words in ("first queued", "second queued"):
+            t.got = b""; t.send(b"None||"); self.assertTrue(t.until(lambda: b"PREFIX" in t.got)); t.send(words.encode() + b"\r"); t.read(.2)
+        for words in ("first queued", "second queued", "second queued"):
+            self.tell(h, t, "UserPromptSubmit", "busy", words)
+        listed = self.copies(h)
+        self.assertCountEqual([x[2] for x in listed if x[3] == "prompt"], ["first queued", "second queued", "second queued"])
+    def test_outside_leet(self):
+        h, t = self.start(launch=False); self.tell(h, t, "UserPromptSubmit", "busy", "not ours")
+        self.assertFalse(glob.glob(h.at + "/.cache/leet-blocks/state/*"))
     def test_without_a_person(self):
         h, t = self.start(env={"KIND": "sdk"})
         self.assertEqual(self.tell(h, t, "UserPromptSubmit", "", "a prompt"), "")
+    def test_invitation(self):
+        with probe.Home() as h, mock.patch.object(states, "DIR", h.at + "/state/"), mock.patch.object(beside, "HOME", h.at):
+            child, outer = os.getppid(), "/dev/outer"
+            env = dict(LEET_CHAT=f"{child} {outer}", LEET_WRAP="123 /dev/inner")
+            with states.pane(outer) as d: d.update(child=child, wrap=env["LEET_WRAP"])
+            with mock.patch.dict(os.environ, env), mock.patch.object(beside.subprocess, "run", side_effect=AssertionError("unexpected ps")):
+                self.assertEqual(beside.chat({})["tty"], outer)
+                self.assertIsNone(beside.chat({"agent_id": "helper"}))
+                for key, wrong in (("LEET_WRAP", "124 /dev/inner"), ("LEET_WRAP", "123 /dev/other"), ("LEET_CHAT", f"{child} ?"), ("LEET_CHAT", f"{child + 1} {outer}")):
+                    with mock.patch.dict(os.environ, {key: wrong}): self.assertIsNone(beside.chat({}))
     def test_damaged(self):
         for part in ("moments.py", "states.py"):
             h, t = self.start(damage=part)

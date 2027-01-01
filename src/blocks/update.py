@@ -214,7 +214,7 @@ def apply(a):
     stamp, said, bad = a["stamp"], [], []
     blocks = ".local/share/leet-blocks"
     single = [p for p in a["files"] if not p.startswith((blocks, ".claude/skills/hover-explain", ".config/ghostty/btop/", ".config/ghostty/yazi/"))]
-    paths = sorted(set(single + [x for pair in RENAMED if not pair[0].startswith(".cache") for x in pair] + [blocks, ".claude/skills/hover-explain", ".config/ghostty/btop", ".config/ghostty/yazi", ".zshrc", ".bashrc", VERSION, ".local/bin/agents"]
+    paths = sorted(set(single + [x for pair in RENAMED if not pair[0].startswith(".cache") for x in pair] + [blocks, ".claude/settings.json", ".claude/skills/hover-explain", ".config/ghostty/btop", ".config/ghostty/yazi", ".zshrc", ".bashrc", VERSION, ".local/bin/agents"]
         + [".local/bin/" + n for n in ("attach", "changes", "computers", "resume", "notes")] + glob.glob(".config/ghostty/halo-*.glsl") + [".config/ghostty/" + n for n in ("theme-now.conf", "background.conf", "colours.zsh", "accent")]
         + [".config/ghostty/backgrounds/" + n for n in a["lists"]] + ([APP, ONE, AGENTS % "wave", AGENTS % "leet"] if KIND == "mac" else [".config/xdg-terminals.list"] if KIND in ("linux", "wsl") else [".local/bin/tools", ".local/bin/crossover", ".config/ghostty/tmux.conf", ".termux/termux.properties"])))
     said.append("undo archive: %d files, %s" % (keep(paths, stamp), stamp))
@@ -264,6 +264,9 @@ def apply(a):
         write(".config/xdg-terminals.list", "com.mitchellh.ghostty.desktop\n" + "".join(l + "\n" for l in read(".config/xdg-terminals.list").split("\n") if l and "ghostty" not in l))
     if KIND in ("linux", "wsl") and not TEST and shutil.which("tmux"):       # a tmux that runs keeps its old keys until it reads them again
         subprocess.run(["tmux", "-L", "leet", "source-file", HOME + "/.config/ghostty/tmux.conf"], capture_output=True, timeout=20)
+    if KIND != "phone":                                    # there Claude runs in a Linux of its own, without these files' Python
+        r = subprocess.run([sys.executable, blocks + "/beside.py", "on"], capture_output=True, text=True)
+        if r.returncode: bad.append(r.stderr.strip() or "Claude's hooks could not be added")
     if KIND != "phone" and not TEST:
         r = subprocess.run([".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
         if r.returncode: bad.append("the colours could not be written: " + (r.stderr or r.stdout).strip()[-200:])

@@ -46,6 +46,25 @@ class Away(unittest.TestCase):
             got = away.give()
         self.assertEqual(got, {"chats": [(1, "Tides", "Claude · Tide Tables")], "projects": [(2, "Star Map", "")], "jobs": [(4, "a job", "done · Shop")]})
 
+class TwoClicks(unittest.TestCase):
+    def test_one_block(self):
+        """A double click on the widget bar opens one block, also when opening it is slow; a later click opens another."""
+        code = """import sys, time; sys.path.insert(0, sys.argv[1]); import toolbar as t
+def opens(name, *_): open(sys.argv[2], "a").write(name + "\\n"); time.sleep(.4)
+t.open_block, t.keep_closer, t.tab_terminals = opens, lambda: None, lambda *_: []
+t.bar()"""
+        with probe.Home() as h:
+            t = probe.Terminal([probe.PY, "-c", code, probe.BLOCKS, h.at + "/out"], {**h.env, "LEET_AGAIN": "1"}, 14, 60, h.at)
+            count = lambda: len(h.read("out").split()) if os.path.exists(h.at + "/out") else 0
+            self.assertTrue(t.until(lambda: any("files" in r for r in t.rows()), 10))
+            y = next(i for i, r in enumerate(t.rows()) if "files" in r)
+            at = (55, y * 21 + 10) if b"\x1b[?1016h" in t.got else (5, y)      # some bars count in pixels
+            probe.click(t, *at); probe.click(t, *at); t.read(1.5)
+            self.assertEqual(count(), 1)
+            probe.click(t, *at); t.read(1)
+            self.assertEqual(count(), 2)
+            t.close()
+
 class Plates(unittest.TestCase):
     def test_names_of_ais_can_be_read(self):
         """The name of every AI stands out from its plate, in every look."""

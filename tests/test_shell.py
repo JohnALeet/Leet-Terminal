@@ -1,6 +1,53 @@
-"""leet-shell and tmux.conf: the blocks on Linux and Windows. A tmux of its own, in a folder of its own."""
-import re, shutil, unittest
+"""Shell clicks in zsh, and the blocks on Linux and Windows. Each test has its own terminal and home."""
+import glob, os, re, select, shutil, time, unittest
 import common, clicks, probe, shell
+
+@unittest.skipUnless(shutil.which("zsh"), "zsh isn't installed")
+class Zsh(unittest.TestCase):
+    def click(self, pieces, want, drag=b"", replay=False):
+        with probe.Home() as h:
+            h.put(".zshrc", r'''bindkey -e
+source "$ATTACH"
+_dragged() { print -rn -- "$*" >drag }
+_observed() { _clicked "$@"; print -rn -- "$BUFFER" >done }
+zle -N _observed; zle -F -w $_click_fd _observed
+_save() { print -rn -- "$BUFFER" >got }
+zle -N _save; bindkey '^G' _save; bindkey '\e[D' backward-char
+bindkey -s '\e[8;' '!'
+PROMPT='READY> '
+''')
+            t = probe.Terminal(["zsh", "-d"], {**h.env, "ZDOTDIR": h.at, "TERM_PROGRAM": "ghostty", "ATTACH": common.SRC + "/ghostty/attach.zsh"}, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: b"READY>" in t.got and b"\x1b[?2004h" in t.got), t.got)
+                with open(glob.glob(h.at + "/.cache/leet-blocks/clicks/*")[0], "w") as pipe:
+                    pipe.write("10 20 1200 756 1 30 40\n")
+                # Read the query ourselves: probe normally sends its own cursor reply.
+                out = b""
+                while b"\x1b[16t\x1b[6n" not in out:
+                    self.assertTrue(select.select([t.fd], [], [], 2)[0], out); out += os.read(t.fd, 4096)
+                end = time.monotonic() + 1.35
+                for d in pieces:
+                    t.send(d); time.sleep(0.03)
+                self.assertTrue(t.until(lambda: os.path.isfile(h.at + "/done"), end - time.monotonic()), t.got)
+                if replay:                      # wake zle, then save after it processes the queued keys
+                    t.send(b"\x05"); t.read(0.1); t.send(b"\x07")
+                    self.assertTrue(t.until(lambda: os.path.isfile(h.at + "/got"), 1))
+                self.assertEqual(h.read("got" if replay else "done"), want.encode(), t.got)
+                self.assertEqual(h.read("drag"), drag)
+            finally:
+                t.p.kill(); t.close()
+
+    def test_click_keeps_keys(self):
+        self.click([b"aR\x1b[6;2", b"1;10tbR\xc3", b"\xa9x\x1b[Dy\x1b[8;", b"12R"], "aRbRéyx", b"8 12 21 10", True)
+
+    def test_click_printable(self):
+        self.click([b"aR\xc3", b"\xa9\x1b[8;12R!\x1b[6;21;10t"], "aRé!", b"8 12 21 10")
+
+    def test_click_missing_cell_size(self):
+        self.click([b"ab\x1b[3;11Rx"], "abx")
+
+    def test_click_missing_reply(self):
+        self.click([b"ab\x1b[6;21;10t\x1b[8;"], "ab!", replay=True)      # even the unfinished reply is a key
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux isn't installed")
 class Shell(unittest.TestCase):

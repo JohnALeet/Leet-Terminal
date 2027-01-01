@@ -51,6 +51,13 @@ class Closer(unittest.TestCase):
             self.assertLess(time.time(), end, self.log())
             time.sleep(0.05)
 
+    def test_click_rechecks_focus(self):
+        """Check the guard's place without changing focus on a real Mac."""
+        with open(common.SRC + "/mac/closer/clicks.swift") as f:
+            tell = f.read().split("func tell(", 1)[1]
+        guard = tell.split("let tty = osa(", 1)[1].split("let fd = open(", 1)[0]
+        self.assertIn('guard pipes.contains(name), attr(pane.text, "AXFocused") as? Bool == true else { return }', guard)
+
     def test_builds(self):
         sdk = subprocess.run(["xcrun", "--show-sdk-version"], stdout=subprocess.PIPE).stdout.decode().strip()
         if sdk and int(sdk.split(".")[0]) < 12:

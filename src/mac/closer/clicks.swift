@@ -71,7 +71,7 @@ extension Closer {
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
             let tty = osa("tell application id \"com.mitchellh.ghostty\" to return tty of focused terminal of selected tab of front window")
             let name = (tty as NSString).lastPathComponent
-            guard pipes.contains(name) else { return }
+            guard pipes.contains(name), attr(pane.text, "AXFocused") as? Bool == true else { return }
             var list = ""
             if !drag, let words = try? String(contentsOfFile: NSHomeDirectory() + "/.cache/leet-blocks/menu/" + name, encoding: .utf8), words.count > 7,
                let text = attr(pane.text, "AXValue") as? String, !self.scrolledUp(pane.text) {

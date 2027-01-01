@@ -1,191 +1,10 @@
-"""The extras around an AI in the terminal: the text box (select all, the paperclip, marked words, files for another
-computer), and the watch (names on tabs, alerts, snapshots for undo, recovery). relay.py asks them, and does
-without any that fails. None of them may stand between you and the program: they answer, relay.py passes on."""
+"""The text box around an AI: selecting words, attaching files and sending them to another computer."""
 import base64, fcntl, glob, json, os, re, select, shlex, struct, subprocess, sys, tarfile, termios, threading, time
-import base, moments, recover, states, textbox
-from relay import FOCUS, unfinished
+import textbox
+from relay import END, PASTE, unfinished
 
 HOME = os.path.expanduser("~")
 ALL = (b"\x1b[9005~", b"\x1b[97;9u")                       # Cmd A
-UNREAD = HOME + "/.cache/leet-blocks/box-unread"           # a line for each time the words in Claude's box could not be read
-TITLE = re.compile(rb"\x1b\][02];([^\x07\x1b]*)(?:\x07|\x1b\\)")
-NOTICE = re.compile(rb"\x1b\](?:777;notify;|9;(?!4;))[^\x07\x1b]*(?:\x07|\x1b\\)")   # the program's own alerts; ours take their place
-DOTS = {"working": "🔵 ", "waiting": "🟠 ", "done": "🟢 "}
-PASTE = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.S)
-
-class Watch:
-    """Follows what the AI in this terminal is doing: names the tab, tells you when it needs you, and
-    remembers the project's files before each prompt."""
-    def __init__(self, core, box):
-        self.core, self.box, self.tty, self.folder = core, box, os.ttyname(0), os.getcwd()
-        label = os.environ.pop("LEET_NAME", "")            # what opened here, where the program only leads to another computer
-        self.app = label or {"claude": "Claude", "kiro-cli": "Kiro", "gemini": "Gemini", "codex": "Codex"}.get(os.path.basename(core.command[0]), os.path.basename(core.command[0]))
-        self.name, self.topic = label or moments.project(self.folder), ""
-        self.state, self.since, self.seen, self.focused, self.shown = "", time.time(), True, True, None
-        self.last_out, self.looked, self.set, self.stamp = time.time(), 0, base.settings(), 0
-        self.local = not core.to and not core.host
-        self.book = dict(pid=os.getpid(), app=self.app, folder=self.folder, tty=self.tty, command=" ".join(shlex.quote(c) for c in core.command), started=time.time(), asked="", draft="", id="", state="", t=time.time())
-        self.count = 0                                     # letters typed since the last Return
-        self.booked, self.typed, self.ready = None, 0, os.environ.pop("LEET_DRAFT", "")
-        self.mine, self.taking = "", None
-        self.snap("When you started " + self.app, "start")
-
-    def snap(self, words, kind="prompt"):
-        if self.local:
-            self.taking = moments.remember(self.set, self.folder, words, kind)
-
-    def taken(self):
-        """Did the last snapshot work? If not, the tab says so until one does."""
-        if self.taking and self.taking.poll() is not None:
-            failed, self.taking = self.taking.returncode, None
-            if failed:
-                self.core.guard.bad["undo"] = 1
-                self.core.lost("undo")
-            elif self.core.guard.bad.pop("undo", 0):
-                self.core.out(self.title())
-
-    def sent(self, words):
-        """You pressed Return with words in the text box."""
-        words = words.strip()
-        if not words or words[0] == "/" and " " not in words:
-            return
-        self.book.update(asked=words[:20000], draft="")
-        if not self.core.modes.get(1049):                     # it writes down the page: a mark, so that Cmd up and down jump between prompts
-            self.core.out(b"\x1b]133;A;redraw=0;aid=leet\x07")
-        self.snap(words)
-        self.turn("working")
-
-    def readable(self, words):
-        """Return was pressed after typing: could we read the words? leet check tells when that fails time after time,
-        because then an update of Claude draws its text box in a new way."""
-        typed, self.count = self.count, 0
-        if self.app != "Claude" or not self.local or typed < 12 and not words:
-            return
-        try:
-            if words:
-                os.path.exists(UNREAD) and os.unlink(UNREAD)
-            else:
-                with open(UNREAD, "a") as f:
-                    f.write(time.strftime("%Y-%m-%d %H:%M\n"))
-        except OSError:
-            pass
-
-    def title(self):
-        if not moments.on(self.set, "tab-names"):
-            return b""
-        name = self.mine or self.name + (" · " + self.topic if self.topic else "" if self.name == self.app else " · " + self.app)
-        name = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", name)      # a folder's name may hold codes for the terminal
-        return ("\x1b]2;" + DOTS.get(self.state if self.state != "done" or not self.seen else "", "") + name + "\x07").encode()
-
-    def filter(self, d):
-        """What the program writes, with our name on the tab and without its own alerts."""
-        if b"\x1b]" not in d:
-            return d
-        if moments.on(self.set, "alerts"):
-            d = NOTICE.sub(b"", d)
-        if moments.on(self.set, "tab-names"):
-            def named(m):
-                t = re.sub(r"^[^\w(]+", "", m[1].decode("utf-8", "replace")).strip()
-                self.topic = "" if not t or t.lower() in (self.app.lower(), self.name.lower(), "claude code", "kiro-cli") else t if len(t) <= 32 else t[:31] + "…"
-                return self.title()
-            d = TITLE.sub(named, d)
-        return d
-
-    def look(self):
-        """You are looking at this terminal."""
-        if not self.seen:
-            self.seen = True
-            self.save()
-
-    def turn(self, state):
-        if state == self.state:
-            return
-        long, self.state, self.since = time.time() - self.since, state, time.time()
-        self.seen = state == "working" or self.focused
-        self.save()
-        if state in ("waiting", "done") and not self.focused and (state == "waiting" or long > 8):
-            self.core.out(moments.alert(self.set, self.app, self.name, self.topic, state).encode())
-        if state == "done" and self.local:
-            moments.finished(self.set, self.folder, self.tty)
-
-    def save(self):
-        states.save(self.tty, pid=os.getpid(), app=self.app, project=self.name, topic=self.topic, folder=self.folder, state=self.state, t=self.since, seen=self.seen)
-        self.core.out(self.title())
-
-    def journal(self, now):
-        """Kept until the chat ends normally: if it is cut off, recover.py knows where you were."""
-        if not self.local:
-            return
-        if self.ready and now - self.last_out > 1.2 and now - self.book["started"] > 2 or self.typed and now - self.typed > 0.7:
-            try:
-                found, s = self.box.box()
-                y = textbox.cursor_row(s.rows, s.y, s.h)
-                if self.ready and textbox.there(s.rows, y) and not self.box.menu(s, y):      # back after an interruption: your words, not sent
-                    text = json.load(open(self.ready))
-                    os.unlink(self.ready)
-                    self.ready = ""
-                    self.core.send(b"\x1b[200~" + re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text).encode() + b"\x1b[201~")
-                    self.typed = now
-                elif self.typed:
-                    self.typed = 0
-                    self.book["draft"] = textbox.joined(found, self.core.w).strip()[:20000] if found else ""
-            except (OSError, ValueError, IndexError):
-                self.ready, self.typed = "", 0
-        if self.ready and now - self.book["started"] > 120:
-            self.ready = ""
-        if self.app == "Claude" and not self.book["id"]:
-            try:
-                self.book["id"] = json.load(open(f"{HOME}/.claude/sessions/{self.core.pid}.json")).get("sessionId", "")
-            except (OSError, ValueError):
-                pass
-        self.book["state"] = self.state
-        if {**self.book, "t": 0} != self.booked:
-            self.book["t"] = now
-            self.booked = {**self.book, "t": 0}
-            recover.write(f"{recover.DIR}{os.getpid()}.json", self.book)
-
-    def ended(self, normally):
-        if normally:
-            recover.done(os.getpid())
-        elif self.local:
-            recover.write(f"{recover.DIR}{os.getpid()}.json", {**self.book, "state": self.state, "closed": True})
-
-    def tick(self):
-        """Once a second."""
-        now = time.time()
-        if now - self.looked < 1:
-            return
-        self.looked = now
-        if not self.seen and states.was_seen(self.tty):    # you read or answered it on the agents page
-            self.look()
-        mine = (lambda n: n.get(f"wrap-{os.getpid()}") or n.get(self.book["id"], ""))(states.names())
-        if mine != self.mine:                              # the name you gave it there
-            self.mine = mine
-            self.save()
-        try:
-            t = os.stat(HOME + "/.config/ghostty/leet-settings").st_mtime_ns
-            if t != self.stamp:
-                self.stamp, self.set = t, base.settings()
-        except OSError:
-            pass
-        if self.shown is None:
-            self.shown = True
-            self.save()
-        self.taken()
-        self.journal(now)
-        if self.app == "Claude" and self.local:            # it says so itself
-            try:
-                s = json.load(open(f"{HOME}/.claude/sessions/{self.core.pid}.json")).get("status")
-            except (OSError, ValueError):
-                return
-            if s == "busy":
-                self.turn("working")
-            elif s == "waiting":
-                self.turn("waiting")
-            elif self.state in ("working", "waiting") and now - self.since > 2:
-                self.turn("done")
-        elif self.state == "working" and now - self.last_out > 5:      # other AIs keep something moving while they work
-            self.turn("done")
 
 def quote(p):
     return re.sub(r"([^\w@%+=:,./~\-\u0080-\U0010ffff])", r"\\\1", p)
@@ -235,12 +54,11 @@ def written(paths, to=""):
 
 class Extras:
     def __init__(self, core):
-        self.core, self.watch = core, None
+        self.core = core
         self.tail, self.sel, self.followed = b"", None, 0  # what was drawn since we last looked; the words Cmd A marked
         self.eaten = False                                 # a click on the arrow, whose release is still to come
         self.part, self.from_ = None, None                 # words you marked in the text box with the mouse; where the mouse went down
         self.screen, self.above, self.clicks = None, False, click_pipe()     # above: the last click was outside the text box
-        self.watch = Watch(core, self)
 
     # What relay.py asks, about the text box
     def rest(self):
@@ -281,46 +99,6 @@ class Extras:
         except (ValueError, IndexError, OSError):
             pass
 
-    # What relay.py asks, about the chat
-    def tick(self):
-        self.watch.tick()
-
-    def filter(self, d):
-        if len(d) > 8:
-            self.watch.last_out = time.time()
-        return self.watch.filter(d)
-
-    def heard(self, d):
-        """You typed this, or came to this terminal, or left it."""
-        if FOCUS.search(d):
-            self.watch.focused = d.rfind(b"\x1b[I") > d.rfind(b"\x1b[O")
-            if self.watch.focused:
-                self.watch.look()
-                self.look_of_project()
-            d = FOCUS.sub(b"", d)
-        elif not d.startswith(b"\x1b[<35;"):
-            self.watch.focused = self.watch.focused or not states.told(self.watch.tty)   # typed by the agents page, not here
-            self.watch.look()
-        if not d:
-            return
-        self.watch.typed = time.time()
-        fast = re.fullmatch(rb"([^\x00-\x1f\x7f]*[^\x00-\x1f\x7f\\])\r", d)      # the last letters and Return in one go (not \ Return: that is a new line)
-        if (fast or d in (b"\r", b"\x1b[13u")) and self.watch.state != "waiting":
-            words = self.typed_words() + (fast[1].decode("utf-8", "replace") if fast else "")
-            if not self.core.guard.off("box"):
-                self.watch.readable(words)
-            self.watch.sent(words)
-        elif d[0] >= 32 and d[0] != 127:
-            self.watch.count += len(d)
-
-    def leave(self):
-        """This terminal is no longer in the lists."""
-        self.region(False)
-        states.gone(self.watch.tty)
-
-    def ended(self, normally):
-        self.watch.ended(normally and self.watch.state != "working")
-
     def follow(self):
         """Bring our copy of the screen up to date."""
         if not self.screen:
@@ -344,6 +122,18 @@ class Extras:
             del s.rows[:extra]
             s.y -= extra
         return s
+
+    def draft(self, ready, typed):
+        found, s = self.box()
+        y = textbox.cursor_row(s.rows, s.y, s.h)
+        if ready and textbox.there(s.rows, y) and not self.menu(s, y):      # back after an interruption: your words, not sent
+            text = json.load(open(ready))
+            os.unlink(ready)
+            self.core.send(b"\x1b[200~" + re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text).encode() + b"\x1b[201~")
+            return "", time.time(), None
+        elif typed:
+            return ready, 0, textbox.joined(found, self.core.w).strip()[:20000] if found else ""
+        return ready, typed, None
 
     def typed_words(self):
         """The words in the text box."""
@@ -377,7 +167,7 @@ class Extras:
     def menu(self, s, y):
         """Claude's own text box lies between two lines. Without them, its arrow marks a choice in a list: No, exit."""
         first, last, _ = textbox.area(s.rows, y)
-        return bool(self.watch) and self.watch.app == "Claude" and not first < y <= last
+        return os.path.basename(self.core.command[0]) == "claude" and not first < y <= last
 
     def mark(self, start, end):
         """You dragged the mouse from one place (column, row) to another. In the text box, what you type next takes its place."""
@@ -489,8 +279,10 @@ class Extras:
 
     def typed(self, d):
         """What you typed. Returns what the program should get. Nothing that was dealt with may stay in core.left: if we fail, that is passed on."""
+        paste = d.startswith(PASTE)
+        keys = b"" if paste else d                         # only real keys can be clicks or shortcuts
         for k in ALL:
-            if k in d:
+            if k in keys:
                 a, b = d.split(k, 1)
                 self.core.send(self.typed(a)) if a else None
                 self.core.left = b
@@ -499,16 +291,16 @@ class Extras:
                 elif not self.sel:
                     self.select_all()
                 return self.typed(b) if b else b""
-        press = re.search(rb"\x1b\[<0;(\d+);(\d+)M", d)
-        if self.eaten and re.search(rb"\x1b\[<0;\d+;\d+m", d):   # the end of a click on the arrow
+        press = re.search(rb"\x1b\[<0;(\d+);(\d+)M", keys)
+        if self.eaten and re.search(rb"\x1b\[<0;\d+;\d+m", keys):   # the end of a click on the arrow
             self.eaten = False
-            d = re.sub(rb"\x1b\[<0;\d+;\d+m", b"", d, count=1)
+            keys = d = re.sub(rb"\x1b\[<0;\d+;\d+m", b"", d, count=1)
         if press and self.on_arrow(int(press[1]) - 1, int(press[2]) - 1):
             self.attach()
             rest = d[:press.start()] + d[press.end():]
             self.eaten = not re.search(rb"\x1b\[<0;\d+;\d+m", rest)
             return re.sub(rb"\x1b\[<0;\d+;\d+m", b"", rest, count=1)
-        for m in re.finditer(rb"\x1b\[<0;(\d+);(\d+)([Mm])", d):    # dragging, in a program that follows the mouse
+        for m in re.finditer(rb"\x1b\[<0;(\d+);(\d+)([Mm])", keys):    # dragging, in a program that follows the mouse
             at = (int(m[1]) - 1, int(m[2]) - 1)
             if m[3] == b"M":
                 self.part, self.from_ = None, at
@@ -519,9 +311,10 @@ class Extras:
             d = self.replace(d)
             if not d:
                 return d
+        typing = d and (d[0] >= 32 and d[0] != 127 or paste)
         if press:
             self.click(int(press[2]) - 1)
-        elif d and (d[0] >= 32 and d[0] != 127 or d.startswith(b"\x1b[200~")):
+        elif typing:
             self.region(False)                             # typing goes to the box
         if self.sel and d and not re.fullmatch(rb"(?:\x1b\[<(?:3[2-9]|6\d);\d+;\d+[Mm]|\x1b\[[IO])+", d):
             found, up = self.sel
@@ -529,27 +322,17 @@ class Extras:
             self.core.out(textbox.paint(found, up, on=False).encode())
             if d in (b"\x7f", b"\x08", b"\x1b[3~", b"\x18", b"\x1b[127u"):
                 return textbox.clearing(found).encode()
-            if d[0] >= 32 and d[0] != 127 or d.startswith(b"\x1b[200~"):
+            if typing:
                 self.core.send(textbox.clearing(found).encode())
                 time.sleep(0.03)
         if self.core.to or self.core.host:
-            m = PASTE.search(d)
-            text = m[1] if m else d if len(d) > 3 and d[:1] in b"/'" else b""
+            marked = paste and d.endswith(END)
+            text = d[len(PASTE):-len(END)] if marked else d if len(d) > 3 and d[:1] in b"/'" else b""
             files = dropped(text.decode("utf-8", "replace")) if text else None
             if files:
-                self.core.send(d[:m.start()] if m else b"")
-                threading.Thread(target=self.carry, args=(files, bool(m)), daemon=True).start()
-                return d[m.end():] if m else b""
+                threading.Thread(target=self.carry, args=(files, marked), daemon=True).start()
+                return b""
         return d
-
-    def look_of_project(self):
-        """A project may have a look of its own."""
-        try:
-            looks = open(HOME + "/.cache/leet-blocks/project-looks").read().split("\n")
-        except OSError:
-            return
-        if any(looks):
-            subprocess.Popen([HOME + "/.local/bin/leet", "_in", self.watch.folder], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def carry(self, files, marked):
         try:

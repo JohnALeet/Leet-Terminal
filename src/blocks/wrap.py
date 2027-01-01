@@ -5,7 +5,7 @@ undo, recovery, alerts, names on tabs, and files dropped into a program on anoth
   wrap.py COMMAND ...                 a program on this computer
   wrap.py --ssh HOST COMMAND ...      any other computer
 
-relay.py passes the keys on, extras.py has the extras. In simple mode (leet toggle simple), and with
+relay.py passes the keys on. extras.py runs the text box and watch.py follows the chat. In simple mode (leet toggle simple), and with
 NO_WRAP=1 before the command, the program runs by itself with nothing in between.
 """
 import os, re, sys
@@ -33,13 +33,26 @@ def main():
         host, a = a[1], a[2:]
     if not a or a[0] in ("--to", "--ssh"):
         sys.exit(__doc__.strip())
-    if sys.stdin.isatty() and sys.stdout.isatty() and not os.environ.get("NO_WRAP") and not simple() and not inside():
+    terminal = sys.stdin.isatty() and sys.stdout.isatty() and not os.environ.get("NO_WRAP") and not inside()
+    os.environ.pop("LEET_CHAT", None)                       # a new pane may inherit the old pane's environment
+    outer = os.ttyname(0) if terminal and not to and not host and os.path.basename(a[0]) == "claude" else ""
+    def launch(wrap=""):
+        if outer:
+            try:
+                import states
+                states.launch(outer, wrap)
+            except Exception:                              # damaged hooks must not prevent the chat starting
+                pass
+    if terminal and not simple():
         try:
             from relay import Relay
         except Exception:                                  # our file is damaged: the program runs by itself
             Relay = None
         if Relay:
-            sys.exit(Relay(a, to, host).run())
+            sys.exit(Relay(a, to, host).run(launch))
+    if outer:
+        os.environ.pop("LEET_WRAP", None)
+        launch()
     try:
         os.execvp(a[0], a)
     except OSError as e:

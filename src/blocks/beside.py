@@ -1,23 +1,26 @@
-"""Beside Claude, never between you and it: in simple mode Claude runs this itself (its hooks) when you send a prompt,
+"""Beside Claude, never between you and it: Claude runs this itself (its hooks) when you send a prompt,
 when it asks you something, and when it is done. If it fails, Claude goes on as if it wasn't there.
 
   beside.py              one of those moments; Claude tells which on standard input
-  beside.py on | off     put these hooks in Claude's settings, or take them out: leet toggle simple does it"""
+  beside.py on | off     put these hooks in Claude's settings, or take them out"""
 import json, os, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 SETTINGS = os.path.realpath(HOME + "/.claude/settings.json")
 ME = "leet-blocks/beside.py"
-MOMENTS = {"SessionStart": "startup|resume", "UserPromptSubmit": "", "Notification": "permission_prompt|elicitation_dialog", "Stop": "", "StopFailure": ""}
+COMMANDS = tuple(p + " ~/.local/share/" + ME for p in ("/usr/bin/python3", "python3"))
+MOMENTS = {"SessionStart": "startup|resume|clear", "UserPromptSubmit": "", "Notification": "permission_prompt|elicitation_dialog", "Stop": "", "StopFailure": ""}
 
 def ours(group):
-    return any(ME in str(h.get("command", "")) for h in group.get("hooks", []) if isinstance(h, dict)) if isinstance(group, dict) else False
+    return isinstance(group, dict) and any(isinstance(h, dict) and h.get("command") in COMMANDS for h in group.get("hooks", []))
 
 def installed(d=None):
     """How many of the moments Claude tells us about."""
     try:
-        d = d or json.load(open(SETTINGS))
-        return sum(any(map(ours, (d.get("hooks") or {}).get(m) or [])) for m in MOMENTS)
+        if d is None:
+            with open(SETTINGS, encoding="utf-8") as f:
+                d = json.load(f)
+        return 0 if d.get("disableAllHooks") else sum(any(ours(g) and g.get("matcher", "") == matcher for g in (d.get("hooks") or {}).get(m, [])) for m, matcher in MOMENTS.items())
     except (OSError, ValueError, AttributeError, TypeError):
         return 0
 
@@ -27,7 +30,7 @@ def install(want):
         with open(SETTINGS, encoding="utf-8") as f:
             words = f.read()
         d = json.loads(words) if words.strip() else {}
-        if not isinstance(d, dict) or not isinstance(d.get("hooks", {}), dict) or not all(isinstance(g, list) for g in d.get("hooks", {}).values()):
+        if not isinstance(d, dict) or not isinstance(d.get("hooks", {}), dict) or not all(isinstance(g, list) and all(isinstance(v, dict) and isinstance(v.get("hooks", []), list) for v in g) for g in d.get("hooks", {}).values()):
             raise ValueError("it isn't written the way I know")
     except FileNotFoundError:
         if not want:
@@ -39,9 +42,9 @@ def install(want):
     hooks = {m: [o for o in map(others, groups) if o.get("hooks") or o in groups] for m, groups in d.get("hooks", {}).items()}
     hooks = {m: g for m, g in hooks.items() if g or not any(map(ours, d["hooks"][m]))}
     if want:
-        py = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else "python3"
+        command = COMMANDS[0 if os.path.exists("/usr/bin/python3") else 1]
         for m, which in MOMENTS.items():
-            hooks.setdefault(m, []).append({**({"matcher": which} if which else {}), "hooks": [{"type": "command", "command": f"{py} ~/.local/share/{ME}", "timeout": 10}]})
+            hooks.setdefault(m, []).append({**({"matcher": which} if which else {}), "hooks": [{"type": "command", "command": command, "timeout": 10}]})
     new = {**d, "hooks": hooks}
     if not hooks:
         new.pop("hooks")
@@ -63,53 +66,86 @@ def install(want):
         return f"Claude's settings could not be changed: {e}"
     return ""
 
-def chat():
-    """The chat that called us: what Claude keeps about it, and its terminal. None if it has none, or if extras.py looks after it."""
-    rows = subprocess.run(["ps", "-axo", "pid=,ppid=,tty=,command="], stdout=subprocess.PIPE, timeout=5).stdout.decode("utf-8", "replace")
-    ps = {f[0]: f[1:] for f in (l.split(None, 3) for l in rows.splitlines()) if len(f) == 4}
-    pid = str(os.getppid())
-    while pid in ps and pid not in ("0", "1"):
-        up, tty, _ = ps[pid]
-        try:
-            with open(f"{HOME}/.claude/sessions/{pid}.json") as f:
-                c = {**json.load(f), "tty": "/dev/" + tty}
-        except (OSError, ValueError):                      # a shell between Claude and us
-            pid = up
-            continue
-        looked_after = "leet-blocks/wrap.py" in ps.get(up, ["", "", ""])[2]
-        return None if looked_after or "?" in tty or c.get("kind", "interactive") != "interactive" else c
+def chat(told):
+    """Match the launch record, not just a tty inherited by a new tab or a nested Claude."""
+    import states
+    child, _, tty = os.environ.get("LEET_CHAT", "").partition(" ")
+    if not child.isdecimal() or not tty.startswith("/dev/") or told.get("agent_id") or told.get("agent_type"):
+        return
+    pid = int(child)
+    d = states.read(states.DIR + os.path.basename(tty))
+    if d.get("child") != pid or d.get("tty") != tty or d.get("wrap") != os.environ.get("LEET_WRAP", ""):
+        return
+    c = states.read(f"{HOME}/.claude/sessions/{pid}.json")
+    if c.get("kind", "interactive") != "interactive" or c.get("pid", pid) != pid:
+        return
+    # The hook may have a shell parent and no tty of its own. Never scan the machine's processes.
+    parent = os.getppid()
+    while parent != pid:
+        row = subprocess.run(["ps", "-p", str(parent), "-o", "ppid=,comm="], capture_output=True, text=True, timeout=1).stdout.strip().split(None, 1)
+        if len(row) != 2 or os.path.basename(row[1]) not in ("sh", "bash", "zsh", "dash"):
+            return
+        parent = int(row[0])
+    return {**c, "pid": pid, "tty": tty, "wrap": d["wrap"]}
 
 SAID = {}                                                  # what Claude is told to do: ring the terminal, show you a line
 
 def moment(told):
     import base, moments, states
-    c = chat()
+    what = told.get("hook_event_name")
+    c = chat(told) if what in MOMENTS else None
     if not c:
         return ""
-    what, set_, tty, folder = told.get("hook_event_name"), base.settings(), c["tty"], c.get("cwd") or told.get("cwd") or os.getcwd()
-    if what == "SessionStart":
-        moments.remember(set_, folder, "When you started Claude", "start")
-        return ""
-    words = (told.get("prompt") or "").strip()
-    if what == "UserPromptSubmit" and (not words or words[0] == "/" and " " not in words):
-        return ""
-    was = states.read(states.DIR + os.path.basename(tty))
-    state = {"UserPromptSubmit": "working", "Notification": "waiting"}.get(what, "done")
+    set_, tty, wrap = base.settings(), c["tty"], c["wrap"]
+    folder = told.get("cwd") or c.get("cwd") or os.getcwd()
     name, topic = moments.project(folder), c.get("name") or ""
-    quick = state == "done" and was.get("state") == "working" and time.time() - was.get("t", 0) < 8      # you are still looking at it
-    states.save(tty, pid=c["pid"], app="Claude", project=name, topic=topic, folder=folder, state=state, t=time.time(), seen=state == "working" or quick)
-    if state == "working":
+    words, bell, now = moments.prompt(told.get("prompt")), "", time.time()
+    state = {"SessionStart": "", "UserPromptSubmit": "working", "Notification": "waiting"}.get(what, "done")
+    with states.pane(tty) as d:
+        if d.get("child") != c["pid"] or not d.get("hook") and what not in ("SessionStart", "UserPromptSubmit"):
+            return ""
+        first = not d.get("hook")
+        d.update(hook=True, id=told.get("session_id") or c.get("sessionId", ""))
+        copied = False
+        if what == "SessionStart" and not first:
+            d.pop("copied", None)
+        if state == "working" and words and d.get("copied"):
+            pending, receipt = d["copied"], moments.receipt(words)
+            # Return may precede SessionStart. Only a receipt for these words pays for this prompt.
+            if receipt in pending:
+                copied = True
+                d["copied"] = pending[pending.index(receipt) + 1:]
+        if state == "working" and not words:
+            return ""
+        was, since = d.get("state"), d.get("t", 0)
+        if state == "waiting":
+            request = c.get("statusUpdatedAt") or told.get("message", "")
+            if was == state and d.get("request") == request:
+                return ""
+            d["request"] = request
+        quick = state == "done" and was == "working" and now - since < 8
+        focused = wrap and d.get("focused", True)
+        d.update(project=name, topic=topic, folder=folder, state=state, t=now, seen=bool(state == "working" or focused or quick))
+        if what == "SessionStart":
+            start = not first or not d.get("started")
+            d["started"] = True
+        elif state == "working" and wrap:
+            d.update(asked=words[:20000], prompt=d.get("prompt", 0) + 1, submitted=now)
+        elif state in ("waiting", "done") and not focused and not quick and (wrap or state == "done"):
+            bell = moments.alert(set_, "Claude", name, topic, state)
+        if wrap and bell:
+            d["bell"] = bell                                # let this one through the relay's filter
+    if what == "SessionStart" and start:
+        moments.remember(set_, folder, "When you started Claude", "start")
+    if state == "working" and not copied:
         moments.remember(set_, folder, words)
-    if state != "done":                                    # when it asks you something, Claude sends an alert of its own
-        return ""
-    moments.finished(set_, folder, tty)
-    if undo_failed(was.get("t", 0)):
-        SAID["systemMessage"] = ("Leet Terminal could not remember your files before this prompt, so leet undo can't take it back. To see why: leet check")
-    if quick:
-        return ""
-    if sys.platform == "darwin":
-        moments.quietly(sys.executable, os.path.realpath(__file__), "seen", tty)
-    return moments.alert(set_, "Claude", name, topic, state)
+    if state == "done":
+        moments.finished(set_, folder, tty)
+        if undo_failed(since):
+            SAID["systemMessage"] = "Leet Terminal could not remember your files before this prompt, so leet undo can't take it back. To see why: leet check"
+        if not wrap and not quick and sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty":
+            moments.quietly(sys.executable, os.path.realpath(__file__), "seen", tty)
+    return bell
 
 def undo_failed(since):
     """Did a snapshot fail in this turn? moments.py leaves a line about it."""

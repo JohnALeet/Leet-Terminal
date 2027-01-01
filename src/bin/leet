@@ -173,7 +173,7 @@ def toggle(what, tty_=""):
         save_setting(what, now)
         if what == "simple":
             import beside
-            bad = beside.install(now == "on")              # Claude then tells us itself what we no longer see
+            bad = beside.install(True)
             words += (". " + bad) if bad else ""
         if what == "reading":
             t.apply(save_setting); background()

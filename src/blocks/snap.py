@@ -16,6 +16,10 @@ DAYS, BIG, MANY = 14, 20_000_000, 40_000
 REAL = "/Library/Developer/CommandLineTools/usr/bin/git"   # Apple's own /usr/bin/git only looks for this one, which takes as long as its work
 GIT = REAL if shutil.which("git") == "/usr/bin/git" and os.path.exists(REAL) else "git"
 
+LATE = "finished late; may include changes from this prompt"
+
+class NoProject(OSError): pass
+
 def root(folder):
     """The project a folder is in, or None where nothing should be remembered, such as your whole home folder."""
     folder = os.path.realpath(folder)
@@ -34,7 +38,7 @@ class Snap:
     def __init__(self, folder):
         self.top = root(folder)
         if not self.top:
-            raise OSError("This folder is not one project, so nothing is remembered here.")
+            raise NoProject("This folder is not one project, so nothing is remembered here.")
         self.dir = STORE + os.path.basename(self.top)[:30] + "-" + hashlib.sha1(self.top.encode()).hexdigest()[:10]
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(GIT_DIR=self.dir, GIT_WORK_TREE=self.top, GIT_LITERAL_PATHSPECS="1", GIT_TERMINAL_PROMPT="0",
@@ -51,7 +55,7 @@ class Snap:
         if p.returncode or not p.stdout.strip():
             return None
         id_, t, words = (p.stdout.strip() + " ").split(" ", 2)
-        return id_, float(t), words.strip(), "commit"
+        return id_, float(t), words.strip(), "commit", False
 
     def newest_change(self):
         """The newest prompt since which something is different now, or None."""
@@ -107,33 +111,37 @@ class Snap:
             write(large)
             self.git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", *large)      # -f: also one that has just grown
         self.git("add", "-A", "--ignore-errors", ".", ok=True)           # a file that cannot be read is left out
+        self.read_at = time.clock_gettime(time.CLOCK_MONOTONIC)     # write-tree and commit-tree do not read the files again
         return self.git("write-tree").decode().strip()
 
-    def keep(self, tree, words, kind):
-        note = json.dumps({"words": words[:400], "kind": kind})
-        c = self.git("commit-tree", tree, data=note.encode()).decode().strip()
+    def keep(self, tree, words, kind, late=False):
+        note = {"words": words[:400], "kind": kind}
+        if late: note["late"] = True
+        c = self.git("commit-tree", tree, data=json.dumps(note).encode()).decode().strip()
         self.git("update-ref", f"refs/snaps/{time.time_ns()}", c)
         return c
 
-    def take(self, words="", kind="prompt"):
+    def take(self, words="", kind="prompt", deadline=0):
         with self.alone():
-            c = self.keep(self.tree(), words, kind)
+            tree = self.tree()
+            c = self.keep(tree, words, kind, deadline and self.read_at > deadline)
+        if kind == "start":
             self.tidy()
-            return c
+        return c
 
     def tidy(self):
         mark = self.dir + "/tidied"
-        if os.path.exists(mark) and time.time() - os.path.getmtime(mark) < 86400:
+        if not os.path.isfile(self.dir + "/HEAD") or os.path.exists(mark) and time.time() - os.path.getmtime(mark) < 86400:
             return
         open(mark, "w").close()
         old = [r for r in self.git("for-each-ref", "--format=%(refname)", "refs/snaps").decode().split() if int(r.rsplit("/", 1)[1]) < time.time_ns() - DAYS * 86400 * 10**9]
         for r in old:
             self.git("update-ref", "-d", r)
         if old:
-            self.git("gc", "-q", "--prune=now", ok=True)
+            self.git("gc", "-q", "--prune=1.day.ago", ok=True)     # a prompt may still be saving new objects
 
     def list(self):
-        """[(id, when, words, kind)], newest first."""
+        """[(id, when, words, kind, late)], newest first."""
         if not os.path.exists(self.dir + "/HEAD"):
             return []
         found = []
@@ -143,7 +151,7 @@ class Snap:
                 note = json.loads(note)
             except ValueError:
                 note = {}
-            found.append((id_, int(ref.rsplit("/", 1)[1]) / 1e9, note.get("words", ""), note.get("kind", "prompt")))
+            found.append((id_, int(ref.rsplit("/", 1)[1]) / 1e9, note.get("words", ""), note.get("kind", "prompt"), note.get("late", False)))
         return found
 
     def changed(self, id_, until=None):
@@ -190,6 +198,17 @@ class Snap:
 
 def main():
     a = sys.argv[1:]
+    if a[:1] in (["_remember"], ["_tidy"]):
+        try:
+            s = Snap(a[1])
+            if a[0] == "_tidy": s.tidy()
+            else: s.take(a[2], a[3], float(a[4]))
+        except NoProject:                                  # skipping the home folder is not a failed copy
+            pass
+        except Exception as e:
+            from relay import note
+            note("undo" if a[0] == "_remember" else "snapshot cleanup", e); sys.exit(1)
+        return
     if len(a) < 2 or a[0] not in ("take", "list", "changed", "restore"):
         sys.exit(__doc__)
     try:
@@ -197,8 +216,8 @@ def main():
         if a[0] == "take":
             s.take(" ".join(a[2:]))
         elif a[0] == "list":
-            for id_, t, words, kind in s.list():
-                print(id_[:10], time.strftime("%a %H:%M", time.localtime(t)), words.replace("\n", " ")[:90])
+            for id_, t, words, kind, late in s.list():
+                print(id_[:10], time.strftime("%a %H:%M", time.localtime(t)), words.replace("\n", " ")[:90] + ("   " + LATE if late else ""))
         elif a[0] == "changed":
             all_ = s.list()
             for how, f in s.changed(a[2] if len(a) > 2 else all_[0][0]) if all_ or len(a) > 2 else []:

@@ -48,7 +48,7 @@ def bar():
     out("\x1b[?1049h\x1b[?25l\x1b[?1003h\x1b[?1006h" + "\x1b[?1016h" * pixels)
     hover, note, checked, born = None, "", 0, (os.path.getmtime(SELF), reloaded())
     typing, spy, spied = "", None, 0                         # the block in use before the mouse came to the bar
-    dirty, pressed = [True], [0]
+    dirty, pressed, opened = [True], [0], 0                  # opened: when the last click was dealt with
     icons = dict(WIDGETS + MORE) if nerd() else collections.defaultdict(str, {n: "" for n, _ in WIDGETS + MORE + [("new page", "")]})
     pages, at, stamp = bar_pages(), [0], [0]
     grab = None                                              # the button that was pressed, before it moves
@@ -366,7 +366,7 @@ def bar():
                         if name in ("more", "back"):
                             turn(1 if name == "more" else -1)
                             hover = None
-                        else:
+                        elif time.time() - opened > 0.5:       # not the second half of a double click, which waited while the first one opened it
                             if name in ("attach", "menu") and spy:
                                 seen = spy.communicate(timeout=5)[0].decode().split("\t")
                                 typing, spy = seen[0] if seen[-1].strip() != me else typing, None
@@ -378,7 +378,7 @@ def bar():
                         note = ""
                     except Exception as e:
                         note = str(e)
-                    dirty[0] = True
+                    dirty[0], opened = True, time.time()
     finally:
         out("\x1b[?1016l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[?1049l")
         termios.tcsetattr(0, termios.TCSADRAIN, old)

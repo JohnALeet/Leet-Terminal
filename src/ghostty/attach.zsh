@@ -92,25 +92,32 @@ if [[ -o interactive && -r $_wrap ]]; then
   }
   _stamp() { local -a s; zstat -A s +mtime ~/.cache/leet-blocks/reload 2>/dev/null; REPLY=$s }
   _clicked() {
-    local l reply r ch row top; IFS= read -r -u $1 l || return
+    local l reply r k ch width row col top; IFS= read -r -u $1 l || return
     [[ $l == reload ]] && { _stamp; [[ $REPLY == $_leet_stamp ]] || { _leet_stamp=$REPLY; _leet_again }; return }
     [[ $l == menu ]] && { (( $+functions[_tools_home] )) && _tools_home; return }     # leet back
     [[ $l == list\ <-> ]] && { _list=${l#* }; return }  # the main menu is on the screen: its last line is this many rows up
     local list=$_list; _list=
     local -a n=(${=l}); (( $#n == 5 || $#n == 7 )) || return
     print -n '\e[16t\e[6n' >$TTY
-    IFS= read -rs -t 1 -d R r <$TTY || return
-    [[ $r =~ $'\e\\[6;([0-9]+);([0-9]+)t.*\e\\[([0-9]+);([0-9]+)$' ]] || return
-    ch=$match[1] row=$match[3]
-    if (( $#n == 7 )); then _dragged $match[3] $match[4] $ch $match[2]; return; fi
-    local before=${LBUFFER%$'\n'*} up=0
-    [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - match[4] + COLUMNS) / COLUMNS ))
+    local -F SECONDS=0 wait
+    while (( (wait = 1 - SECONDS) > 0 )) && IFS= LC_ALL=C read -rsk1 -u0 -t $wait k; do
+      r+=$k
+      if [[ -z $ch && $k == t && $r =~ $'\e\\[6;([0-9]+);([0-9]+)t$' ]]; then ch=$match[1] width=$match[2] r=${r%"$MATCH"}
+      elif [[ -z $row && $k == R && $r =~ $'\e\\[([0-9]+);([0-9]+)R$' ]]; then row=$match[1] col=$match[2] r=${r%"$MATCH"}; fi
+      [[ -n $ch && -n $row ]] && break
+    done <$TTY
+    # A pipe widget only gets its queued keys back after the next real key.
+    if [[ $r == *[^[:print:]]* ]]; then zle -U "$r"; elif [[ -n $r ]]; then LBUFFER+=$r; zle -R; fi
+    (( ch && width && row && col )) || return
+    if (( $#n == 7 )); then _dragged $row $col $ch $width; return; fi
+    local up=0
+    [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - col + COLUMNS) / COLUMNS ))
     (( up < 0 )) && up=0
     _typed_rows
     top=$(( row - up - (reply - BUFFERLINES) ))
     local at=$(( int((n[2] * n[5] - (n[4] * n[5] - LINES * ch) / 2.0) / ch) + 1 ))
     if [[ -n $list && ${_tools_live:-0} == 0 && $_tools_cols == $COLUMNS ]] && (( at < top )); then     # a button of the main menu
-      local -F cw=$match[2] side=$(( (n[3] * n[5] - match[2] * COLUMNS) / 2.0 ))
+      local -F cw=$width side=$(( (n[3] * n[5] - width * COLUMNS) / 2.0 ))
       _tools_press $(( at - (top + reply - list) + _tools_rows - 1 )) $(( int((n[1] * n[5] - side) / cw) + 1 )) && return
     fi
     _region $(( at < top || at >= top + reply ))

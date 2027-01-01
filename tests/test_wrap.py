@@ -1,6 +1,7 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
 import json, os, random, re, shutil, subprocess, threading, time, types, unittest, unittest.mock
-import common, extras, probe, relay
+from contextlib import closing
+import common, extras, probe, relay, watch
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
 QUIET = "snapshots off\ntab-names off\nalerts off\n"
@@ -28,30 +29,97 @@ class Dropped(unittest.TestCase):
             for words in ("", "hello", "/no/such/file", "/", c + " and words", "it's"):
                 self.assertIsNone(extras.dropped(words), words)
 
+    def test_remote_paste(self):
+        with probe.Home(settings=QUIET) as h:
+            name = "a\x1b[I b"; h.put(name, "attached")
+            h.put(".local/bin/ssh", f"#!{probe.PY}\nimport sys\nsys.stdin.buffer.read(); print('/there')\n", 0o755)
+            h.env["PATH"] = h.at + "/.local/bin:" + h.env["PATH"]
+            t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", "--ssh", "pretend", probe.PY, "far.py", "got"], h.env, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: h.read("got") == b"@"))
+                t.send(b"\x1b[200~" + os.fsencode(h.at + "/" + name) + b"\x1b[201~")
+                self.assertTrue(t.until(lambda: h.read("got").endswith(b"\x1b[201~")))
+                self.assertRegex(h.read("got"), rb"^@\x1b\[200~/there/attached/[^/]+/" + re.escape(extras.written([name]).encode()) + rb"\x1b\[201~$")
+            finally:
+                t.close()
+
 class Keys(unittest.TestCase):
+    def test_esc_at_once(self):
+        """Esc stops an AI: it may look like the start of a paste, but must not wait for the rest of one."""
+        code = "import os,tty; tty.setraw(0); os.write(1, b'READY'); os.read(0, 9); os.write(1, b'STOPPED')"
+        with probe.Home() as h:
+            t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, "-c", code], h.env, cwd=h.at)
+            t.until(lambda: b"READY" in t.got, 10); t.read(0.5)
+            at = time.time(); os.write(t.fd, b"\x1b"); t.until(lambda: b"STOPPED" in t.got, 3); t.close()
+        self.assertIn(b"STOPPED", t.got); self.assertLess(time.time() - at, 0.5)
+
     def test_all_arrive(self):
         self.assertEqual(probe.check_wrap(), [])
 
     def test_paste_while_it_draws(self):
         """A program that draws while you paste: each could wait for the other for ever."""
         for size, out in ((20000, 8000), (200000, 1000)):
+            paste = b"\x1b[200~" + b"a" * size + b"\x1b[O\x1b[201~"
             with probe.Home(settings=QUIET) as h:
-                h.put("p.py", f"import os, tty\ntty.setraw(0); os.write(1, b'ready'); n = 0\nwhile n < {size}:\n    n += len(os.read(0, 1024)); os.write(1, b'x' * {out})\nos.write(1, b'ALL')\nos.read(0, 1)")
-                t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, h.at + "/p.py"], h.env)
+                h.put("p.py", f"import os, time, tty\ntty.setraw(0); os.write(1, b'ready'); d = bytearray()\nwhile not d.endswith(b'\\x1b[201~'):\n    d.extend(os.read(0, 1024)); os.write(1, b'x' * {out}); time.sleep(0.001)\nopen('got', 'wb').write(d); os.write(1, b'ALL')\nos.read(0, 1)")
+                t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, h.at + "/p.py"], h.env, cwd=h.at)
                 try:
                     self.assertTrue(t.until(lambda: b"ready" in t.got))
-                    threading.Thread(target=t.send, args=(b"\x1b[200~" + b"a" * size + b"\x1b[201~",), daemon=True).start()
+                    threading.Thread(target=t.send, args=(paste,), daemon=True).start()
                     self.assertTrue(t.until(lambda: b"ALL" in t.got, 20), size)
+                    self.assertEqual(h.read("got"), paste)
                 finally:
                     t.close()
+    def test_paste_and_keys(self):
+        page = f"{BOX}\r\n❯ hello\r\n{BOX}\r\n\x1b[2A\x1b[8G".encode()
+        paste = b"\x1b[200~\xff\x1b[I\x1b[<0;1;2M\x1b[<0;1;2m\x1b[9005~\r\x1b[201~"
+        with probe.Home(settings=QUIET) as h:
+            h.put(".cache/leet-blocks/project-looks", "on")
+            with closing(probe.wrapped(h, [page])) as t:
+                t.send(paste)
+                book = f".local/state/leet-terminal/open/{t.p.pid}.json"
+                self.assertTrue(t.until(lambda: json.loads(h.read(book) or b"{}").get("draft") == "hello", 4))
+                t.send(b"x\x1b[O" + paste + paste + b"\r")
+                self.assertTrue(t.until(lambda: h.read("got").endswith(b"\r")))
+                self.assertEqual(h.read("got"), b"@" + paste + b"x" + paste * 2 + b"\r")
+                self.assertEqual(h.read("asked"), b"")          # neither a focus change nor an attach click
+                self.assertEqual(t.got.count(b"aid=leet"), 1)   # Watch saw just the Return after the paste
+
+    def test_paste_idle_while_drawing(self):
+        with probe.Home(settings=QUIET) as h:
+            h.put("far.py", probe.FAR + "    os.write(1, b'drawn')\n")
+            with closing(probe.wrapped(h)) as t:
+                t.send(b"x\x1b[200~one")
+                self.assertTrue(t.until(lambda: b"drawn" in t.got, 0.8))
+                t.read(0.6); t.send(b"\x1b[O"); t.read(0.6)
+                self.assertEqual(h.read("got"), b"@x")          # over a second in total, but not idle yet
+                self.assertTrue(t.until(lambda: h.read("got") == b"@x\x1b[200~one\x1b[O", 1))
+                t.send(b"\x1b[Oy"); self.assertTrue(t.until(lambda: h.read("got") == b"@x\x1b[200~one\x1b[Oy"))
+
+    def test_paste_delimiter_cuts(self):
+        start, end, got = b"\x1b[200~", b"\x1b[201~", b"@"
+        slow = "import sys; sys.path.insert(0, sys.argv[1]); sys.argv[1:2] = []; import relay, wrap; relay.CUT = 5; wrap.main()"      # so that a busy computer can't be too late
+        with probe.Home(settings=QUIET) as h:
+            h.put("say", "[]")
+            with closing(probe.Terminal([probe.PY, "-c", slow, probe.BLOCKS, probe.PY, h.at + "/far.py", h.at + "/got", h.at + "/say"], h.env, cwd=h.at)) as t:
+                self.assertTrue(t.until(lambda: h.read("got")))
+                for k in range(1, len(start)):
+                    t.send(b"a" + start[:k])
+                    self.assertTrue(t.until(lambda: h.read("got") == got + b"a"), k)
+                    t.send(start[k:] + b"\x1b[O" + end[:k]); t.read(0.08)
+                    self.assertEqual(h.read("got"), got + b"a", k)
+                    t.send(end[k:] + b"b"); got += b"a" + start + b"\x1b[O" + end + b"b"
+                    self.assertTrue(t.until(lambda: h.read("got") == got), k)
+
     def test_letter_and_return_together(self):
         for d, want in ((b"\r", ["hell"]), (b"o\r", ["hello"]), (b"\\\r", []), (b"\x1b[200~a\r", []), (b"o", [])):
             sent, guard = [], types.SimpleNamespace(off=lambda p: False)
-            e = extras.Extras.__new__(extras.Extras); e.core, e.typed_words = types.SimpleNamespace(guard=guard), lambda: "hell"
-            e.watch = types.SimpleNamespace(focused=True, look=lambda: 0, state="", sent=sent.append, readable=lambda w: 0, count=0, typed=0, tty="x")
-            e.heard(d); self.assertEqual(sent, want, d)
+            w = watch.Watch.__new__(watch.Watch)
+            w.core = types.SimpleNamespace(guard=guard, ask=lambda *a, **kw: "hell")
+            w.hook, w.claude, w.focused, w.look, w.state, w.sent, w.readable, w.count = False, False, True, lambda: None, "", sent.append, lambda w: None, 0
+            w.heard(d); self.assertEqual(sent, want, d)
     def test_name_with_codes(self):
-        w = extras.Watch.__new__(extras.Watch); w.set, w.mine, w.name, w.topic, w.app, w.state, w.seen = {}, "", "a\x07\x1b[31mb", "", "Claude", "", False
+        w = watch.Watch.__new__(watch.Watch); w.set, w.mine, w.name, w.topic, w.app, w.state, w.seen = {}, "", "a\x07\x1b[31mb", "", "Claude", "", False
         self.assertEqual(w.title(), b"\x1b]2;a [31mb \xc2\xb7 Claude\x07")
     def test_name_given(self):
         """A program that only leads to another computer is called after what opens there, not "python"."""
@@ -179,6 +247,20 @@ class Box(unittest.TestCase):
             finally:
                 t.close()
 
+    def test_paste_over_selection(self):
+        page = f"{BOX}\r\n❯ delete me\r\n{BOX}\r\n\x1b[2A\x1b[12G".encode()
+        paste = b"\x1b[200~new\x1b[<0;1;2M\x1b[9005~\x1b[201~"
+        drag = b"\x1b[<0;4;2M\x1b[<0;6;2m"
+        for select, want in ((drag, drag + b"\x1b[D" * 5 + b"\x7f" * 3), (b"\x1b[9005~", b"\x0b\x0b\x15\x15")):
+            with probe.Home(settings=QUIET) as h:
+                t = probe.wrapped(h, [page])
+                try:
+                    t.send(select + paste)
+                    self.assertTrue(t.until(lambda: h.read("got").endswith(b"\x1b[201~")))
+                    self.assertEqual(h.read("got"), b"@" + want + paste)
+                finally:
+                    t.close()
+
 class Unread(unittest.TestCase):
     """If an update of Claude draws its box in a new way, leet check must be able to tell."""
     def test_told_and_forgotten(self):
@@ -222,14 +304,17 @@ class Broken(unittest.TestCase):
                 t.close()
 
     def one(self, name):
-        notes, got = self.broken(f"def bad(*a): raise KeyError('secret')\nExtras.{name} = bad")
+        box = name in ("rest", "quiet", "drawn", "typed")
+        notes, got = self.broken(f"def bad(*a): raise KeyError('secret')\n{'Extras' if box else 'Watch'}.{name} = bad", file="extras.py" if box else "watch.py")
         self.assertIn("KeyError", notes); self.assertNotIn("secret", notes)
         self.assertEqual(len(notes.splitlines()), 1, notes)              # off after the first time
         if name not in ("leave", "ended"):                               # those come when it is over
             self.assertEqual(got.count("are off: leet check".encode()), 1)
     def test_cannot_load(self):
-        self.assertIn("start", self.broken("this is not Python")[0])
-        self.assertIn("start", self.broken("import no_such_file")[0])
+        notes, got = self.broken("this is not Python", settings="snapshots off\n")
+        self.assertIn("box", notes); self.assertIn(b"\x1b]2;", got); self.assertIn(b"python3", got)
+        notes, got = self.broken("import no_such_file", file="watch.py", page=("words\r\n" + BOX + "\r\n❯ hi\r\n" + BOX + "\r\n\x1b[2A").encode(), keys=(b"\x1b[9005~",), lost=b"\x1b[9005~")
+        self.assertIn("watch", notes); self.assertIn(b"\x1b]52;c;", got)
     def test_the_core_itself_is_damaged(self):
         self.broken("this is not Python", file="relay.py")
     def test_hangs(self):
@@ -252,7 +337,7 @@ class Mark(unittest.TestCase):
         """An AI that names its tab each time you press a key, in a project."""
         h = probe.Home(settings=settings); h.__enter__(); self.addCleanup(h.__exit__)
         shutil.copytree(probe.BLOCKS, h.at + "/blocks")
-        with open(h.at + "/blocks/extras.py", "a") as f:
+        with open(h.at + "/blocks/watch.py", "a") as f:
             f.write("\n" + extra + "\n")
         h.put("ai.py", "import os, tty\ntty.setraw(0)\nos.write(1, b'ready')\nwhile os.read(0, 9): os.write(1, b'\\x1b]0;its name\\x07')\n")
         subprocess.run(["git", "init", "-q", h.at + "/shop"], check=True); h.put("shop/a.txt", "one\n")
@@ -268,10 +353,10 @@ class Mark(unittest.TestCase):
         h, t = self.chat()
         self.assertEqual(self.name(t), "its name"); self.assertEqual(h.read(".cache/leet-blocks/faults"), b"")
     def test_extra_off(self):
-        h, t = self.chat("def bad(*a): raise KeyError\nExtras.tick = bad")
+        h, t = self.chat("def bad(*a): raise KeyError\nWatch.tick = bad")
         self.assertTrue(t.until(lambda: "⚠ Undo and alerts are off".encode() in t.got, 30)); self.assertEqual(self.name(t), "⚠ its name")
     def test_undo_fails_and_works_again(self):
-        h, t = self.chat("Extras.again = lambda self, d: (d == b'z' and self.watch.snap('again'), old(self, d))[1]\nold = Extras.heard\nExtras.heard = Extras.again", store=False)
+        h, t = self.chat("old = Watch.heard\nWatch.heard = lambda self, d: (d == b'z' and self.snap('again'), old(self, d))[1]", store=False)
         self.assertTrue(t.until(lambda: "⚠ Undo is not working".encode() in t.got, 30), t.got); self.assertEqual(self.name(t), "⚠ its name")
         self.assertIn(b"\tundo\t", h.read(".cache/leet-blocks/faults"))
         os.unlink(h.at + "/.local/state/leet-terminal/snaps"); t.send(b"z")
