@@ -536,10 +536,6 @@ def take(a, option):
         return finish.do(a["folder"], more)
     return stop(a) if what == "stop" else show(a)
 
-def page():
-    import agents_page
-    return agents_page.page()
-
 def main():
     sys.dont_write_bytecode = True
     a = sys.argv[1:]

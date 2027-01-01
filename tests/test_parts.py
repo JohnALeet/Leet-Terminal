@@ -74,8 +74,14 @@ class Parts(unittest.TestCase):
         with probe.Home() as h:
             return subprocess.check_output([probe.PY, "-c", code], cwd=probe.BLOCKS, env=h.env)
     def test_lazy_agents_page(self):
-        said = self.in_blocks("import agents, sys; print('agents_page' in sys.modules); agents.agents = lambda: []; p = agents.page()(None); print(type(p).__module__, p.lines(60)[0][0][0][0])")
-        self.assertEqual(said, b"False\nagents_page No AI is running here now.\n")
+        said = self.in_blocks("""import agents, blocks, sys
+print('agents_page' in sys.modules, 'agents_markdown' in sys.modules)
+agents.agents = lambda: []
+kind = blocks.page('agents')
+import agents_page
+p = kind(None)
+print(kind is agents_page.Agents, p.lines(60)[0][0][0][0])""")
+        self.assertEqual(said, b"False False\nTrue No AI is running here now.\n")
     def test_session_readers_without_page(self):
         said = self.in_blocks("""import ais, sys
 print(ais.talk("Claude", "absent"), "recent" in sys.modules)

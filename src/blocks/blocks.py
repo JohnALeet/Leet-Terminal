@@ -4,9 +4,9 @@ Each page is a file of its own, and only the one you open is read: a fault in on
 import importlib, os, sys
 
 PAGES = {"summary": "summary.Summary", "today": "today.Today", "requests": "wishes.page()", "queue": "jobs.page()", "check": "check.Check", "find": "find.Find",
-         "review": "review.Review", "undo": "review.Undo", "prompts": "prompts.Prompts", "handover": "handover.Handover", "projects": "project_list.Projects", "keys": "keys.Keys",
-         "resume": "resume.Resume", "computers": "computers.Computers", "git": "git.Git", "changes": "git.Git", "attach": "attach.Attach",
-         "settings": "settings.Settings", "away": "away.Away", "layout": "layout.Layout", "agents": "agents.page()"}
+         "review": "review.Review", "undo": "review.Undo", "prompts": "prompts.Prompts", "handover": "handover.Handover", "projects": "project_list.Projects",
+         "keys": "keys.Keys", "resume": "resume.Resume", "computers": "computers.Computers", "git": "git.Git", "changes": "git.Git", "attach": "attach.Attach",
+         "settings": "settings.Settings", "away": "away.Away", "layout": "layout.Layout", "agents": "agents_page.Agents"}
 
 def page(name):
     """The class of a page. With (), a function of its file gives it."""
