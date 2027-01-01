@@ -188,7 +188,7 @@ class Shell(unittest.TestCase):
             try:
                 top = t.rows()[0]
                 self.assertIn(" menu ", top)
-                self.assertTrue(t.until(lambda: "background" in h.read("asked").decode(), 5))      # the wallpaper comes by itself, after the start
+                self.assertTrue(t.until(lambda: b"background" in h.read("asked"), 5))      # the wallpaper comes by itself, after the start
                 for word, does in ((" menu ", "back"), (" + terminal ", "terminal"), (" +  ", "terminal"), (" widgets ", "bar"), (" bar ", "bar")):
                     at = top.rfind(word)
                     for x in {at, at + len(word.rstrip()) - 1} if at >= 0 else ():
@@ -337,6 +337,7 @@ class Shell(unittest.TestCase):
         """Alt B as other terminals send it, as programs with exact keys get it, and as Ghostty's settings send it. Also while you are scrolled back."""
         with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
             t = probe.shell(h)
+            self.assertTrue(t.until(lambda: b"background" in h.read("asked"), 5))      # the wallpaper comes by itself, after the start
             def does(d, words):
                 was = len(h.read("asked"))
                 t.send(d)
@@ -359,6 +360,7 @@ class Shell(unittest.TestCase):
             h.env["GHOSTTY_RESOURCES_DIR"] = "/ghostty"
             two = probe.shell(h, 60)
             try:
+                self.assertTrue(two.until(lambda: h.read("asked").count(b"background") == 2, 5))      # both wallpapers
                 for t, where in ((one, "another"), (two, "/ghostty")):
                     was = len(h.read("asked"))
                     t.send(b"\x1b\x13")

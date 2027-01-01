@@ -6,6 +6,11 @@ MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 # The buttons that tmux.conf draws in the blocks at the top (where @buttons is set). Keep the words the same there.
 WIDE, SMALL = " menu   + terminal   widgets  ", " menu   +   bar  "
 
+def end(right, version):
+    """The last column of a block's top line. tmux before 3.6 leaves two columns free there."""
+    m = re.search(r"(\d+)\.(\d+)", version)
+    return int(right) - 2 * bool(m and (int(m[1]), int(m[2])) < (3, 6))
+
 class Clicks:
     def __init__(self, ask, session, leet, page):
         self.ask, self.session, self.leet, self.page = ask, session, leet, page
@@ -18,20 +23,20 @@ class Clicks:
     def x_at(self, x, y, age):
         """The block whose x is at this place (counted from 1), if any."""
         if time.time() - self.looked > age:
-            self.panes = [l.split() for l in self.ask("list-panes", "-t", self.session, "-F", "#{pane_id} #{pane_right} #{pane_top} #{window_zoomed_flag} #{pane_active}").splitlines()]
+            self.panes = [l.split() for l in self.ask("list-panes", "-t", self.session, "-F", "#{pane_id} #{pane_right} #{pane_top} #{window_zoomed_flag} #{pane_active} #{version}").splitlines()]
             self.looked = time.time()
-        for p, right, top, zoomed, active in self.panes:
-            if (zoomed == "0" or active == "1") and y == int(top) and int(right) - 3 <= x <= int(right) + 1:
+        for p, right, top, zoomed, active, version in self.panes:
+            if (zoomed == "0" or active == "1") and y == int(top) and end(right, version) - 3 <= x <= end(right, version) + 1:
                 return p
 
     def button(self, x, y):
         """(the block's tty, what leet does) for the button at this place, or None."""
-        for l in self.ask("list-panes", "-t", self.session, "-F", "#{pane_right} #{pane_top} #{pane_width} #{pane_at_top} #{window_zoomed_flag} #{pane_active} #{pane_tty} #{pane_title}").splitlines():
-            right, top, wide, first, zoomed, on, tty_, title = l.split(" ", 7)
+        for l in self.ask("list-panes", "-t", self.session, "-F", "#{pane_right} #{pane_top} #{pane_width} #{pane_at_top} #{window_zoomed_flag} #{pane_active} #{version} #{pane_tty} #{pane_title}").splitlines():
+            right, top, wide, first, zoomed, on, version, tty_, title = l.split(" ", 8)
             if title == "widgets" or y != int(top) or (on if zoomed == "1" else first) != "1" or int(wide) < 24:
                 continue
             words = WIDE if int(wide) >= 62 else SMALL
-            at = x - (int(right) - 1 - len(words))         # the x has the last three columns
+            at = x - (end(right, version) - 1 - len(words))         # the x has the last three columns
             for m in re.finditer(r" (menu|\+(?: terminal)?|widgets|bar) ", words):
                 if m.start() <= at < m.end():
                     return tty_, {"menu": "back", "+": "terminal", "+ terminal": "terminal"}.get(m[1], "bar")
