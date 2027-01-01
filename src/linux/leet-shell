@@ -97,7 +97,7 @@ class Shell:
                 d = self.held + d
                 part = re.search(rb"\x1b\[<[\d;]*\Z", d)
                 if part and (not self.held or part.start()):
-                    end = time.monotonic() + 0.03
+                    end = time.monotonic() + 0.2       # no key you type starts like this; over a slow line the rest takes a moment
                 self.held = part[0] if part else b""
                 write(self.fd, self.through("keys", d[:len(d) - len(self.held)]))
             if time.time() >= self.due:

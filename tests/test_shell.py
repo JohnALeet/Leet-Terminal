@@ -144,7 +144,7 @@ with open('got', 'ab', 0) as f:
     def test_half_mouse_during_draws(self):
         with self.window() as (h, t):
             t.send(b"a\x1b[<0;")
-            self.assertTrue(t.until(lambda: h.read("got") == b"a\x1b[<0;", .3), h.read("got"))
+            self.assertTrue(t.until(lambda: h.read("got") == b"a\x1b[<0;", 1), h.read("got"))
 
     def test_mouse_rest_is_here(self):
         """A slow moment between the halves of a click must not tear it."""
@@ -165,7 +165,7 @@ class Extras:
         with self.window() as (h, t):
             keys = b"a\x1b[<0;\n"
             t.send(keys)
-            self.assertTrue(t.until(lambda: h.read("got") == keys, .3), h.read("got"))
+            self.assertTrue(t.until(lambda: h.read("got") == keys, 1), h.read("got"))
 
     def test_bar_start_setting(self):
         for settings, want in ((b"start off\nstart on\n", b"BAR"), (b"  start\toff  \n", b"PLAIN")):
@@ -235,7 +235,7 @@ class Shell(unittest.TestCase):
             t = probe.shell(h)
             try:
                 x, n = t.rows()[0].find(" × ") + 2, len(probe.panes(h))
-                t.send(b"\x1b[<0;%d" % x); t.read(0.01); t.send(b";1M\x1b[<0;%d;1m" % x)
+                t.send(b"\x1b[<0;%d" % x); t.read(0.06); t.send(b";1M\x1b[<0;%d;1m" % x)
                 self.assertTrue(t.until(lambda: len(probe.panes(h)) < n, 4))
             finally:
                 t.close()
