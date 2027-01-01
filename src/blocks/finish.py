@@ -71,7 +71,8 @@ def lacks(command, top):
 def missing(command, top, _):
     m = re.search(r"(\S*python[\d.]*) -m pytest", command)
     with contextlib.suppress(OSError):
-        if not m or not subprocess.run([m[1], "-c", "import pytest"], cwd=top, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        # Not in the project's folder: a pytest.py there would run, and you have only looked
+        if not m or not subprocess.run([os.path.join(top, m[1]) if "/" in m[1] else m[1], "-c", "import pytest"], cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             return ""
         return "pytest is not installed, so these tests can't run. Install it (Ubuntu, Debian, Kali: sudo apt install python3-pytest), or say how to run them:  leet tests on COMMAND"
     return ""

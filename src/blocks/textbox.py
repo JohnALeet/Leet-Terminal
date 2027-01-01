@@ -51,7 +51,7 @@ class Screen:
 
     def csi(self, private, args, end):
         a = [int(v.split(":")[0] or 0) for v in args.split(";")] if args else [0]
-        n = max(1, a[0])
+        n = min(max(1, a[0]), 1000)                        # no screen is larger; a huge number would fill the memory
         if private:
             if private == "?" and 1049 in a and end in "hl":
                 self.rows, self.x, self.y = [[]], 0, 0

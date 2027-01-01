@@ -77,6 +77,7 @@ class Relay:
         self.modes, self.wait, self.left = {}, b"", b""    # what the program switched on; keys still to pass on; what an extra has not dealt with yet
         self.open, self.held = b"", b""                    # the unfinished code at the end of the program's output; what we want to say after it
         self.guard, self.extras = Guard(), None
+        self.keys, self.turn = b"", threading.RLock()      # keys the program has no room for yet; one thread at a time
 
     def write(self, d):
         if self.guard.bad and b"\x1b]" in d:               # an extra is off: every name of the tab says so
@@ -96,9 +97,24 @@ class Relay:
         self.out(f"\x1b]2;{LOST.get(part, 'An extra is off')}: leet check\x07".encode())
 
     def send(self, d):
-        """Keys, to the program."""
-        while d:
-            d = d[os.write(self.fd, d):]
+        """Keys, to the program. What it has no room for waits, and we go on reading what it draws: else a long paste could
+        make both wait for each other for ever."""
+        with self.turn:
+            self.keys += d
+        self.flush()
+        while self.keys and threading.current_thread() is not threading.main_thread():      # run() does this for the main one
+            select.select([], [self.fd], [], 1)
+            self.flush()
+
+    def flush(self):
+        with self.turn:
+            try:
+                while self.keys:
+                    self.keys = self.keys[os.write(self.fd, self.keys[:65536]):]
+            except BlockingIOError:
+                pass
+            except OSError:                                # the program has ended
+                self.keys = b""
 
     def size(self, *_):
         s = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
@@ -188,6 +204,7 @@ class Relay:
             except OSError as e:
                 print(f"{self.command[0]}: {e.strerror}")
                 os._exit(127)
+        os.set_blocking(self.fd, False)
         self.size()
         signal.signal(signal.SIGWINCH, self.size)
         for s in (signal.SIGHUP, signal.SIGTERM):
@@ -202,7 +219,11 @@ class Relay:
                 self.ask("watch", "tick")
                 rest = self.ask("box", "rest", other=1)
                 also = [self.extras.clicks] if self.extras and self.extras.clicks is not None and not self.guard.off("box") else []
-                ready = select.select([0, self.fd] + also, [], [], 0 if self.wait else rest)[0]
+                ready, room, _ = select.select([0, self.fd] + also, [self.fd] if self.keys else [], [], 0 if self.wait else rest)
+                if room:
+                    self.flush()
+                    if not ready and not self.wait:
+                        continue
                 if not ready and not self.wait:
                     self.ask("box", "quiet")
                     continue
@@ -211,6 +232,8 @@ class Relay:
                 if self.fd in ready:
                     try:
                         d = os.read(self.fd, 65536)
+                    except BlockingIOError:
+                        continue
                     except OSError:
                         break
                     if not d:

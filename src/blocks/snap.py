@@ -93,6 +93,9 @@ class Snap:
         names = [os.fsdecode(n) for n in self.git("ls-files", "-o", "-m", "--exclude-standard", "-z").split(b"\0") if n]
         if len(names) > MANY:
             raise OSError("This project has too many files to remember.")
+        now_ignored = [n for n in self.git("ls-files", "-c", "-i", "--exclude-standard", "-z").split(b"\0") if n]
+        for i in range(0, len(now_ignored), 500):          # they came into .gitignore later: from then on we don't keep them either
+            self.git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", *now_ignored[i:i + 500])
         large = []
         for n in names:
             with contextlib.suppress(OSError):
@@ -158,7 +161,7 @@ class Snap:
         """Put files back as they were then. How it is now is remembered first, so this can be undone too."""
         with self.alone():
             now = self.keep(self.tree(), "Before you put files back", "undo")
-        did = []
+        did, left = [], []
         for how, file in self.changed(id_, now):
             if files is not None and file not in files:
                 continue
@@ -173,9 +176,14 @@ class Snap:
                         while up != self.top:                  # folders that are empty now
                             os.rmdir(up)
                             up = os.path.dirname(up)
+            elif how == "D" and os.path.lexists(path):     # it is there, but too large to remember or ignored: we have no copy of it
+                left.append(file)
+                continue
             else:
                 self.git("restore", "--source", id_, "--worktree", "--", file, both=True)
             did.append(file)
+        if left:
+            raise OSError(f"Left alone, because there is no copy of how it is now: {', '.join(left[:3])}. " + (f"Put back: {len(did)} more." if did else "Nothing else was changed."))
         return now, did
 
 def main():

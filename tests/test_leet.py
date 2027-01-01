@@ -1,5 +1,6 @@
 """leet and its parts, the themes, and the lists of effects and wallpapers."""
 import ast, glob, os, subprocess, unittest
+from unittest import mock
 import common, effects, probe, textbox, themes
 
 class Pixel(unittest.TestCase):
@@ -21,6 +22,47 @@ class Pixel(unittest.TestCase):
     def test_every_kind_of_wallpaper_has_one(self):
         for kind, names in effects.SUIT.items():
             self.assertTrue(set(names) & set(effects.PIXEL), kind)
+
+class Small(unittest.TestCase):
+    def test_kinds(self):
+        import looks
+        self.assertEqual(looks.kinds(n for n in ["dragon.jpg", "steel-dark-room.jpg"]), ["fantasy", "steel"])
+    def test_settings_from_two_windows(self):
+        with probe.Home() as h:
+            p = [subprocess.Popen(["/usr/bin/python3", "-c", f"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, {probe.BLOCKS!r}); import base\nfor k in range(60): base.save_setting('{n}-%d' % k, '1')"], env=h.env) for n in "ab"]
+            self.assertEqual([x.wait() for x in p], [0, 0]); self.assertEqual(sum(l[1:2] == b"-" for l in h.read(".config/ghostty/leet-settings").splitlines()), 120)
+    def test_huge_numbers(self):
+        s = textbox.Screen(80, 24); s.feed("\x1b[999999999@\x1b[999999999X\x1b[999999999L"); self.assertLess(sum(map(len, s.rows)) + len(s.rows), 5000)
+    def test_line_break_in_a_folder(self):
+        import recent
+        with probe.Home() as h, mock.patch("sys.stdout"):
+            recent.finish_page(h.at + "/hits", "", 1, [(1, 2, 9, "cd 'a\n1 2 9 evil'"), (2, 2, 9, "cd b")], [])
+            self.assertEqual(h.read("hits"), b"1\n2 2 9 cd b\n")
+    def test_why_hides_keys(self):
+        import why
+        self.assertEqual(why.hide("API_KEY=abc deploy --password: x1"), "API_KEY=(hidden) deploy --password: (hidden)")
+    def test_looking_runs_nothing(self):
+        import finish
+        with probe.Home() as h:
+            h.put("pytest.ini", ""); h.put("pytest.py", f"open({h.at + '/ran'!r}, 'w')")
+            finish.lacks("python3 -m pytest -q", h.at); self.assertFalse(os.path.exists(h.at + "/ran"))
+    def test_delete_a_running_job(self):
+        import contextlib, jobs
+        d = {"items": [{"id": "a", "state": "running"}, {"id": "b", "state": "done"}]}
+        with mock.patch.object(jobs, "change", lambda: contextlib.nullcontext(d)):
+            self.assertIn("Stop it first", jobs.drop({"id": "a"})); self.assertIsNone(jobs.drop({"id": "b"})); self.assertEqual([i["id"] for i in d["items"]], ["a"])
+
+class Projects(unittest.TestCase):
+    def test_every_folder(self):
+        """A new folder in ~/Projects is in the list at once, with or without git. The Git page has only those with git."""
+        import projects, recent
+        with probe.Home() as h, mock.patch.object(projects, "HOME", h.at), mock.patch.object(recent, "HOME", h.at), mock.patch.object(projects, "PROJECTS", h.at + "/seen"), mock.patch.object(recent, "usable", os.path.isdir):
+            self.assertEqual(projects.projects(), [])
+            for n in ("with/.git", "new one", ".hidden", "devices/clock"): os.makedirs(f"{h.at}/Projects/{n}")
+            h.put("Projects/with/.git/HEAD", ""); h.put("Projects/a file", ""); os.symlink("devices/clock", h.at + "/Projects/clock")
+            h.put("seen", '{"/no/such/folder": 5}')
+            self.assertEqual({os.path.basename(p) for t, p in projects.projects() if t > 0}, {"with", "new one", "devices", "clock"})
+            self.assertEqual([os.path.basename(p) for _, p in projects.projects(git=True)], ["with"])
 
 class Lists(unittest.TestCase):
     def test_wallpapers_are_there(self):

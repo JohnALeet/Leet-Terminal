@@ -26,7 +26,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 
 | Feature | How |
 | --- | --- |
-| See every agent: go to it, reply, rename it, stop it, change its AI | `leet agents` |
+| See every agent, also an AI that works in the background: go to it, reply, rename it, stop it, change its AI | `leet agents` |
 | The same in a panel that floats over every window (Mac) | `leet agents-panel` |
 | Go to the chat that needs you. On a Mac, a notification tells you | `Cmd Shift I` |
 | What an AI did, what it changed, and put that back | `leet summary`, `leet review`, `leet undo` |

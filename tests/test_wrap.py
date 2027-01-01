@@ -1,5 +1,5 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
-import json, os, random, re, shutil, subprocess, time, unittest
+import json, os, random, re, shutil, subprocess, threading, time, types, unittest
 import common, extras, probe, relay
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
@@ -32,6 +32,27 @@ class Keys(unittest.TestCase):
     def test_all_arrive(self):
         self.assertEqual(probe.check_wrap(), [])
 
+    def test_paste_while_it_draws(self):
+        """A program that draws while you paste: each could wait for the other for ever."""
+        for size, out in ((20000, 8000), (200000, 1000)):
+            with probe.Home(settings=QUIET) as h:
+                h.put("p.py", f"import os, tty\ntty.setraw(0); os.write(1, b'ready'); n = 0\nwhile n < {size}:\n    n += len(os.read(0, 1024)); os.write(1, b'x' * {out})\nos.write(1, b'ALL')\nos.read(0, 1)")
+                t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, h.at + "/p.py"], h.env)
+                try:
+                    self.assertTrue(t.until(lambda: b"ready" in t.got))
+                    threading.Thread(target=t.send, args=(b"\x1b[200~" + b"a" * size + b"\x1b[201~",), daemon=True).start()
+                    self.assertTrue(t.until(lambda: b"ALL" in t.got, 20), size)
+                finally:
+                    t.close()
+    def test_letter_and_return_together(self):
+        for d, want in ((b"\r", ["hell"]), (b"o\r", ["hello"]), (b"\\\r", []), (b"\x1b[200~a\r", []), (b"o", [])):
+            sent, guard = [], types.SimpleNamespace(off=lambda p: False)
+            e = extras.Extras.__new__(extras.Extras); e.core, e.typed_words = types.SimpleNamespace(guard=guard), lambda: "hell"
+            e.watch = types.SimpleNamespace(focused=True, look=lambda: 0, state="", sent=sent.append, readable=lambda w: 0, count=0, typed=0, tty="x")
+            e.heard(d); self.assertEqual(sent, want, d)
+    def test_name_with_codes(self):
+        w = extras.Watch.__new__(extras.Watch); w.set, w.mine, w.name, w.topic, w.app, w.state, w.seen = {}, "", "a\x07\x1b[31mb", "", "Claude", "", False
+        self.assertEqual(w.title(), b"\x1b]2;a [31mb \xc2\xb7 Claude\x07")
     def test_long_paste(self):
         d = b"\x1b[200~" + "".join(random.Random(1).choice("abc é你\n") for _ in range(60000)).encode() + b"\x1b[201~"
         with probe.Home(settings=QUIET) as h:

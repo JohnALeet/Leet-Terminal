@@ -16,7 +16,7 @@
 NOTE is a title, or part of one, or Section/Title. TEXT can also come from a pipe.
 TIME is never, "1 day", "2 weeks", "1 month", "1 year", or a date such as 2027-02-01.
 """
-import calendar, datetime, fcntl, hashlib, json, os, re, signal, subprocess, sys, textwrap, time, unicodedata
+import calendar, datetime, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, textwrap, time, unicodedata
 from ui import PHONE as KEYS_BELOW, UI, width, wide, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, RED, BLUE, TILE, TILE_ON, PICKED
 
 SIDE, PAGE, PICK, OVER = "48;2;20;26;22", "48;2;14;18;16", "48;2;36;62;40", "48;2;29;37;31"
@@ -42,17 +42,25 @@ def read(path):
         return f.read()
 
 def write(path, text, mtime=None):
-    full = os.path.join(ROOT, path)
+    full = place(path)
     os.makedirs(os.path.dirname(full), exist_ok=True)
     new = os.path.join(os.path.dirname(full), f".new-{os.getpid()}")
     with open(new, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     if mtime:
         os.utime(new, (mtime, mtime))
+    if os.path.exists(full):                               # one that only you may read stays so
+        shutil.copymode(full, new)
     os.replace(new, full)
 
+def place(path):
+    """Where a note is. Never behind a link: those files are no notes."""
+    if section(path) and os.path.islink(os.path.join(ROOT, section(path))):
+        raise OSError(f"{section(path)} is a link, so it is left alone")
+    return os.path.join(ROOT, path)
+
 def remove(path, tidy_up=False):
-    os.remove(os.path.join(ROOT, path))
+    os.remove(place(path))
     if tidy_up and section(path):                          # deleted elsewhere: an empty section goes too
         try:
             os.rmdir(os.path.join(ROOT, section(path)))
@@ -70,7 +78,7 @@ def paths():
 
 def sections():
     os.makedirs(ROOT, exist_ok=True)
-    return sorted((n for n in os.listdir(ROOT) if n[0] != "." and os.path.isdir(os.path.join(ROOT, n))), key=str.lower)
+    return sorted((n for n in os.listdir(ROOT) if n[0] != "." and os.path.isdir(os.path.join(ROOT, n)) and not os.path.islink(os.path.join(ROOT, n))), key=str.lower)      # a link leads to files that are no notes
 
 def title(path):
     return os.path.basename(path)[:-3]
@@ -246,7 +254,7 @@ def snapshot():
     for p in paths() + [DEFAULT]:
         try:
             out[p] = [read(p), os.path.getmtime(os.path.join(ROOT, p))]
-        except OSError:
+        except FileNotFoundError:                          # any other fault stops the exchange: a note we can't read is not a deleted one
             pass
     return out
 
@@ -296,6 +304,9 @@ def peer(get, put):
     changes.update({p: [h, None, 0] for p, h in base.items() if p not in mine})
     put(json.dumps({"name": here(), "changes": changes}))
     files, new = json.loads(get())["files"], {}
+    if len(mine) > 1 and not any(p.endswith(".md") for p in files):      # the other side lost its whole folder: keep ours, and send it all next time
+        os.path.exists(file) and os.unlink(file)
+        return
     for p in [p for p in mine if p not in files]:          # the same note in other capitals
         q = next((q for q in files if q.lower() == p.lower() and safe(q)), None)
         if q and q not in mine:
@@ -913,9 +924,10 @@ class App:
     def edit(self):
         if not self.sel:
             return
-        day, body = split(read(self.sel))
+        disk = read(self.sel)
+        day, body = split(disk)
         self.ed = Editor(body)
-        self.ed.day, self.ed.disk, self.ed.dirty, self.ed.changed, self.ed.follow = day, read(self.sel), False, 0, True
+        self.ed.day, self.ed.disk, self.ed.dirty, self.ed.changed, self.ed.follow = day, disk, False, 0, True
         self.pane = "note"
 
     def save(self):
@@ -1303,8 +1315,11 @@ def main():
     elif cmd == "add":
         need(1, "add NOTE TEXT")
         p, text = find(args[0]), words(args[1:])
-        old = read(p)
-        write(p, old + ("" if not old or old.endswith("\n") else "\n") + text + "\n")
+        os.makedirs(STATE, exist_ok=True)
+        with open(STATE + "/lock-add", "w") as lock:       # several AIs may add to one note at once
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            old = read(p)
+            write(p, old + ("" if not old or old.endswith("\n") else "\n") + text + "\n")
         print(f"Added to: {p[:-3]}")
     elif cmd == "move":
         need(2, "move NOTE SECTION")

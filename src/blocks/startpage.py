@@ -121,7 +121,7 @@ class Page:
             return
 
     def type(self, p, words):
-        self.ask("send-keys", "-t", p, "C-u")
+        self.ask("send-keys", "-t", p, "C-e", "C-u")       # Ctrl U takes out what is before the cursor, so go to the end first
         self.ask("send-keys", "-t", p, "-l", words)
         self.ask("send-keys", "-t", p, "Enter")
 

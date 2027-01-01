@@ -8,9 +8,10 @@ from programs import tab
 PROJECTS = HOME + "/.cache/leet-blocks/projects.json"      # {folder: when you last opened it here}
 
 def visited():
+    import recent
     try:
         with open(PROJECTS) as f:
-            return {p: t for p, t in json.load(f).items() if os.path.exists(p + "/.git")}
+            return {p: t for p, t in json.load(f).items() if recent.usable(p)}      # not one that is gone, or a temporary one
     except (OSError, ValueError, AttributeError):
         return {}
 
@@ -24,28 +25,30 @@ def visit(root):
     except OSError:
         pass
 
-def projects():
-    """[(when you last worked on it, folder)], newest first: opened here, changed or committed in git, or talked about with an AI."""
+def projects(git=False):
+    """[(when you last worked on it, folder)], newest first: opened here, changed, or talked about with an AI. Every folder in
+    ~/Projects is one, from the moment you make it. git: only those with git, for the page that needs it."""
     found = dict(visited())
     def saw(root, t):
         found[root] = max(found.get(root, 0), t)
     import recent
-    usual = [os.path.dirname(g) for g in glob.glob(HOME + "/[Pp]rojects/*/.git") + glob.glob(HOME + "/[Pp]rojects/*/*/.git") + glob.glob(HOME + "/*/.git")]
+    usual = [p for p in glob.glob(HOME + "/[Pp]rojects/*") if os.path.isdir(p)]      # also a link to a folder elsewhere, under the name it has here
+    usual += [p for p in (os.path.dirname(g) for g in glob.glob(HOME + "/[Pp]rojects/*/*/.git") + glob.glob(HOME + "/*/.git")) if os.path.realpath(p) not in map(os.path.realpath, usual)]
     real = {os.path.realpath(p) for p in usual}
-    for root in usual + [p for p in recent.scan() if os.path.realpath(p) not in real and os.path.exists(p + "/.git")]:
+    for root in usual + [p for p in recent.scan() if os.path.realpath(p) not in real]:
         g = root + "/.git"
         if os.path.isfile(g):                              # a second copy of a project keeps its record elsewhere
             try:
                 g = os.path.join(root, open(g).read().split("gitdir:", 1)[1].strip())
             except (OSError, IndexError):
                 pass
-        saw(root, max((os.path.getmtime(f) for f in (g + "/logs/HEAD", g + "/index", g + "/HEAD") if os.path.exists(f)), default=0))
-    names = {re.sub(r"[^A-Za-z0-9]", "-", root): root for root in found}
+        saw(root, max((os.path.getmtime(f) for f in (g + "/logs/HEAD", g + "/index", g + "/HEAD") if os.path.exists(f)), default=0) or recent.touched(root))
+    names = {re.sub(r"[^A-Za-z0-9]", "-", p): root for root in found for p in (os.path.realpath(root), root)}
     for d in glob.glob(HOME + "/.claude/projects/*"):      # Claude keeps a folder for each project, named after its path
         root = names.get(os.path.basename(d))
         if root:
             saw(root, max((os.path.getmtime(f) for f in glob.glob(d + "/*.jsonl")), default=0))
-    return sorted(((t, p) for p, t in found.items()), reverse=True)
+    return sorted(((t, p) for p, t in found.items() if not git or os.path.exists(p + "/.git")), reverse=True)
 
 def changed_projects(but=""):
     """[(folder, files not committed, when)] of every project where something changed, the newest first."""

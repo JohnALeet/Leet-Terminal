@@ -34,6 +34,16 @@ class Settings(unittest.TestCase):
             self.assertEqual(now()["hooks"]["Stop"][0], self.MINE["hooks"]["Stop"][0]); self.assertEqual(len(now()["hooks"]["Stop"]), 2)
         self.assertEqual(os.stat(beside.SETTINGS).st_mode & 0o777, 0o600)
         self.assertEqual(beside.install(False), ""); self.assertEqual(now(), self.MINE); self.assertEqual(beside.installed(), 0)
+    def test_yours_beside_ours(self):
+        """Your own hook may stand in one group with ours."""
+        h = self.at("{}"); beside.install(True); d = json.loads(h.read(".claude/settings.json"))
+        d["hooks"]["Stop"][0]["hooks"].append(self.MINE["hooks"]["Stop"][0]["hooks"][0]); h.put(".claude/settings.json", json.dumps(d))
+        beside.install(False); self.assertEqual(json.loads(h.read(".claude/settings.json")), {"hooks": {"Stop": self.MINE["hooks"]["Stop"]}})
+    def test_links(self):
+        """Never through a link into some other file; and settings that are a link themselves stay one."""
+        h = self.at("{}"); h.put("other", "precious"); h.put("kept.json", "{}"); os.symlink(h.at + "/other", h.at + "/kept.json.new")
+        os.unlink(beside.SETTINGS); os.symlink(h.at + "/kept.json", beside.SETTINGS)
+        beside.install(True); self.assertEqual(h.read("other"), b"precious"); self.assertTrue(os.path.islink(beside.SETTINGS)); self.assertEqual(beside.installed(), len(beside.MOMENTS))
     def test_none_yet(self):
         h = self.at("{}"); os.unlink(beside.SETTINGS)
         self.assertEqual(beside.install(False), ""); self.assertFalse(os.path.exists(beside.SETTINGS))

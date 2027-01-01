@@ -67,6 +67,7 @@ KINDS = {
 }
 def kinds(names):
     """The kinds there are among these pictures."""
+    names = list(names)                                    # we look through them more than once
     return [k for k, v in KINDS.items() if any(n.startswith(tuple(v.split())) for n in names)]
 
 def names_in(file):

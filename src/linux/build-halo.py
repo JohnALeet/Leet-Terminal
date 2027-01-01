@@ -3,7 +3,7 @@ Three things differ there: Ghostty hands shaders linear light, tmux draws all bl
 Windows shows the window solid. The part between the marks can also go into backgrounds/shader/*.glsl."""
 import os, re
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"
-s = open(HERE + "../halo.glsl").read()
+s = open(next(p for p in (HERE + "../halo.glsl", HERE + "../ghostty/halo.glsl") if os.path.exists(p))).read()      # installed, or in the repository
 def cut(a, b): i = s.index(a); return s[i:s.index(b, i)]
 def r(t, *changes):
     for a, b in changes:

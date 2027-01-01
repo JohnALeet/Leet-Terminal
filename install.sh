@@ -69,7 +69,7 @@ line() {                                                   # line FILE TEXT: add
 }
 
 say "Commands and blocks"
-for f in "$SRC"/blocks/*; do put "$f" "$BLOCKS/$(basename "$f")"; done
+for f in "$SRC"/blocks/*; do [ -f "$f" ] || continue; put "$f" "$BLOCKS/$(basename "$f")"; done
 putpy "$SRC/bin/ai-usage" "$BIN/ai-usage"
 # Python, not sh: leet starts it as "python3 ~/.local/bin/notes".
 small() { local t; t=$(mktemp); cat > "$t"; chmod 755 "$t"; if [ -L "$BIN/$1" ]; then rm -f "$BIN/$1"; fi; put "$t" "$BIN/$1"; rm -f "$t"; }      # a link would send this into the file behind it

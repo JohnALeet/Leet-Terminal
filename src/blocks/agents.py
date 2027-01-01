@@ -13,7 +13,7 @@ doing, whether it needs you, and ways to direct it.
 Claude tells most: its state, and each helper it started. Of other AIs only what they save is known."""
 import glob, json, os, re, shlex, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import states
+import runs, states
 HOME = os.path.expanduser("~")
 CLAUDE = HOME + "/.claude"
 WORK, WAIT, DONE, REST, SEEN = "working", "needs you", "finished", "resting", "not answered yet"
@@ -105,6 +105,9 @@ def last_steps(path):
     return tidy(now), tidy(words, 600), model, files, ended
 
 def name_of(model):
+    m = re.match(r"gpt-([\d.]+)(?:-(\w+))?$", model or "")
+    if m:
+        return f"GPT {m[1]}{' ' + m[2].capitalize() if m[2] else ''}"
     m = re.match(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)", model or "")
     return f"{m[1].capitalize()} {m[2]}{'.' + m[3] if m[3] else ''}" if m else model or ""
 
@@ -192,7 +195,7 @@ def others(ps):
     """Any other AI with a terminal of its own. Busy is judged by whether it is using the processor."""
     seen, live = set(), {d["tty"].replace("/dev/", ""): d for d in states.all_()}
     for pid, (parent, tty, command) in sorted(ps.items()):
-        if not tty or tty in seen or "wrap.py" in command:
+        if not tty or tty in seen or "wrap.py" in command or runs.which(command):
             continue
         ai = next((n for n, r in OTHERS if re.search(r, command[:300])), None)
         if not ai:
@@ -203,8 +206,12 @@ def others(ps):
             folder = l[1:] if l[:1] == "n" else folder
         family = [str(pid)] + [str(k) for k, v in ps.items() if v[0] == pid]
         load = sum(float(x) for x in run("ps", "-o", "%cpu=", "-p", ",".join(family)).split() or [0])
-        name, said, t, chat = "", "", time.time(), ""
-        if ai in ("Kiro", "Codex", "Gemini"):
+        model = re.search(r"--model[ =](\S+)", command)
+        name, said, t, chat, model = "", "", time.time(), "", model[1] if model else ""
+        own = runs.kiro(pid) if ai == "Kiro" else {}
+        if own:
+            name, chat, model = own["title"], own["chat"], own["model"] or model
+        elif ai in ("Kiro", "Codex", "Gemini"):
             try:
                 import recent
                 r = next((r for r in getattr(recent, ai.lower())(3) if os.path.realpath(r[3]) == os.path.realpath(folder)), None)
@@ -219,13 +226,33 @@ def others(ps):
             fresh = not d.get("seen")
             state = {"working": WORK, "waiting": WAIT if fresh else SEEN, "done": DONE if fresh else REST}.get(d["state"], state)
             review = "It waits for your answer" if state == WAIT else "It has finished, or asks you something" if state == DONE else ""
-        model = re.search(r"--model[ =](\S+)", command)
-        yield dict(id=f"{ai.lower()}-{pid}", ai=ai, kind="chat", model=model[1] if model else "", name=tidy(name or f"{ai} in {os.path.basename(folder) or 'a terminal'}", 80), folder=folder, tty=ttys[0], ttys=ttys, app=app, chat=chat, path="", pid=pid,
+        yield dict(id=f"{ai.lower()}-{pid}", ai=ai, kind="chat", model=name_of(model), name=tidy(name or f"{ai} in {os.path.basename(folder) or 'a terminal'}", 80), folder=folder, tty=ttys[0], ttys=ttys, app=app, chat=chat, path="", pid=pid,
                    state=state, doing="", said=said, review=review, files=[], time=t, parent="")
+
+def background(ps, chats):
+    """The AIs without a text box that your chats or scripts have started, such as six reviewers at once."""
+    for r in runs.find(ps, {c["pid"]: c["id"] for c in chats if not c["parent"]}):
+        ttys, app = place(ps, r["pid"])
+        yield dict(id=f"{r['ai'].lower()}-{r['pid']}", ai=r["ai"], kind="run", model=name_of(r["model"]), name=tidy(r["title"] or f"{r['ai']} in {os.path.basename(r['folder']) or 'the background'}", 80), folder=r["folder"], tty=ttys[0] if ttys else "", ttys=ttys, app=app,
+                   chat=r["chat"], path="", pid=r["pid"], state=WORK, doing="", said="", review="", files=[], time=time.time(), parent=r["parent"])
+
+def rest(part, f, *a):
+    """What one part finds. If it fails, the others are still in the list, and leet check says why."""
+    try:
+        return list(f(*a))
+    except Exception as e:
+        if part not in FAILED:
+            FAILED.add(part)
+            from relay import note
+            note(part, e)
+        return []
+FAILED = set()
 
 def agents():
     ps = processes()
-    all_ = list(claude(ps)) + list(others(ps))
+    all_ = list(claude(ps))
+    all_ += rest("other AIs", others, ps)
+    all_ += rest("AIs in the background", background, ps, all_)
     mine = states.names()
     for a in all_:
         a["name"] = mine.get(a["chat"] or a["id"], a["name"])
@@ -287,6 +314,7 @@ def tmux_pane(a):
     return next((p[0] for t in a.get("ttys") or [a["tty"]] for p in panes if p[1:] == ["/dev/" + t]), None)
 
 NOWHERE = "It has no terminal of its own any more"
+ALONE = "A script started it, so it can't read messages. It ends when its job is done"
 def elsewhere(a):
     return f"It runs in {a['app']}. Go there yourself for this" if a.get("app") else NOWHERE
 
@@ -335,8 +363,16 @@ def tell(a, words):
     words = re.sub(r"[\x00-\x1f\x7f]+", " ", words).strip()
     if not words:
         return "Nothing to send"
+    try:
+        os.kill(a["pid"], 0)
+    except ProcessLookupError:                             # else the shell that is there now would run your words
+        return "It has stopped, so nothing was sent"
+    except OSError:
+        pass
     if a["parent"]:
-        words = f'Pass this on to your helper "{a["name"]}" ({a["id"]}): {words}'
+        words = f'About the {a["ai"]} you started in the background ("{a["name"]}", process {a["pid"]}): {words}' if a["kind"] == "run" else f'Pass this on to your helper "{a["name"]}" ({a["id"]}): {words}'
+    elif a["kind"] == "run":
+        return ALONE
     first = a["state"] in (WAIT, SEEN) and not a["parent"]  # a question is open there: typed words would choose an answer
     if first and a.get("app") != "Terminal":
         if not press(a, "escape"):
@@ -355,6 +391,8 @@ def tell(a, words):
     return "Sent" if sent else elsewhere(a)
 
 def stop(a):
+    if a["kind"] == "run":
+        return tell(a, "stop it now.")
     if a["parent"]:
         return tell({**a, "parent": ""}, f'Stop your helper "{a["name"]}" ({a["id"]}) now.')
     return "Asked it to stop" if press(a, "escape") else elsewhere(a)
@@ -409,6 +447,8 @@ def report(a):
 
 def options(a, words=None):
     """[(label, what, more)], what is say, key, stop or go. From what is known here, without any AI."""
+    if a["kind"] == "run":
+        return [("How far is it?", "say", "how far is it? Answer in one or two plain sentences."), ("Stop it", "stop", "")] if a["parent"] else []
     if a["state"] in (WAIT, SEEN) and not a["parent"]:
         tool = pending(a["path"]) if a["path"] else None
         out, i = [], (tool or {}).get("input") or {}
@@ -682,7 +722,7 @@ def page():
             return [("All" if self.only else "● All", "all"), (("● " if self.only == "now" else "") + "At work", "now"), (("● " if self.only == "need" else "") + f"Need you ({need})", "need")] + [("Float over other windows", "float")] * (sys.platform == "darwin")
 
         def tools(self, a):
-            return [("Rename", ("name", a))] + [("Change AI…", ("change", a))] * (not a["parent"]) + [("Stop", ("stop", a), RED)] * (a["state"] == WORK)
+            return [("Rename", ("name", a))] + [("Change AI…", ("change", a))] * (not a["parent"] and a["kind"] != "run") + [("Stop", ("stop", a), RED)] * (a["state"] == WORK)
 
         def head(self, r, w, pad=""):
             """Its sign, name and state; then what, where and when."""

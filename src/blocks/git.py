@@ -15,10 +15,10 @@ class Git(Page):
     def load(self):
         if self.root is None:
             ok, top = out("git", "rev-parse", "--show-toplevel")
-            self.root, self.recent = top if ok else "", projects()
+            self.root, self.recent = top if ok else "", projects(git=True)
             self.root and visit(self.root)
         if not self.root:
-            self.title, self.found = "Your projects, last worked on first", projects()
+            self.title, self.found = "Your projects, last worked on first", projects(git=True)
             if not getattr(self, "asking", False):
                 self.asking = True
                 threading.Thread(target=self.look, args=([p for _, p in self.found[:40]],), daemon=True).start()
@@ -207,7 +207,7 @@ class Git(Page):
         elif a[0] == "root":
             self.root, self.picked, self.top, self.tab, self.fetched = a[1], None, 0, "changes", 0
             visit(self.root)
-            self.recent = projects()
+            self.recent = projects(git=True)
             self.load()
         elif a[0] == "tick":
             self.picked ^= {a[1]}

@@ -207,7 +207,8 @@ def shell_file(p, new):
     if not s: return
     t = s.replace("ghostty/wave.zsh", "ghostty/leet.zsh").replace("# Wave-style widget keys", "# Leet Terminal's keys").replace("local/share/wave-blocks", "local/share/leet-blocks")
     m = re.search(r"(?m)^# (?:Wave|Leet Terminal)-style blocks", t)
-    if new and m: t = t[:m.start()] + new.lstrip("\n")
+    end = m and re.search(r"(?m)^# End of Leet Terminal-style blocks\n?", t[m.start():])
+    if new and m: t = t[:m.start()] + new.lstrip("\n") + (t[m.start() + end.end():] if end else "")      # what you wrote below ours stays
     if t != s: write(p, t)
 def apply(a):
     stamp, said, bad = a["stamp"], [], []
@@ -302,12 +303,16 @@ def back(a):
     all_ = sorted(glob.glob(UNDO + "*.json"))
     if not all_: return dict(bad=["there is no undo archive here"])
     name = os.path.basename(all_[-1])[:-5]; m = json.load(open(all_[-1])); aside = UNDO + name + "-replaced/"
-    with tarfile.open(UNDO + name + ".tgz") as z:
-        z.getnames()                                       # readable to its end? then begin
-        for p in m["paths"]:
-            if os.path.lexists(p):
-                os.makedirs(os.path.dirname(aside + p) or ".", exist_ok=True); shutil.move(p, aside + p)
-        z.extractall(HOME)
+    ready = UNDO + name + "-ready/"; shutil.rmtree(ready, True); os.makedirs(ready, mode=0o700)
+    with tarfile.open(UNDO + name + ".tgz") as z:          # all of it beside the rest first: only then begin. It is our own archive, and its links to your home folder are right
+        z.extractall(ready, **(dict(filter="fully_trusted") if hasattr(tarfile, "fully_trusted_filter") else {}))
+    for p in m["paths"]:
+        if os.path.lexists(p):
+            os.makedirs(os.path.dirname(aside + p) or ".", exist_ok=True); shutil.move(p, aside + p)
+    for p in m["paths"]:
+        if os.path.lexists(ready + p):
+            os.makedirs(os.path.dirname(p) or ".", exist_ok=True); shutil.move(ready + p, p)
+    shutil.rmtree(ready, True)
     for new, old in ((".local/share/leet-blocks", ".local/share/wave-blocks"),):                 # what notes remember is newer than the archive
         src, dst = aside + new, next((x for x in (new, old) if os.path.isdir(x) and not os.path.islink(x)), "")
         for d in ("state", "attached"):
@@ -621,6 +626,8 @@ def main(a):
     if looks and dry:
         return print("This copies the look of this computer: theme, wallpapers, text box and tool bar. Each computer keeps its own to go back to.")
     way_back = a[:1] == ["back"]
+    if way_back and dry:
+        sys.exit("Going back can't be tried first. Without --dry it puts that computer's last version back, and keeps what it replaces.")
     a = a[1:] if way_back else a
     rows = computers()
     if not rows:

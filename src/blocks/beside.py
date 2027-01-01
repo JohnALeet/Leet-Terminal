@@ -35,7 +35,8 @@ def install(want):
         words, d = "", {}
     except (OSError, ValueError) as e:
         return f"Claude's settings were left alone: {e}"
-    hooks = {m: [g for g in groups if not ours(g)] for m, groups in d.get("hooks", {}).items()}
+    others = lambda g: {**g, "hooks": [h for h in g["hooks"] if not ours({"hooks": [h]})]} if ours(g) else g      # yours may stand in one group with ours
+    hooks = {m: [o for o in map(others, groups) if o.get("hooks") or o in groups] for m, groups in d.get("hooks", {}).items()}
     hooks = {m: g for m, g in hooks.items() if g or not any(map(ours, d["hooks"][m]))}
     if want:
         py = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else "python3"
@@ -47,14 +48,17 @@ def install(want):
     if new == d:
         return ""
     try:
-        os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+        at = os.path.realpath(SETTINGS)                    # it may be a link to where you keep your settings
+        os.makedirs(os.path.dirname(at), exist_ok=True)
+        for p in (at + ".new", at + ".before-leet"):       # never through a link, into some other file
+            os.path.islink(p) and os.unlink(p)
         if words:
-            shutil.copy2(SETTINGS, SETTINGS + ".before-leet")
-        with open(SETTINGS + ".new", "w", encoding="utf-8") as f:
+            shutil.copy2(at, at + ".before-leet")
+        with open(at + ".new", "w", encoding="utf-8") as f:
             f.write(json.dumps(new, indent=2, ensure_ascii=False) + "\n")
         if words:
-            shutil.copymode(SETTINGS, SETTINGS + ".new")
-        os.replace(SETTINGS + ".new", SETTINGS)
+            shutil.copymode(at, at + ".new")
+        os.replace(at + ".new", at)
     except OSError as e:
         return f"Claude's settings could not be changed: {e}"
     return ""

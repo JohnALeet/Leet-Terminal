@@ -397,7 +397,8 @@ def settle(my_tty):
             size, since = winsize(my_tty)[1], time.time()
 
 def helper_runs():
-    return subprocess.run(["/usr/bin/pgrep", "-q", "-f", "bin/(leet|wave)-closer"]).returncode == 0
+    """The helper's part that has the paperclip and its window. The other parts may run without it."""
+    return subprocess.run(["/usr/bin/pgrep", "-q", "-U", str(os.getuid()), "-f", "bin/leet-closer --part buttons"]).returncode == 0
 
 def put(target, *paths):
     """Type the names of files into a terminal, and go back to it."""

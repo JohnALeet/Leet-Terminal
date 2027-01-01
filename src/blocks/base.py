@@ -1,5 +1,5 @@
 """What every part of leet needs: your settings, and where things are."""
-import os, sys
+import fcntl, os, sys
 
 HOME = os.path.expanduser("~")
 SELF = os.path.realpath(HOME + "/.local/bin/leet")
@@ -22,10 +22,13 @@ def save_setting(name, value):
     save_settings({name: value})
 
 def save_settings(more):
-    new = {**settings(), **more}
-    with open(SETTINGS + ".new", "w") as f:
-        f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items() if v is not None))      # None: as if it was never set
-    os.replace(SETTINGS + ".new", SETTINGS)
+    os.makedirs(os.path.dirname(RELOAD), mode=0o700, exist_ok=True)
+    with open(RELOAD + ".settings", "w") as lock:          # two windows at once: one after the other
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        new = {**settings(), **more}
+        with open(SETTINGS + ".new", "w") as f:
+            f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items() if v is not None))      # None: as if it was never set
+        os.replace(SETTINGS + ".new", SETTINGS)
 
 RELOAD = HOME + "/.cache/leet-blocks/reload"             # the bar, the pages and the shells start afresh when this file changes
 

@@ -23,3 +23,4 @@ if [[ $- == *i* ]]; then                                   # why: what went wron
   why() { WHY_COMMAND=${*:-$_leet_last} WHY_STATUS=$_leet_status python3 ~/.local/share/leet-blocks/why.py; }
 fi
 [ -r ~/.local/share/leet-blocks/slash.bash ] && . ~/.local/share/leet-blocks/slash.bash   # "/" lists every command
+# End of Leet Terminal-style blocks

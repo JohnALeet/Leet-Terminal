@@ -6,7 +6,7 @@ final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, N
     let id: String
     var give: ([String]) -> Void = { _ in }, newFile: () -> String = { "" }, gone: () -> Void = {}
     private let field = NSSearchField(), table = NSTableView(), status = NSTextField(labelWithString: ""), attachButton = NSButton()
-    private var files: [URL] = [], asked = 0, away: Any?, choosing = false
+    private var files: [URL] = [], asked = 0, away: Any?, choosing = false, looking = false
     override var canBecomeKey: Bool { true }
 
     init(_ id: String, _ at: NSPoint) {
@@ -47,7 +47,7 @@ final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, N
         away = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in if let self = self, !self.choosing { self.close() } }
     }
 
-    private func show(_ new: [URL], _ words: String) { files = new; table.reloadData(); status.stringValue = words; attachButton.isEnabled = false }
+    private func show(_ new: [URL], _ words: String) { looking = false; files = new; table.reloadData(); status.stringValue = words; attachButton.isEnabled = false }
     override func close() { asked += 1; if let a = away { NSEvent.removeMonitor(a); away = nil }; super.close(); gone() }
     override func cancelOperation(_ sender: Any?) { close() }
     private func done(_ paths: [String]) { let g = give; close(); g(paths) }
@@ -57,7 +57,7 @@ final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, N
         asked += 1
         let me = asked, words = field.stringValue.trimmingCharacters(in: .whitespaces)
         if words.isEmpty { show(Clips.recent(), "Recent files. Click one, or Cmd click several, then Attach."); return }
-        status.stringValue = "Looking…"
+        status.stringValue = "Looking…"; looking = true
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
             guard me == self.asked else { return }
             for inside in [false, true] {
@@ -98,7 +98,9 @@ final class AttachWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate, N
     }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
         switch s {
-        case #selector(NSResponder.insertNewline(_:)): if table.selectedRowIndexes.isEmpty, !files.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }; attach(); return true
+        case #selector(NSResponder.insertNewline(_:)):
+            if looking { return true }                       // the list is still of what you typed before
+            if table.selectedRowIndexes.isEmpty, !files.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }; attach(); return true
         case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
             guard !files.isEmpty else { return true }
             let i = max(0, min(files.count - 1, table.selectedRow + (s == #selector(NSResponder.moveDown(_:)) ? 1 : -1)))

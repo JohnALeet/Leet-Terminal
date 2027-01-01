@@ -96,7 +96,9 @@ func receive(_ b: NSPasteboard, _ done: @escaping ([URL]) -> Void) {
         guard let i = NSImage(pasteboard: b), let d = i.tiffRepresentation, let r = NSBitmapImageRep(data: d),
               let png = r.representation(using: .png, properties: [:]) else { return [] }
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd-HHmmss"
-        let u = kept.appendingPathComponent(f.string(from: Date()) + ".png")
+        let name = f.string(from: Date())
+        var u = kept.appendingPathComponent(name + ".png"), n = 2
+        while FileManager.default.fileExists(atPath: u.path) { u = kept.appendingPathComponent("\(name)-\(n).png"); n += 1 }      // two in one second
         return (try? png.write(to: u)) == nil ? [] : [u]
     }
     let all = b.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
@@ -160,7 +162,7 @@ final class Target: NSView {
 }
 
 final class Drop: NSObject, NSApplicationDelegate {
-    var panels: [NSPanel] = [], last = NSPasteboard(name: .drag).changeCount
+    var panels: [NSPanel] = [], last = NSPasteboard(name: .drag).changeCount, drag = 0
     func applicationDidFinishLaunching(_ n: Notification) {
         NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { _ in
             let b = NSPasteboard(name: .drag)
@@ -168,8 +170,11 @@ final class Drop: NSObject, NSApplicationDelegate {
             self.last = b.changeCount
             if wanted(b) { self.show() }
         }
-        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .leftMouseDown]) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.hide() }
+        // Away at once when you press, a moment later when you let go: the drop comes first. Not if you drag again by then.
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .leftMouseDown]) { e in
+            if e.type == .leftMouseDown { self.drag += 1; self.hide(); return }
+            let this = self.drag
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if this == self.drag { self.hide() } }
         }
         // Leave when Ghostty has quit.
         Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in

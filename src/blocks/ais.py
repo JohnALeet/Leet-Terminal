@@ -11,7 +11,7 @@ def talk(ai, id_):
     if ai == "Claude":
         paths, pick = glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"), lambda d: (d.get("type"), (d.get("message") or {}).get("content")) if not d.get("isMeta") and not d.get("isSidechain") else (None, None)
     elif ai == "Kiro":
-        paths, pick = glob.glob(f"{HOME}/.kiro/sessions/*/{glob.escape(id_)}/messages.jsonl") + glob.glob(f"{HOME}/.kiro/sessions/*/sess_{glob.escape(id_)}/messages.jsonl"), lambda d: ((d.get("payload") or {}).get("type"), (d.get("payload") or {}).get("content"))
+        paths, pick = glob.glob(f"{HOME}/.kiro/sessions/*/{glob.escape(id_)}/messages.jsonl") + glob.glob(f"{HOME}/.kiro/sessions/*/sess_{glob.escape(id_)}/messages.jsonl"), lambda d: ((d.get("payload") or {}).get("type"), (d.get("payload") or {}).get("content")) if (d.get("payload") or {}).get("operationType") != "Reasoning" else (None, None)
     elif ai == "Gemini":
         for p in glob.glob(HOME + "/.gemini/tmp/*/chats/session-*.json"):
             try:

@@ -73,6 +73,7 @@ class Watch:
         if not moments.on(self.set, "tab-names"):
             return b""
         name = self.mine or self.name + (" · " + self.topic if self.topic else "" if self.name == self.app else " · " + self.app)
+        name = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", name)      # a folder's name may hold codes for the terminal
         return ("\x1b]2;" + DOTS.get(self.state if self.state != "done" or not self.seen else "", "") + name + "\x07").encode()
 
     def filter(self, d):
@@ -302,8 +303,9 @@ class Extras:
         if not d:
             return
         self.watch.typed = time.time()
-        if d in (b"\r", b"\x1b[13u") and self.watch.state != "waiting":
-            words = self.typed_words()
+        fast = re.fullmatch(rb"([^\x00-\x1f\x7f]*[^\x00-\x1f\x7f\\])\r", d)      # the last letters and Return in one go (not \ Return: that is a new line)
+        if (fast or d in (b"\r", b"\x1b[13u")) and self.watch.state != "waiting":
+            words = self.typed_words() + (fast[1].decode("utf-8", "replace") if fast else "")
             if not self.core.guard.off("box"):
                 self.watch.readable(words)
             self.watch.sent(words)

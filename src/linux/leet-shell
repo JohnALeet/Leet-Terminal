@@ -113,7 +113,7 @@ def main():
         s.size()
         s.run()
     finally:
-        ask("kill-session", "-t", SESSION)
+        ask("kill-session", "-t", "=" + SESSION)            # =: this one only, not another whose name starts the same
         write(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + getattr(s and s.extras, "last", b""))
         termios.tcsetattr(0, termios.TCSADRAIN, old)
     try:                                                   # tmux could not start, or broke: say so, and the shell that asked stays open

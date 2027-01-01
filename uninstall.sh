@@ -4,7 +4,7 @@ set -eu
 for f in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.config/ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"; do
   [ -f "$f" ] || continue
   cp -p "$f" "$f.before-uninstall"
-  grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'ghostty/leet.bash ] && .' -e 'ghostty/leet-start.zsh ] && .' -e 'config-file = leet-linux.conf' -e 'ghostty/leet.conf' -e 'ghostty/wave.conf' -e 'ghostty/wave.zsh ] && source' "$f.before-uninstall" > "$f" || true
+  grep -vE -e '^ *config-file *= *.*ghostty/(leet|wave)\.conf"? *$' "$f.before-uninstall" | grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'ghostty/leet.bash ] && .' -e 'ghostty/leet-start.zsh ] && .' -e 'config-file = leet-linux.conf' -e 'ghostty/wave.zsh ] && source' > "$f" || true
 done
 # Claude's usage line, only if it is ours
 [ -f "$HOME/.claude/settings.json" ] && python3 - "$HOME/.claude/settings.json" <<'P' || true

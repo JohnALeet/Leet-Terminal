@@ -656,6 +656,7 @@ def late_cards(out, high, cols, hot):
             pass
 
 def finish_page(where, out, rows, hits, hot):
+    hits = [h for h in hits if not re.search(r"[\r\n]", h[3])]      # one line each: a folder with a line break in its name gets no button
     with open(where, "w") as f:
         f.write(f"{rows}\n" + "".join("%d %d %d %s\n" % h for h in hits))
     with open(where + ".hot", "w") as f:

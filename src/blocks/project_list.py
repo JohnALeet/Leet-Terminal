@@ -38,7 +38,7 @@ class Projects(Page):
                 rows.append(([("  Look         ", BOLD), (("" if own else "● ") + "The same as everywhere", TEXT if own else GREEN, ("look", p, False)), (("● " if own else "") + "Its own", GREEN if own else TEXT, ("look", p, True))], None))
                 rows.append(([("               " + ("While you are in this project, leet theme and Settings change only its look." if own else "Its own starts with what you see now, and you change it from there."), DIM)], None))
             rows.append(([], None))
-        return rows or [([("No projects found. A project is a folder with git, for example in ~/Projects.", DIM)], None)]
+        return rows or [([("No projects yet. Every folder in ~/Projects is one.", DIM)], None)]
 
     def do(self, a):
         if a[0] == "in":

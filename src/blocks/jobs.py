@@ -362,6 +362,8 @@ def page():
 
 def drop(i):
     with change() as d:
+        if any(x["id"] == i["id"] and x["state"] == "running" for x in d["items"]):      # it may have begun this very moment
+            return "It is working now. Stop it first."
         d["items"] = [x for x in d["items"] if x["id"] != i["id"]]
 
 # ------------------------------------------------------------- by typing
