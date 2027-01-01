@@ -23,6 +23,18 @@ class Pixel(unittest.TestCase):
         for kind, names in effects.SUIT.items():
             self.assertTrue(set(names) & set(effects.PIXEL), kind)
 
+class Plates(unittest.TestCase):
+    def test_names_of_ais_can_be_read(self):
+        """The name of every AI stands out from its plate, in every look."""
+        import agents, re
+        light = lambda c: sum(k * ((v / 255 / 12.92) if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for k, v in zip((0.2126, 0.7152, 0.0722), c))
+        for look in themes.LOOKS:
+            with mock.patch.object(themes, "now", lambda: look), mock.patch.object(themes, "_seen", [0, look, None]), mock.patch.object(themes, "_made", {}):
+                for ai, (_, c, _) in agents.LOOK.items():
+                    words, plate = [tuple(map(int, x)) for x in re.findall(r"[34]8;2;(\d+);(\d+);(\d+)", themes.recolor("\x1b[1;38;2;16;20;18;48;2;%d;%d;%dm" % c))]
+                    a, b = sorted((light(words), light(plate)))
+                    self.assertGreater((b + 0.05) / (a + 0.05), 3, (look, ai))
+
 class Small(unittest.TestCase):
     def test_kinds(self):
         import looks

@@ -152,6 +152,9 @@ def shade(m):
     if m[0] in EDGES:                                      # the rim of a button: as its own plate, not as words
         return "38" + shade(COLOUR.match("48" + m[0][2:]))[2:]
     if m[0] not in _made:
+        if m[0] == ON_PLATE:                               # words on a coloured plate stay dark in every look, or they fade into it
+            _made[m[0]] = m[0]
+            return m[0]
         name, mode = _seen[1].split("-")
         h, l, s = colorsys.rgb_to_hls(*(min(255, int(m[i])) / 255 for i in (2, 3, 4)))
         green = 0.2 < h < 0.45
@@ -179,6 +182,7 @@ def shade(m):
         _made[m[0]] = f"{m[1]};2;" + ";".join(str(round(255 * v)) for v in colorsys.hls_to_rgb(h, l, s))
     return _made[m[0]]
 
+ON_PLATE = "38;2;16;20;18"                                 # the name of an AI in the agents list
 EDGES = ("38;2;36;45;38", "38;2;52;122;48")                # ui.TILE and TILE_ON
 COLOUR = re.compile(r"([34]8);2;(\d+);(\d+);(\d+)")
 def recolor(s):
