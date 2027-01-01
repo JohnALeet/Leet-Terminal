@@ -52,6 +52,9 @@ class Closer(unittest.TestCase):
             time.sleep(0.05)
 
     def test_builds(self):
+        sdk = subprocess.run(["xcrun", "--show-sdk-version"], stdout=subprocess.PIPE).stdout.decode().strip()
+        if sdk and int(sdk.split(".")[0]) < 12:
+            self.skipTest("Apple's tools here are too old to build it; such a Mac gets it ready-made from leet update")
         self.build(*glob.glob(common.SRC + "/mac/closer/*.swift"))
         def ask(*a, words=b""):
             r = subprocess.run([self.exe, *a], input=words, stdout=subprocess.PIPE, timeout=20)

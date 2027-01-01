@@ -97,7 +97,7 @@ class Moments(unittest.TestCase):
         """Inside wrap.py the extras do this already."""
         h, t = self.start(settings="snapshots off\n")
         w = probe.Terminal([probe.PY, h.at + "/.local/share/leet-blocks/wrap.py", probe.PY, h.at + "/claude.py"], h.env, cwd=h.at + "/shop"); self.addCleanup(w.close)
-        w.read(1.0)
+        self.assertTrue(w.until(lambda: len(os.listdir(h.at + "/.claude/sessions")) > 1, 20))
         self.assertEqual(self.tell(h, w, "UserPromptSubmit", "busy", "a prompt"), "")
     def test_without_a_person(self):
         h, t = self.start(env={"KIND": "sdk"})
