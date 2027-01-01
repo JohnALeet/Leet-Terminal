@@ -23,6 +23,29 @@ class Pixel(unittest.TestCase):
         for kind, names in effects.SUIT.items():
             self.assertTrue(set(names) & set(effects.PIXEL), kind)
 
+class Away(unittest.TestCase):
+    def test_list_while_the_other_sleeps(self):
+        """A phone shows the last list it got, says how old it is, and keeps it if the next one doesn't arrive whole."""
+        import away
+        with probe.Home() as h, mock.patch.object(away, "KEPT", h.at + "/kept/away.json"), mock.patch.object(away.sys, "argv", ["blocks.py", "away", "Mac", "git", "own", "again"]):
+            page = away.Away(None); words = lambda: " ".join(w for row, _ in page.lines(60) for w, *_ in row)
+            self.assertIn("No list yet", words())
+            for out, fails in ((b'{"chats": [], "projects": [[5, "Star Map", ""]], "jobs": []}', False), (b'{"chats": [', True), (b"", True), (b"[]", True)):
+                with mock.patch.object(away.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, b"")):
+                    if fails:
+                        self.assertRaises((ValueError, TypeError), away.fetch, "x")
+                    else:
+                        away.fetch("x")
+            page.load(); self.assertIn("Star Map", words()); self.assertIn("asleep", page.title); self.assertEqual(os.stat(away.KEPT).st_mode & 0o777, 0o600)
+            page.do("again"); self.assertEqual(page.after, ("again", None))
+    def test_the_list(self):
+        """Only names and times: nothing that was said."""
+        import away, jobs, projects, recent
+        with mock.patch.object(recent, "sessions", lambda n: [(1, "Claude", "Tides", "/x/Tide Tables", ["SECRET"], "claude --resume 1")]), mock.patch.object(projects, "projects", lambda: [(2, "/x/Star Map")]), mock.patch.dict(os.environ), \
+             mock.patch.object(jobs, "read", lambda: {"items": [dict(text="a job", folder="/x/Shop", state="done", made=3, ended=4, said="SECRET")]}):
+            got = away.give()
+        self.assertEqual(got, {"chats": [(1, "Tides", "Claude · Tide Tables")], "projects": [(2, "Star Map", "")], "jobs": [(4, "a job", "done · Shop")]})
+
 class Plates(unittest.TestCase):
     def test_names_of_ais_can_be_read(self):
         """The name of every AI stands out from its plate, in every look."""

@@ -68,7 +68,7 @@ class Parts(unittest.TestCase):
         with probe.Home() as h:
             code = f"import sys; sys.path.insert(0, {probe.BLOCKS!r}); import blocks; print(all(callable(blocks.page(n)) for n in blocks.PAGES), len(blocks.PAGES))"
             r = subprocess.run([probe.PY, "-B", "-c", code], env=h.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.assertEqual(r.stdout.decode(), "True 20\n")
+        self.assertEqual(r.stdout.decode(), "True 21\n")
 
 class Attached(unittest.TestCase):
     def test_file_name_arrives(self):
