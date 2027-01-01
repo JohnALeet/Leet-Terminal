@@ -13,9 +13,8 @@ import contextlib, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time
 HOME = os.path.expanduser("~")
 STORE = HOME + "/.local/state/leet-terminal/snaps/"
 DAYS, BIG, MANY = 14, 20_000_000, 40_000
-GIT, REAL = shutil.which("git") or "git", "/Library/Developer/CommandLineTools/usr/bin/git"
-if GIT == "/usr/bin/git" and os.path.exists(REAL):         # Apple's own only looks for this one, which takes as long as its work
-    GIT = REAL
+REAL = "/Library/Developer/CommandLineTools/usr/bin/git"   # Apple's own /usr/bin/git only looks for this one, which takes as long as its work
+GIT = REAL if shutil.which("git") == "/usr/bin/git" and os.path.exists(REAL) else "git"
 
 def root(folder):
     """The project a folder is in, or None where nothing should be remembered, such as your whole home folder."""
