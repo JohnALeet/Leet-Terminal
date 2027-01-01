@@ -154,10 +154,16 @@ The installer was tested on a Mac, Ubuntu 24.04, and Ubuntu inside Windows 11. A
 
 ## Changing the code
 
-`python3 tests/run.py` tests the parts that every key passes through, in pretend terminals with home folders of their own. Run it before and after a change.
-`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar), `wrap.py` (starts an AI), `relay.py` (passes its keys on, and nothing else), `extras.py` (the text box), `beside.py` (undo, status and alerts for Claude, started by Claude itself), `watch.py` (the same for other AIs, and if Claude can't), `moments.py` (what those two do when a prompt is sent or an AI is done), `probe.py` (tries the layers). `base.py` is the only one that reads and writes your settings, and `themes.py` the looks and private words of your projects.
+`python3 tests/run.py` runs every test, in pretend terminals with pretend home folders: your own files aren't touched. With words behind it, only the tests with those words in their name, such as `python3 tests/run.py toolbar`. Run it before and after a change.
+`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar: its pages and the mouse) and `toolbar_draw.py` (how its buttons look), `wrap.py` (starts an AI), `relay.py` (passes its keys on, and nothing else), `extras.py` (the text box), `beside.py` (undo, status and alerts for Claude, started by Claude itself), `watch.py` (the same for other AIs, and if Claude can't), `moments.py` (what those two do when a prompt is sent or an AI is done), `probe.py` (tries the layers). `base.py` is the only one that reads and writes your settings, and `themes.py` the looks and private words of your projects.
 On Linux and Windows `src/linux/leet-shell` passes your keys to tmux, and nothing else; `src/linux/tmux.conf` has the keys and the look; `shell.py`, `clicks.py` and `startpage.py` in `src/blocks` are the extras around it.
-Every page you can click is a file of its own, such as `git.py`, `settings.py` or `find.py`; `blocks.py` has the list and opens one. What they share: `page.py` (what every page has), `ui.py` (drawing, keys, questions), `programs.py` (run something, open a tab), `opener.py` (the block a page came from), `projects.py`, `saved.py` (Claude's chats), `recent_sessions.py` (the last chats of every AI) and `disk.py` (files and folders). Two big pages are divided: `agents.py` finds the AIs and `agents_page.py` draws them; `notes.py` keeps the notes, `note_markdown.py` shows them and `note_editor.py` edits them.
-GitHub runs the same tests on Linux and macOS after every push.
+Every page you can click is a file of its own, such as `git.py`, `settings.py` or `find.py`; `blocks.py` has the list and opens one. What they share: `page.py` (what every page has), `ui.py` (drawing, keys, questions), `programs.py` (run something, open a tab), `opener.py` (the block a page came from), `projects.py`, `saved.py` (Claude's chats), `recent_sessions.py` (the last chats of every AI) and `disk.py` (files and folders). Two big pages are divided: `agents.py` finds the AIs, `agents_page.py` is the page and `agents_markdown.py` shows their answers; `notes.py` keeps the notes, `note_markdown.py` shows them and `note_editor.py` edits them.
+GitHub runs the same tests on Linux and macOS after every push, and `main` only takes a commit that passed both. So push to a branch first, and to `main` when it is green:
+
+```sh
+git push origin HEAD:try                       # the tests start
+gh run watch                                   # wait until both are green
+git push origin HEAD:main                      # the same commit
+```
 
 Back to the [README](../README.md).

@@ -2,6 +2,8 @@
 
 <p align="center"><b>Built on top of <a href="https://ghostty.org">Ghostty</a>, for people who work with AI in the terminal.</b></p>
 
+<p align="center"><a href="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml"><img src="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a></p>
+
 ![Leet Terminal: nine projects, the tools and the tool bar](docs/hero.jpg)
 
 Work with AI for a week and you have chats everywhere: one waits for an answer, one got cut off, one changed files you didn't expect. Ghostty is the terminal; Leet Terminal adds what you need to keep track of all that.
@@ -30,6 +32,8 @@ Two examples:
 Two additions, to be exact. On Linux and Windows, blocks and tabs come from [tmux](https://github.com/tmux/tmux), so your keys also pass tmux and a second small part of Leet. On a Mac, a small program looks at clicks first, for the buttons on the windows.
 
 Leet Terminal is not a new terminal and not a fork. [Ghostty](https://ghostty.org) draws the text, tabs and splits, fast, on Mac and Linux. On Windows, Windows Terminal does that, with fewer looks.
+
+**Can you trust it with your work?** More than 300 tests check it on Linux and macOS before a change reaches the version you download. Many use it as you would, in pretend terminals: they type, click, drag, close a window halfway and damage its files. And when one of its own files is damaged, Leet tells you (`leet check`) and keeps what was in it.
 
 ## Pick up where you left off
 
