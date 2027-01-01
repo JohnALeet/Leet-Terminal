@@ -197,6 +197,17 @@ class Shell(unittest.TestCase):
                         self.assertTrue(t.until(lambda: h.read("asked")[was:].decode().split() == [does], 3), (word, x, h.read("asked")[was:], top))
             finally:
                 t.close()
+    def test_long_title(self):
+        """A long name, such as a computer's, is cut before it covers a button."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.put(".config/ghostty/leet-settings", "start off\n")
+            for w in (62, 63, 66):
+                t = probe.shell(h, w=w)
+                try:
+                    pane = probe.panes(h)[0][0]; probe.tmux(h, "select-pane", "-t", pane, "-T", "a-very-long-name-of-a-computer-somewhere")
+                    self.assertTrue(t.until(lambda: " a-very" in t.rows()[0], 3), t.rows()[0]); self.assertIn(clicks.WIDE, t.rows()[0], w)
+                finally: t.close()
+
     def test_buttons_56_wide(self): self.buttons(56)
     def test_buttons_74_wide(self): self.buttons(74)
     def test_buttons_77_wide(self): self.buttons(77)
