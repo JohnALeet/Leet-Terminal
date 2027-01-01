@@ -59,7 +59,7 @@ final class Clips {
             let ours = rows.map { programs($0[1]).contains("/leet _") }
             DispatchQueue.main.async {
                 self.asking = false
-                guard rows.count == panes.count else { return }
+                guard rows.count == panes.count, still(panes) else { return }
                 self.blocks = zip(panes, zip(rows, ours)).map { Block(text: $0.text, id: $1.0[0], tty: $1.0[1], ours: $1.1) }
             }
         }

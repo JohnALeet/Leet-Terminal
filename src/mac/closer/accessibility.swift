@@ -41,3 +41,10 @@ func layout(_ window: AXUIElement) -> (panes: [Pane], edges: [CGRect]) {
     }
     return (found, edges)
 }
+
+/// Are these still the blocks in front? Asked after Ghostty said which terminal is where: you may have gone to another tab meanwhile.
+func still(_ panes: [Pane]) -> Bool {
+    guard let app = runningGhostty(), let w = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") else { return false }
+    let now = layout(w).panes
+    return now.count == panes.count && zip(now, panes).allSatisfy { CFEqual($0.text, $1.text) }
+}

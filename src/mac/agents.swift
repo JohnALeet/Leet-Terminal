@@ -61,7 +61,7 @@ final class Model: ObservableObject {
 struct Row: View {
     let a: Agent; @ObservedObject var m: Model
     @State private var words = ""; @State private var more = false; @State private var over = false
-    @State private var choices: [String] = []; @State private var report = ""; @State private var naming = false; @State private var newName = ""
+    @State private var choices: [[String]] = []; @State private var report = ""; @State private var naming = false; @State private var newName = ""
     var colour: Color { a.state == "working" ? .green : a.needs ? .orange : a.state == "finished" ? .blue : .gray }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -85,7 +85,7 @@ struct Row: View {
                     TextField("Its name. Empty: its own name again", text: $newName).textFieldStyle(.roundedBorder).onSubmit { m.does(["name", a.id, newName]); naming = false }
                 }
                 ForEach(choices, id: \.self) { c in
-                    Button { m.does(["do", a.id, c]); choices = [] } label: { Text(c).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }.controlSize(.small)
+                    Button { m.does(["do", a.id] + c); choices = [] } label: { Text(c[0]).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }.controlSize(.small)
                 }
                 HStack {
                     TextField(a.parent.isEmpty ? "Tell it something" : "Tell it something, through its chat", text: $words).textFieldStyle(.roundedBorder).onSubmit(send)
@@ -110,7 +110,7 @@ struct Row: View {
         .onChange(of: a.state) { _ in if more { fetch() } }
         .onHover { over = $0; if $0 { NSCursor.pointingHand.push() } else { NSCursor.pop() } }
     }
-    func fetch() { ask(["options", a.id]) { choices = (try? JSONDecoder().decode([String].self, from: $0)) ?? [] } }
+    func fetch() { ask(["options", a.id]) { choices = (try? JSONDecoder().decode([[String]].self, from: $0)) ?? [] } }
     func send() { if !words.isEmpty { m.does(["tell", a.id, words]); words = "" } }
 }
 

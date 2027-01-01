@@ -15,7 +15,6 @@ class Handover(Page):
         self.folder = folder_now()
         rows = recent.sessions(12)
         self.rows = sorted(rows, key=lambda r: r[3] != self.folder)   # this project's first
-        self.private = themes.projects()
 
     def buttons(self):
         return [("‹ Another chat", "back")] * bool(self.chat)
@@ -42,12 +41,12 @@ class Handover(Page):
         """The folder, what was asked, the last answers and the files changed. Made on this computer, without any AI."""
         import recent
         t, ai, title, folder, said, command = r
-        secret = [p for f, v in self.private.items() if (folder + "/").startswith(f + "/") for p in v.get("private", [])]
+        secret = themes.private(folder)
         all_ = talk(ai, recent.ident(command)) or [(True, s) for s in said]
         keep = [x for x in all_ if not any(p in x[1] for p in secret)]
         self.left_out = len(all_) - len(keep)
         trim = lambda s, n: s if len(s) <= n else s[:n * 2 // 3] + " […] " + s[-n // 3:]
-        parts = [f"You are taking over work from another AI ({ai}). Here is what you need to know.", f"Folder: {folder}", f"The chat was called: {title}"]
+        parts = [f"You are taking over work from another AI ({ai}). Here is what you need to know.", f"Folder: {folder}"] + [f"The chat was called: {title}"] * (not any(p in title for p in secret))
         about = recent.about(ai, title, folder, recent.ident(command))
         if about and not any(p in about for p in secret):
             parts.append(f"What it was about: {about}")

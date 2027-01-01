@@ -240,7 +240,7 @@ SECRET = re.compile(r"(?:sk|ghp|gho|xox[a-z]|AKIA|AIza)[-_]?[A-Za-z0-9_-]{12,}|-
 
 def private(folder):
     """Words that mark what no AI gets from here: your setting, and folders the project's own rules call private."""
-    found = [w for f, v in themes.projects().items() if (folder + "/").startswith(os.path.realpath(f) + "/") for w in v.get("private", [])]
+    found = themes.private(folder)
     for n in ("CLAUDE.md", "AGENTS.md"):
         with contextlib.suppress(OSError):
             found += re.findall(r"`([\w./-]+/)` (?:is|holds|contains)[^.\n]*\bprivate\b", open(os.path.join(folder, n), encoding="utf-8", errors="replace").read(60000))

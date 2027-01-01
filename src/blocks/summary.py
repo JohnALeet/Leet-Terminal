@@ -29,23 +29,24 @@ class Summary(Page):
         import recent
         _, ai, _, folder, said, command = self.row
         all_ = talk(ai, recent.ident(command)) or [(True, s) for s in said]
-        secret = [p for f, v in themes.projects().items() if (folder + "/").startswith(f + "/") for p in v.get("private", [])]
-        if ai != "Claude" or (ask.helper(ai) or ("", ""))[1] != ai:       # only the AI of this chat may see all of it
-            all_ = [x for x in all_ if not any(p in x[1] for p in secret)]
+        same = ai == "Claude" and (ask.helper(ai) or ("", ""))[1] == ai      # only the AI of this chat may see all of it
+        ok = lambda s, secret=[] if same else themes.private(folder): not any(p in s for p in secret)
+        all_ = [x for x in all_ if ok(x[1])]
         last = max((i for i, x in enumerate(all_) if x[0]), default=-1)
         if last < 0:
             self.busy_ = "Nothing was asked in this chat yet."
             return
         self.asked = all_[last][1]
         answer = "\n\n".join(s for me, s in all_[last + 1:])[-7000:]
-        files = ""
+        files = []
         try:
             s = snap.Snap(folder)
             at = next((x[0] for x in s.list() if x[3] == "prompt"), None)
-            files = ", ".join(f for _, f in s.changed(at)[:40]) if at else ""
+            files = [f for _, f in s.changed(at)[:40]] if at else []
         except OSError:
             pass
-        self.files = files
+        self.files = ", ".join(files)                      # you see them all
+        files = ", ".join(filter(ok, files))
         who = ask.helper(ai)
         if not who:
             self.busy_ = "This needs an AI program that can answer one question."

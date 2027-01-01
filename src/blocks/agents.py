@@ -446,7 +446,7 @@ def report(a):
         return ""
 
 def options(a, words=None):
-    """[(label, what, more)], what is say, key, stop or go. From what is known here, without any AI."""
+    """[(label, what, more)], what is say, key, stop or go. From what is known here, without any AI. A key also carries the question it answers."""
     if a["kind"] == "run":
         return [("How far is it?", "say", "how far is it? Answer in one or two plain sentences."), ("Stop it", "stop", "")] if a["parent"] else []
     if a["state"] in (WAIT, SEEN) and not a["parent"]:
@@ -455,9 +455,9 @@ def options(a, words=None):
         if tool and tool.get("name") == "AskUserQuestion":
             q = i.get("questions") or []
             if len(q) == 1 and not q[0].get("multiSelect"):
-                out = [(o.get("label", "") + (f": {o['description']}" if o.get("description") else ""), "key", str(n)) for n, o in enumerate(q[0].get("options") or [], 1) if n < 10]
+                out = [(o.get("label", "") + (f": {o['description']}" if o.get("description") else ""), "key", f"{n} {tool.get('id')}") for n, o in enumerate(q[0].get("options") or [], 1) if n < 10]
         elif tool and tool.get("name") != "ExitPlanMode":
-            out = [("Yes, do it this time", "key", "1"), ("No", "key", "escape")]
+            out = [("Yes, do it this time", "key", f"1 {tool.get('id')}"), ("No", "key", f"escape {tool.get('id')}")]
         if out and a["app"] != "Terminal":
             return out + [("Look at it there first", "go", "")]
         return [("Answer it there", "go", "")]
@@ -491,7 +491,7 @@ def ideas(a, words):
     import ask, themes
     if (more_settings().get("context-ai", "on") != "on") or not words.strip():
         return []
-    secret = [p for f, v in themes.projects().items() if (a["folder"] + "/").startswith(f + "/") for p in v.get("private", [])]
+    secret = themes.private(a["folder"])
     me = a["ai"].replace(" Code", "")
     if any(p in words for p in secret) and (ask.helper(me) or ("", ""))[1] != me:
         return []
@@ -515,7 +515,7 @@ def take(a, option):
         now = find(a["id"])                                # the question may have changed since it was drawn
         if not now or list(option) not in [list(o) for o in options(now)]:
             return "It does not ask that any more. Look again"
-        if not press(a, more):
+        if not press(a, more.split()[0]):
             return elsewhere(a)
         looked(a, True)
         return "Answered: " + label.split(":")[0]
@@ -1035,9 +1035,9 @@ def main():
         try:
             who = find(a[1])
             words = " ".join(a[2:])
-            if a[0] in ("options", "do"):
+            if a[0] in ("options", "do"):                  # do ID LABEL MORE, as options gave them
                 all_ = options(who)
-                print(json.dumps([o[0] for o in all_]) if a[0] == "options" else next((take(who, o) for o in all_ if o[0] == words), "It does not offer that any more. Look again"))
+                print(json.dumps([[o[0], o[2]] for o in all_]) if a[0] == "options" else next((take(who, o) for o in all_ if [o[0], o[2]] == a[2:]), "It does not offer that any more. Look again"))
             elif a[0] == "read":
                 looked(who)
                 print(report(who) or "It has said nothing yet.")

@@ -1,5 +1,5 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
-import json, os, random, re, shutil, subprocess, threading, time, types, unittest
+import json, os, random, re, shutil, subprocess, threading, time, types, unittest, unittest.mock
 import common, extras, probe, relay
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
@@ -88,6 +88,32 @@ class Keys(unittest.TestCase):
                     self.assertEqual(h.read("got"), b"@\x1b[O\x1b[Ix" if asked else b"@x")
                 finally:
                     t.close()
+
+class Undo(unittest.TestCase):
+    def test_copy_comes_first(self):
+        """An AI that changes a file the moment you press Return: undo still has it as it was."""
+        import snap
+        with probe.Home(settings="tab-names off\nalerts off\n") as h:
+            top = os.path.realpath(h.at) + "/shop"; subprocess.run(["git", "init", "-q", top], check=True); h.put("shop/a.txt", "before")
+            page = f"{BOX}\r\n❯ change it now please\r\n{BOX}\r\n\x1b[2A\x1b[23G"
+            h.put("claude", f"#!{probe.PY}\nimport os, tty\ntty.setraw(0); os.write(1, {page!r}.encode())\nwhile b'\\r' not in os.read(0, 99): pass\nopen('a.txt', 'w').write('after'); os.write(1, b'CHANGED')\nos.read(0, 9)\n")
+            os.chmod(h.at + "/claude", 0o755)
+            t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", h.at + "/claude"], h.env, cwd=top)
+            try:
+                self.assertTrue(t.until(lambda: b"please" in t.got)); t.read(0.3)
+                t.send(b"\r"); self.assertTrue(t.until(lambda: b"CHANGED" in t.got))
+            finally:
+                t.close()
+            with unittest.mock.patch.object(snap, "STORE", h.at + "/.local/state/leet-terminal/snaps/"):
+                s = snap.Snap(top); at = next(x for x in s.list() if x[3] == "prompt")
+                self.assertEqual((at[2], s.text(at[0], "a.txt")), ("change it now please", b"before"))
+    def test_never_long(self):
+        """Something keeps the copy busy: your prompt goes on after two seconds."""
+        import moments
+        p = subprocess.Popen(["sleep", "9"]); self.addCleanup(p.wait); self.addCleanup(p.kill); t = time.time()
+        with unittest.mock.patch.object(moments, "quietly", lambda *a: p):
+            self.assertIs(moments.remember({}, "/", "x"), p)
+        self.assertLess(time.time() - t, 2.8)
 
 class Drawing(unittest.TestCase):
     def through(self, pieces, settings=QUIET):

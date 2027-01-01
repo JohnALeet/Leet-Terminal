@@ -53,6 +53,7 @@ extension Closer {
 
     func close(_ index: Int) {
         guard !busy, index < shown.count else { return }
+        guard still(shown) else { NSSound.beep(); return update() }       // you changed tabs, and this x was for the one before
         busy = true
         let all = shown, pane = all[index]
         let before = all.first { attr($0.text, "AXFocused") as? Bool == true }
@@ -75,7 +76,7 @@ extension Closer {
                       end tell
                     end run
                     """, [String(index + 1), String(all.count)]).split(separator: "\n").map(String.init)
-                if r.count == 2 { id = r[0]; tty = r[1] }
+                if r.count == 2, still(all) { id = r[0]; tty = r[1] }
             }
             if id.isEmpty { NSSound.beep() } else {
                 // Widget blocks close at once. For a shell, Ghostty asks first if a program is running in it.

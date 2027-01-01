@@ -64,6 +64,12 @@ func layout(_ window: AXUIElement) -> (panes: [Pane], edges: [CGRect]) {
     }
     return (found, edges)
 }
+/// Are these still the blocks in front? Asked after Ghostty said which terminal is where: you may have gone to another tab meanwhile.
+func still(_ panes: [Pane]) -> Bool {
+    guard let app = runningGhostty(), let w = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow") else { return false }
+    let now = layout(w).panes
+    return now.count == panes.count && zip(now, panes).allSatisfy { CFEqual($0.text, $1.text) }
+}
 
 func osa(_ script: String, _ args: [String] = []) -> String {
     let p = Process(), i = Pipe(), o = Pipe()
@@ -114,32 +120,51 @@ func receive(_ b: NSPasteboard, _ done: @escaping ([URL]) -> Void) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 20) { end() }
 }
 
-/// Put the paths into the block at this place (from the top left of the screen).
-func deliver(_ files: [URL], at point: CGPoint) {
-    guard !files.isEmpty, let app = runningGhostty() else { NSSound.beep(); return }
-    let ax = AXUIElementCreateApplication(app.processIdentifier)
-    let windows = attr(ax, "AXWindows") as? [AXUIElement] ?? []
-    var index = 0, count = 0
-    if let w = windows.first(where: { frame($0).contains(point) }) {
-        AXUIElementPerformAction(w, "AXRaise" as CFString)
-        let panes = layout(w).panes
-        count = panes.count; index = (panes.firstIndex { $0.frame.contains(point) } ?? -1) + 1
-    }
-    app.activate()
-    let text = files.map { quoted($0.path) }.joined(separator: " ") + " "
-    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) {
-        _ = osa("""
+/// The terminal at this place (from the top left of the screen), found as you let go: the picture itself may take seconds to come.
+func terminal(at point: CGPoint) -> String {
+    guard let app = runningGhostty() else { return "" }
+    let windows = attr(AXUIElementCreateApplication(app.processIdentifier), "AXWindows") as? [AXUIElement] ?? []
+    guard let w = windows.first(where: { frame($0).contains(point) }) else { return "" }
+    let panes = layout(w).panes, n = (panes.firstIndex { $0.frame.contains(point) } ?? -1) + 1      // 0: beside the blocks, so the one in use
+    AXUIElementPerformAction(w, "AXRaise" as CFString)
+    DispatchQueue.main.async { app.activate() }
+    for _ in 0..<5 {
+        usleep(150_000)
+        let id = osa("""
             on run argv
               set n to (item 1 of argv) as integer
               tell application id "com.mitchellh.ghostty"
                 set t to selected tab of front window
-                set x to focused terminal of t
-                if n > 0 and (count of terminals of t) is ((item 2 of argv) as integer) then set x to terminal n of t
-                input text (item 3 of argv) to x
-                focus x
+                if (count of terminals of t) is not ((item 2 of argv) as integer) then return ""
+                if n is 0 then return id of focused terminal of t
+                return id of terminal n of t
               end tell
             end run
-            """, [String(index), String(count), text])
+            """, [String(n), String(panes.count)])
+        if !id.isEmpty, still(panes) { return id }
+    }
+    return ""
+}
+
+/// Put the paths into that terminal, also if you are in another tab by now.
+func deliver(_ files: [URL], to id: String) {
+    guard !files.isEmpty, !id.isEmpty else { NSSound.beep(); return }
+    let text = files.map { quoted($0.path) }.joined(separator: " ") + " "
+    DispatchQueue.global().async {
+        let said = osa("""
+            on run argv
+              tell application id "com.mitchellh.ghostty"
+                repeat with x in terminals
+                  if (id of x) is (item 1 of argv) then
+                    input text (item 2 of argv) to x
+                    focus x
+                    return "ok"
+                  end if
+                end repeat
+              end tell
+            end run
+            """, [id, text])
+        if said != "ok" { DispatchQueue.main.async { NSSound.beep() } }
     }
 }
 
@@ -151,7 +176,10 @@ final class Target: NSView {
     override func draggingExited(_ s: NSDraggingInfo?) { over = false }
     override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
         let p = window!.convertPoint(toScreen: s.draggingLocation), top = NSScreen.screens.first?.frame.maxY ?? 0
-        receive(s.draggingPasteboard) { deliver($0, at: CGPoint(x: p.x, y: top - p.y)) }
+        let found = DispatchGroup(); var id = ""
+        found.enter()
+        DispatchQueue.global().async { id = terminal(at: CGPoint(x: p.x, y: top - p.y)); found.leave() }
+        receive(s.draggingPasteboard) { files in found.notify(queue: .main) { deliver(files, to: id) } }
         return true
     }
     override func draw(_ r: NSRect) {

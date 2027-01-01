@@ -1,5 +1,5 @@
 """leet and its parts, the themes, and the lists of effects and wallpapers."""
-import ast, glob, os, subprocess, unittest
+import ast, glob, json, os, subprocess, unittest
 from unittest import mock
 import common, effects, probe, textbox, themes
 
@@ -51,6 +51,57 @@ class Small(unittest.TestCase):
         d = {"items": [{"id": "a", "state": "running"}, {"id": "b", "state": "done"}]}
         with mock.patch.object(jobs, "change", lambda: contextlib.nullcontext(d)):
             self.assertIn("Stop it first", jobs.drop({"id": "a"})); self.assertIsNone(jobs.drop({"id": "b"})); self.assertEqual([i["id"] for i in d["items"]], ["a"])
+
+class Jobs(unittest.TestCase):
+    def test_no_copy_no_job(self):
+        """If the files could not be remembered, the job doesn't start and says why."""
+        import contextlib, jobs
+        d = {"items": [{"id": "a", "state": "waiting", "folder": "/", "text": "x", "session": ""}]}
+        with mock.patch.object(jobs, "change", lambda: contextlib.nullcontext(d)), mock.patch.object(jobs.subprocess, "Popen") as began, mock.patch.object(jobs, "alert"), \
+             mock.patch.object(jobs.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "the disk is full")):
+            jobs.run(dict(d["items"][0])); began.assert_not_called()
+        self.assertEqual(d["items"][0]["state"], "failed"); self.assertIn("the disk is full", d["items"][0]["said"])
+    def test_another_program_with_its_number(self):
+        """After a restart the number of an old job may belong to another program: that one is left alone."""
+        import contextlib, jobs
+        p = subprocess.Popen(["sleep", "30"], start_new_session=True); self.addCleanup(p.wait); self.addCleanup(p.kill)
+        job = {"id": "a", "state": "running", "pid": p.pid, "born": jobs.born(p.pid)}
+        self.assertTrue(job["born"]); self.assertTrue(jobs.alive(job)); self.assertFalse(jobs.alive({**job, "born": "before"})); self.assertFalse(jobs.alive({"id": "a"}))
+        for born, ends in (("before", False), (job["born"], True)):
+            with mock.patch.object(jobs, "change", lambda: contextlib.nullcontext({"items": [{**job, "born": born}]})), mock.patch.object(jobs.os, "killpg") as end:
+                jobs.stop(job); self.assertEqual(end.called, ends)
+
+class Private(unittest.TestCase):
+    def test_names_stay_here(self):
+        """Names you marked as private reach no other AI: not in the words, the names of files, the title or what the project is."""
+        import ask, brief, recent, snap, summary, themes
+        with probe.Home() as h:
+            os.makedirs(h.at + "/shop/in"); h.put("projects.json", json.dumps({h.at + "/shop": {"private": ["Smith"]}, h.at + "/other": {"private": ["zzz"]}}))
+            with mock.patch.object(themes, "PROJECTS", h.at + "/projects.json"):
+                self.assertEqual([themes.private(h.at + f) for f in ("/shop", "/shop/in", "/shopping", "")], [["Smith"], ["Smith"], [], []])
+                said, talk = [], [(True, "Fix the menu"), (False, "Done. Smith too."), (False, "The menu works.")]
+                small = lambda q, **k: said.append(q) or ""
+                row = (1, "Kiro", "About Smith", h.at + "/shop", ["Fix the menu"], "kiro-cli chat --resume-id x")
+                with mock.patch.object(ask, "small", small), mock.patch.object(ask, "helper", lambda *a: ("claude", "Claude")), mock.patch.object(recent, "project", lambda f: "The shop of Smith"), \
+                     mock.patch("ais.talk", lambda *a: talk), mock.patch.object(summary, "talk", lambda *a: talk), mock.patch.object(snap, "Snap") as s:
+                    s.return_value.list.return_value = [("i", 1, "", "prompt")]; s.return_value.changed.return_value = [("M", "Smith.txt"), ("M", "menu.txt")]
+                    page = summary.Summary.__new__(summary.Summary); page.row = row; page.find(); brief.write(row)
+        self.assertEqual(len(said), 2); self.assertNotIn("Smith", "".join(said)); self.assertIn("menu.txt", said[0]); self.assertIn("The menu works.", said[1])
+        self.assertEqual(page.files, "Smith.txt, menu.txt")      # you see them all
+
+class Answers(unittest.TestCase):
+    def test_only_the_question_you_saw(self):
+        """A yes for one question never answers the next."""
+        import agents
+        a, pressed = dict(id="a", kind="chat", state=agents.WAIT, parent="", path="x", app="", tty="t"), []
+        ask = lambda n: mock.patch.object(agents, "pending", lambda p: {"id": n, "name": "Bash", "input": {"command": "ls"}})
+        with mock.patch.object(agents, "find", lambda i: a), mock.patch.object(agents, "press", lambda a, k: pressed.append(k) or True), mock.patch.object(agents, "looked", lambda *a: 0):
+            with ask("one"):
+                yes, no = agents.options(a)[:2]
+            with ask("two"):
+                self.assertIn("Look again", agents.take(a, yes)); self.assertEqual(pressed, [])
+            with ask("one"):
+                agents.take(a, yes); agents.take(a, no); self.assertEqual(pressed, ["1", "escape"])
 
 class Projects(unittest.TestCase):
     def test_every_folder(self):

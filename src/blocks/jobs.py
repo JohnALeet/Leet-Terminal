@@ -53,11 +53,20 @@ def edit(id_, **new):
 def get(id_):
     return next((i for i in read()["items"] if i["id"] == id_), None)
 
-def alive(pid):
+def born(pid):
+    """When a program started. After a restart another one may have its number, but not this."""
+    with contextlib.suppress(OSError, IndexError):         # Linux; its ps works the time out, and can be a second off
+        with open(f"/proc/{pid}/stat") as f, open("/proc/sys/kernel/random/boot_id") as boot:
+            return boot.read().strip() + " " + f.read().rsplit(")", 1)[1].split()[19]
+    p = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    return p.stdout.strip()
+
+def alive(i):
+    """Is the program of this job still there?"""
     try:
-        os.kill(pid, 0)
-        return bool(pid)
-    except (OSError, TypeError):
+        os.kill(i["pid"], 0)
+        return i.get("born") in (None, born(i["pid"]))     # None: it began before we wrote that down
+    except (OSError, KeyError, TypeError):
         return False
 
 # ------------------------------------------------------------- is there room?
@@ -142,7 +151,7 @@ def stop(i):
     i = turn(i["id"], ("running", "waiting"), state="stopped", ended=time.time())
     if not i:
         return "It is not working or waiting, so there is nothing to stop."
-    if i["state"] == "running" and alive(i.get("pid")):
+    if i["state"] == "running" and alive(i):
         with contextlib.suppress(OSError):
             if os.getpgid(i["pid"]) == i["pid"]:           # it leads its own group: only ours
                 os.killpg(i["pid"], signal.SIGTERM)
@@ -162,7 +171,7 @@ def work():
         return                                             # there is one already
     with change() as d:                                    # the computer was restarted in the middle of these
         for i in d["items"]:
-            if i["state"] == "running" and not alive(i.get("pid")):
+            if i["state"] == "running" and not alive(i):
                 i.update(state="waiting", now=False)
     if sys.platform == "darwin":                           # on the charger the Mac stays awake for the queue; on battery it may sleep
         subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -193,15 +202,23 @@ def run(i):
     a += ["--resume", session] if go_on else ["--session-id", session, "--name", "Job: " + " ".join(i["text"].split())[:50]]
     words = "You were interrupted. Go on with the job where you stopped: " + i["text"] if go_on else i["text"]
     if not i.get("look"):                                  # so that leet undo can put everything back
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            subprocess.run([sys.executable, os.path.dirname(os.path.realpath(__file__)) + "/snap.py", "take", folder, "Job: " + " ".join(i["text"].split())[:200]], capture_output=True, timeout=120)
+        try:
+            p = subprocess.run([sys.executable, os.path.dirname(os.path.realpath(__file__)) + "/snap.py", "take", folder, "Job: " + " ".join(i["text"].split())[:200]], capture_output=True, text=True, timeout=120)
+            no = (p.stderr.strip() or "no reason given") if p.returncode else ""
+        except (OSError, subprocess.SubprocessError) as e:
+            no = str(e)
+        if no:
+            if turn(i["id"], ("waiting",), state="failed", said="Not started, because you could not undo it: your files could not be remembered. " + no[-300:], ended=time.time()):
+                alert(i, "failed")
+            return
     end, told, saw = {}, {}, False
     with open(LOGS + i["id"] + ".log", "a") as log:
         p = subprocess.Popen(a, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True)
+        since = born(p.pid)
         with change() as d:                                # it may have been stopped or deleted this very moment
             mine = next((x for x in d["items"] if x["id"] == i["id"] and x["state"] == "waiting"), None)
             if mine:
-                mine.update(state="running", pid=p.pid, now=False, began=time.time())
+                mine.update(state="running", pid=p.pid, born=since, now=False, began=time.time())
         if not mine:
             os.killpg(p.pid, signal.SIGTERM)
         if sys.platform == "darwin":
@@ -233,8 +250,11 @@ def run(i):
                       for x in end.get("permission_denials") or [] if x.get("tool_name") != "ExitPlanMode"})
     state = "failed" if not end or end.get("is_error") else "needs" if refused else "done"
     edit(i["id"], state=state, said=said or ("Claude stopped without an answer. Its messages: " + LOGS + i["id"] + ".log" if state == "failed" else ""), refused=refused, ended=time.time())
+    alert(i, state)
+
+def alert(i, state):
     if sys.platform == "darwin":
-        title = {"done": "Job done", "needs": "A job needs you", "failed": "A job did not work"}[state] + ": " + os.path.basename(folder)
+        title = {"done": "Job done", "needs": "A job needs you", "failed": "A job did not work"}[state] + ": " + os.path.basename(i["folder"])
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(["/usr/bin/osascript", "-e", "on run a\ndisplay notification (item 2 of a) with title (item 1 of a)\nend run", title, " ".join(i["text"].split())[:120]], capture_output=True, timeout=10)
 

@@ -8,16 +8,19 @@
 
 It lies in a store of its own (~/.local/state/leet-terminal), never in the project's git. What the project's
 .gitignore leaves out is not remembered, nor are files over 20 MB. Kept for 14 days, on this computer only."""
-import contextlib, fcntl, hashlib, json, os, re, subprocess, sys, time
+import contextlib, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 STORE = HOME + "/.local/state/leet-terminal/snaps/"
 DAYS, BIG, MANY = 14, 20_000_000, 40_000
+GIT, REAL = shutil.which("git") or "git", "/Library/Developer/CommandLineTools/usr/bin/git"
+if GIT == "/usr/bin/git" and os.path.exists(REAL):         # Apple's own only looks for this one, which takes as long as its work
+    GIT = REAL
 
 def root(folder):
     """The project a folder is in, or None where nothing should be remembered, such as your whole home folder."""
     folder = os.path.realpath(folder)
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    p = subprocess.run([GIT, "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     top = os.path.realpath(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else folder
     home = os.path.realpath(HOME)
     if home == top or home.startswith(top.rstrip("/") + "/") or top == "/":
@@ -39,12 +42,13 @@ class Snap:
                         GIT_AUTHOR_NAME="snap", GIT_AUTHOR_EMAIL="snap@localhost", GIT_COMMITTER_NAME="snap", GIT_COMMITTER_EMAIL="snap@localhost")
 
         # To compare with your own commits it may read the project's objects, but never leans on them to remember something.
-        p = subprocess.run(["git", "-C", self.top, "rev-parse", "--git-path", "objects"], capture_output=True, text=True)
-        self.both = {**self.env, **({"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.path.realpath(os.path.join(self.top, p.stdout.strip()))} if p.returncode == 0 else {})}
+        p = subprocess.run([GIT, "-C", self.top, "rev-parse", "--git-path", "objects", "--git-path", "info/exclude"], capture_output=True, text=True)
+        objects, self.exclude = [os.path.join(self.top, l) for l in p.stdout.splitlines()] if p.returncode == 0 else ("", "")
+        self.both = {**self.env, **({"GIT_ALTERNATE_OBJECT_DIRECTORIES": os.path.realpath(objects)} if objects else {})}
 
     def commit(self):
         """Your last commit in the project itself, as list() gives things, or None."""
-        p = subprocess.run(["git", "-C", self.top, "log", "-1", "--format=%H %ct %s"], capture_output=True, text=True)
+        p = subprocess.run([GIT, "-C", self.top, "log", "-1", "--format=%H %ct %s"], capture_output=True, text=True)
         if p.returncode or not p.stdout.strip():
             return None
         id_, t, words = (p.stdout.strip() + " ").split(" ", 2)
@@ -63,7 +67,7 @@ class Snap:
         return None
 
     def git(self, *a, data=None, ok=False, both=False):
-        p = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "gc.auto=0", *a],
+        p = subprocess.run([GIT, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "gc.auto=0", *a],
                            cwd=self.top, env=self.both if both else self.env, input=data, capture_output=True)
         if p.returncode and not ok:
             raise OSError(p.stderr.decode("utf-8", "replace").strip()[-300:] or "git failed")
@@ -84,10 +88,9 @@ class Snap:
 
     def tree(self):
         """Everything as it is now; the name git gives it."""
-        out = subprocess.run(["git", "-C", self.top, "rev-parse", "--git-path", "info/exclude"], capture_output=True, text=True)
         rules = ""
         with contextlib.suppress(OSError):
-            rules = open(os.path.join(self.top, out.stdout.strip())).read() if out.returncode == 0 else ""
+            rules = open(self.exclude).read()
         write = lambda extra=(): open(self.dir + "/info/exclude", "w").write(rules + "\nnode_modules/\n__pycache__/\n.venv/\n.DS_Store\n" + "".join("/" + re.sub(r"([\\*?\[\]!# ])", r"\\\1", p) + "\n" for p in extra))
         write()
         names = [os.fsdecode(n) for n in self.git("ls-files", "-o", "-m", "--exclude-standard", "-z").split(b"\0") if n]
@@ -154,7 +157,7 @@ class Snap:
 
     def text(self, id_, file):
         """A file as it was then, or None if there was none."""
-        p = subprocess.run(["git", "cat-file", "blob", f"{id_}:{file}"], cwd=self.top, env=self.both, capture_output=True)
+        p = subprocess.run([GIT, "cat-file", "blob", f"{id_}:{file}"], cwd=self.top, env=self.both, capture_output=True)
         return p.stdout if p.returncode == 0 else None
 
     def restore(self, id_, files=None):

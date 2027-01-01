@@ -59,6 +59,11 @@ def projects():
     except (OSError, ValueError):
         return {}
 
+def private(folder):
+    """The names you marked as private for the project this folder is in. What mentions one is not for another AI."""
+    at = os.path.realpath(folder) + "/"
+    return [w for f, v in projects().items() if at.startswith(os.path.realpath(f) + "/") for w in v.get("private", []) if w]
+
 def save_project(folder, **new):
     """Change what is kept for a project; None forgets it."""
     all_ = projects()
