@@ -1,33 +1,31 @@
 <h1 align="center">Leet Terminal</h1>
 
-<p align="center"><b>Pick up any AI chat, in any project, right where you left off.</b></p>
+<p align="center"><b>For people who work with AI in the terminal, in more than one project at a time.</b></p>
 
-![Leet Terminal in the Steel theme: nine projects, the tools and the tool bar](docs/hero.jpg)
+![Leet Terminal: nine projects, the tools and the tool bar](docs/hero.jpg)
 
-Open a terminal and see your last nine projects: what each one is, where you stopped, and what comes next. One click and you are back in.
+Work with AI for a week and you have chats everywhere: one is waiting for an answer, one got cut off, one changed files you didn't expect, and you forgot where you stopped. Leet Terminal keeps track of all that for you.
 
-Works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal, on Mac and Linux. It also runs in Windows Terminal, with fewer looks. No account, no tracking.
+## Why it's useful
 
-## What it does
+- **You know where you were.** A new terminal shows your projects: what each one is, where you stopped and what comes next. One click and you are back in that chat.
+- **You see who needs you.** Every AI that is working, waiting or done is in one list. Answer it, stop it or go to it from there. `leet agents`
+- **You can undo what an AI did.** Your project's files are remembered before each prompt. See what changed, and put back one file or all of them. `leet review` · `leet undo`
+- **Your chats don't get lost.** After a crash or a closed window, get the chat back, with the words you hadn't sent. `leet recover`
+- **You can find what was said.** Search every chat in every project at once. `leet search WORDS`
+- **Work goes on without you.** Line up jobs, and Claude does them one at a time when your limit has room. `leet queue`
+- **You can switch AIs halfway.** Hand a chat to another AI with what it needs to know. `leet handover`
+- **Errors get explained.** A command failed? Type `why`.
 
-| | |
-| --- | --- |
-| **Never lose a chat** | Go on with your last one, search everything said in all of them, or get back one that was cut off, with the words you hadn't sent. `leet continue` · `leet search` · `leet recover` |
-| **See every AI agent** | All of them in one list. Reply, stop one, or go to the one that needs you. `leet agents` |
-| **Undo what an AI did** | See which files it changed, and put them back. `leet review` · `leet undo` |
-| **Queue up work** | Claude does your jobs one at a time, when your limit has room. `leet queue` |
-| **Work side by side** | Files, git, notes and web pages open next to your chat. |
-| **Find any command** | Type `/` at the prompt, and keep typing to narrow the list. |
+Files, git, notes and web pages open beside your chat, so you stay in one window. Type `/` at the prompt to find any command.
 
-**[Every feature and its keys](docs/FEATURES.md)**
-
-## The Steel theme
-
-Minimal, steel gray, dark or light: `leet theme steel light`. Clean, Pixel and Leet are there too: `leet theme try clean` shows one for a minute.
-
-![The Steel theme, light](docs/steel.jpg)
+![The same start page in a light theme](docs/steel.jpg)
 
 <sub>The pictures are illustrations, and the projects in them are invented.</sub>
+
+It works with Claude Code, Kiro, Gemini, Codex and others, on top of the free [Ghostty](https://ghostty.org) terminal on Mac and Linux, and in Windows Terminal. No account, no tracking.
+
+**[Every feature and its keys](docs/FEATURES.md)**
 
 ## Install
 
@@ -39,7 +37,7 @@ brew install --cask ghostty font-hack-nerd-font
 brew install node btop yazi fzf zoxide atuin   # optional: more blocks, smarter history
 git clone --depth 1 https://github.com/JohnALeet/Leet-Terminal.git
 cd Leet-Terminal
-./install.sh                # add --wallpapers for 144 more, --moving for moving ones too
+./install.sh
 ```
 
 Then quit and reopen Ghostty, and say yes if macOS asks about *Accessibility*.
