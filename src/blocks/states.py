@@ -1,6 +1,7 @@
 """What each AI in a terminal is doing: working, waiting for you, or finished. watch.py or beside.py writes it,
 a small file for each terminal; the bar, the alerts and "leet next" read it."""
 import contextlib, fcntl, glob, json, os, sys, time
+import base
 
 HOME = os.path.expanduser("~")
 DIR = HOME + "/.cache/leet-blocks/state/"
@@ -28,13 +29,24 @@ def write(path, d):
         pass
 
 @contextlib.contextmanager
-def pane(tty):
+def pane(tty, optional=False):
     """Change a pane's record without losing a hook or a focus change arriving at the same time."""
     tty = tty if tty.startswith("/dev/") else "/dev/" + tty    # the agents page says ttys003: the chat's hooks know it by its whole name
     os.makedirs(DIR, mode=0o700, exist_ok=True)
     fd = os.open(DIR, os.O_RDONLY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)                     # only the read and write, never the snapshot
+        until = time.monotonic() + 0.25                    # a stuck status writer must not keep Claude from starting
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    if optional:
+                        yield None
+                        return
+                    raise
+                time.sleep(0.01)
         path = DIR + os.path.basename(tty)
         old = read(path)
         d = old.copy()
@@ -81,14 +93,19 @@ def told(tty):
 def names():
     return read(NAMES)
 
-def rename(id_, name):
-    d = names()
-    d.pop(id_, None)
-    write(NAMES, {**d, id_: name} if name else d)
+def rename(id_, name, *also):
+    with base.edit_records(NAMES, lambda v: isinstance(v, str)) as names_:
+        for key in (id_, *also):
+            if name:
+                names_[key] = name
+            else:
+                names_.pop(key, None)
 
 def gone(tty):
-    if f"wrap-{os.getpid()}" in names():
+    try:
         rename(f"wrap-{os.getpid()}", "")
+    except OSError as e:
+        print(e, file=sys.stderr)
     try:
         os.unlink(DIR + os.path.basename(tty))
     except OSError:
@@ -114,11 +131,3 @@ def still(d):
 def waiting():
     """The ones that need you, the longest wait first: they asked something, or finished and you have not looked."""
     return sorted((d for d in all_() if not d.get("seen") and d.get("state") in ("waiting", "done") and still(d)), key=lambda d: (d["state"] != "waiting", d.get("t", 0)))
-
-def go():
-    need = waiting()
-    if not need:
-        return "Nothing needs you"
-    import agents
-    said = agents.show({"tty": need[0]["tty"].replace("/dev/", "")})
-    return f"{need[0].get('project', '')}: " + ("needs an answer" if need[0]["state"] == "waiting" else "finished") + (f"   ({len(need) - 1} more)" if len(need) > 1 else "") + ("" if sys.platform == "darwin" or said.startswith("Opened") else ". " + said)

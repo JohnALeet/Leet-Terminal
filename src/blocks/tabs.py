@@ -462,7 +462,7 @@ def open_now(name, my_tty, arg=""):
             focus(there)
             return
     terms = tab_terminals(my_tty)
-    blocks = [t for t in terms if t[2] != BAR_TITLE]
+    blocks = [t for t in terms if not is_bar(t)]
     here = [t for t in blocks if t[1] == my_tty]
     if name in ("attach",) + PAGES:                        # it goes to the block you were typing in
         here = [t for t in blocks if t[0] == arg] or here
@@ -569,7 +569,7 @@ def start_linux(my_tty):
         if not mine or not terms:
             return
         here = next((t[0] for t in terms if t[1] == my_tty), terms[0][0])
-        if settings().get("start", "on") == "on" and int(window[1]) >= 70 and all(t[2] != BAR_TITLE for t in terms):
+        if settings().get("start", "on") == "on" and int(window[1]) >= 70 and not any(is_bar(t) for t in terms):
             toggle_bar(my_tty)
         for name in locked_blocks():
             if name not in [opened_as(t[0]) for t in blocks_here(my_tty)]:
@@ -723,7 +723,7 @@ def back_to_menu(my_tty, how=""):
     terms = blocks_here(my_tty)
     if not terms:
         sys.exit("leet: the main menu is inside Leet Terminal. Start it with: leet-shell")
-    blocks = [t for t in terms if t[2] != BAR_TITLE]
+    blocks = [t for t in terms if not is_bar(t)]
     mine = next((t for t in blocks if t[1] == my_tty), None)
     if not mine and sys.platform == "linux":                 # from the bar: the block you came from
         last = tmux("list-panes", "-t", terms[0][0], "-F", "#{pane_id} #{pane_last}").splitlines()
@@ -789,21 +789,34 @@ def ask_menu(mine, busy):
     if choice:
         back_to_menu(mine[1], "close" if choice == "Close it" else "tab")
 
+def is_bar(term):
+    ident, tty_, title = term[:3]
+    if opened_as(ident) == "bar":
+        return True
+    # Bars opened before registration still run our exact command on their tty.
+    if title == BAR_TITLE and any(re.fullmatch(r"(?:/\S*/)?(?:python(?:3(?:\.\d+)?)?|Python) " + re.escape(SELF) + " _bar", cmd) for _, _, cmd in front(tty_) or []):
+        remember(ident, "bar")
+        return True
+    return False
+
 def toggle_bar(my_tty):
     terms = blocks_here(my_tty)
     if not terms:
         sys.exit("leet: the widget bar opens inside Leet Terminal. Start it with: leet-shell")
-    bars = [t for t in terms if t[2] == BAR_TITLE]
-    if bars:
-        close(bars[0][0])
+    bar = next((t for t in terms if is_bar(t)), None)
+    if bar:
+        close(bar[0])
         return
     if sys.platform == "linux":                            # tmux can put it beside all the blocks
         new = tmux("split-window", "-d", "-h", "-f", "-l", str(BAR_COLS), "-t", terms[0][0], "-P", "-F", "#{pane_id}", COMMANDS["bar"])
+        remember(new, "bar")
         tmux("select-pane", "-t", new, "-T", BAR_TITLE)    # known as the bar at once, also to a second one that asks
         return
     # Ghostty can only divide one block: take the tallest, and of equals the current one.
     best = max(terms, key=lambda t: (winsize(t[1])[3] // 40, t[1] == my_tty))
-    split(best[0], "right", COMMANDS["bar"])
+    new = split(best[0], "right", COMMANDS["bar"])
+    if new:
+        remember(new, "bar")
     # The bar shrinks itself, then hands the focus back.
 
 def connect():                                            # older form of the computers block

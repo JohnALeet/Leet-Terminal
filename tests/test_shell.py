@@ -1,6 +1,26 @@
 """Shell clicks in zsh, and the blocks on Linux and Windows. Each test has its own terminal and home."""
-import glob, os, re, select, shutil, time, unittest
+import contextlib, glob, os, re, select, shutil, time, unittest
 import common, clicks, probe, shell
+
+class Queue(unittest.TestCase):
+    def starts(self, shell, args, rc, source):
+        with probe.Home(settings="recent off\nstart off\n") as h:
+            h.put(".config/ghostty/jobs.json", '{"items":[{"state":"waiting","id":"j","folder":"' + h.at + '/gone"}]}')
+            h.put(".local/bin/claude", "#!/bin/sh\nexit 1\n", 0o755); h.put(".local/bin/tools", "#!/bin/sh\nexit 0\n", 0o755)
+            h.put(rc, 'source "$STARTUP"\n' + ("_tools_draw() { :; }\n" if shell == "zsh" else ""))
+            env = {**h.env, "PATH": h.at + "/.local/bin:" + h.env["PATH"], "STARTUP": common.SRC + source, "ZDOTDIR": h.at, "LEET_PLAIN": "1"}
+            t = probe.Terminal([shell, *args], env, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: b"Its folder is gone." in h.read(".config/ghostty/jobs.json"), 3), t.got)
+            finally:
+                t.send(b"exit\n"); t.close()
+
+    def test_linux_queue_startup(self):
+        self.starts("bash", ["--noprofile", "--rcfile", ".bashrc", "-O", "extglob", "-i"], ".bashrc", "/linux/leet.bash")
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh isn't installed")
+    def test_mac_queue_startup(self):
+        self.starts("zsh", ["-d"], ".zshrc", "/ghostty/tools.zsh")
 
 @unittest.skipUnless(shutil.which("zsh"), "zsh isn't installed")
 class Zsh(unittest.TestCase):
@@ -49,6 +69,104 @@ PROMPT='READY> '
     def test_click_missing_reply(self):
         self.click([b"ab\x1b[6;21;10t\x1b[8;"], "ab!", replay=True)      # even the unfinished reply is a key
 
+    def menu_reply(self, event, keys, want, action=b""):
+        with probe.Home() as h:
+            h.put(".zshrc", r'''bindkey -e
+_TOOLS_SHOWN=$TTY
+source "$SRC/ghostty/attach.zsh"; source "$SRC/ghostty/tools.zsh"
+_tools_rows=3 _tools_live=1
+_tools_press() { print -rn -- "$*" >action }; _tools_light() { print -rn -- light >action }
+_save() { print -rn -- "$BUFFER" >got }; zle -N _save; bindkey '^G' _save
+bindkey -s R '!'; bindkey -s '\e[8;' '?'; bindkey '\e[D' backward-char
+PROMPT='READY> '
+''')
+            t = probe.Terminal(["zsh", "-d"], {**h.env, "ZDOTDIR": h.at, "SRC": common.SRC}, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: b"READY>" in t.got and b"\x1b[?2004h" in t.got), t.got)
+                t.send(b"\x1b[<" + event)
+                out = b""                       # answer the query instead of letting probe answer it
+                while b"\x1b[6n" not in out:
+                    self.assertTrue(select.select([t.fd], [], [], 2)[0], out); out += os.read(t.fd, 4096)
+                t.send(keys + b"\x07")
+                self.assertTrue(t.until(lambda: os.path.isfile(h.at + "/got"), 1.5), t.got)
+                self.assertEqual(h.read("got"), want.encode()); self.assertEqual(h.read("action"), action)
+            finally:
+                t.p.kill(); t.close()
+
+    def test_menu_cursor_reply(self):
+        self.menu_reply(b"0;7;17m", b"\xc3\xa9R\x1b[16;12Rx", "é!x", b"4 7")
+
+    def test_menu_cursor_timeout(self):
+        for event in (b"0;7;17m", b"35;7;17M"):       # don't press or light up a button at a guessed row
+            with self.subTest(event=event):
+                self.menu_reply(event, b"ab\x1b[D\x1b[8;", "a?b")
+
+class ShellInput(unittest.TestCase):
+    @contextlib.contextmanager
+    def window(self, settings=b"", early=b"", extras="raise KeyError"):
+        with probe.Home() as h:
+            with open(h.at + "/.config/ghostty/leet-settings", "wb") as f:
+                f.write(settings)
+            h.broken("shell.py", extras)                  # just the relay, with a tmux that keeps drawing
+            h.put(".local/bin/tmux", f"#!{probe.PY}\n" + '''import os, select, sys, termios, tty
+if 'new-session' not in sys.argv: sys.exit()
+tty.setraw(0, termios.TCSANOW)
+print('BAR' if 'split-window' in sys.argv else 'PLAIN', flush=True)
+with open('got', 'ab', 0) as f:
+    while True:
+        if select.select([0], [], [], .005)[0]: f.write(os.read(0, 4096))
+        os.write(1, b'.')
+''', 0o755)
+            cmd = [probe.PY, common.SHELL]
+            if early:                                 # leave the line queued before leet-shell starts
+                cmd = [probe.PY, "-c", "import os, select, sys; select.select([0], [], []); os.execv(sys.argv[1], sys.argv[1:])", *cmd]
+            t = probe.Terminal(cmd, h.env, cwd=h.at)
+            try:
+                if early: t.send(early)
+                self.assertTrue(t.until(lambda: b'BAR' in t.got or b'PLAIN' in t.got, 2), t.got)
+                yield h, t
+            finally:
+                t.close()
+
+    def test_startup_typeahead(self):
+        with self.window(early=b"early\n") as (h, t):
+            self.assertTrue(t.until(lambda: h.read("got") == b"early\n", .5), h.read("got"))
+
+    def test_half_mouse_during_draws(self):
+        with self.window() as (h, t):
+            t.send(b"a\x1b[<0;")
+            self.assertTrue(t.until(lambda: h.read("got") == b"a\x1b[<0;", .3), h.read("got"))
+
+    def test_mouse_rest_is_here(self):
+        """A slow moment between the halves of a click must not tear it."""
+        slow = """import time
+class Extras:
+    drawing, often, last, n = {}, {}, b"", 0
+    def __init__(self, *a): self.keys = {"slow": self.slow}
+    def slow(self, d):
+        self.n += 1
+        if self.n == 1: time.sleep(.1)
+        with open("seen", "ab") as f: f.write(d + b"|")
+        return d"""
+        with self.window(extras=slow) as (h, t):
+            t.send(b"x\x1b[<0;5"); time.sleep(.03); t.send(b";0M")
+            self.assertTrue(t.until(lambda: h.read("seen").endswith(b"M|"), 2), h.read("seen")); self.assertEqual(h.read("seen"), b"x|\x1b[<0;5;0M|")
+
+    def test_mouse_before_newline(self):
+        with self.window() as (h, t):
+            keys = b"a\x1b[<0;\n"
+            t.send(keys)
+            self.assertTrue(t.until(lambda: h.read("got") == keys, .3), h.read("got"))
+
+    def test_bar_start_setting(self):
+        for settings, want in ((b"start off\nstart on\n", b"BAR"), (b"  start\toff  \n", b"PLAIN")):
+            with self.subTest(settings=settings), self.window(settings) as (h, t):
+                self.assertIn(want, t.got)
+
+    def test_unreadable_start_setting(self):
+        with self.window(b"\xff\n") as (h, t):
+            self.assertIn(b"BAR", t.got)
+
 @unittest.skipUnless(shutil.which("tmux"), "tmux isn't installed")
 class Shell(unittest.TestCase):
     def test_keys_and_buttons(self):
@@ -61,6 +179,7 @@ class Shell(unittest.TestCase):
             try:
                 top = t.rows()[0]
                 self.assertIn(" menu ", top)
+                self.assertTrue(t.until(lambda: "background" in h.read("asked").decode(), 5))      # the wallpaper comes by itself, after the start
                 for word, does in ((" menu ", "back"), (" + terminal ", "terminal"), (" +  ", "terminal"), (" widgets ", "bar"), (" bar ", "bar")):
                     at = top.rfind(word)
                     for x in {at, at + len(word.rstrip()) - 1} if at >= 0 else ():
@@ -150,6 +269,49 @@ class Shell(unittest.TestCase):
             finally:
                 t.close()
 
+    def test_key_budget(self):
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.broken("shell.py", "import time\ntime.sleep(1.1)  # cold import\ndef dropped(d):\n    if d == b'one': time.sleep(.30); return d.upper()\n    return d\ndef keys(self, d):\n    if d == b'ONE': time.sleep(.30)\n    return b'two!' if d == b'two' else d\nclicks.Clicks.keys = keys")
+            t = probe.shell(h)
+            try:
+                t.send(b"exec %s far.py got\r" % probe.PY.encode()); self.assertTrue(t.until(lambda: h.read("got")))
+                t.send(b"one"); self.assertTrue(t.until(lambda: h.read("got") == b"@ONE", .8))
+                t.send(b"two"); self.assertTrue(t.until(lambda: h.read("got") == b"@ONEtwo!", .4))
+                self.assertEqual(h.read(".cache/leet-blocks/faults").count(b"\tSlow"), 1)
+            finally:
+                t.close()
+
+    def test_stacked_budget(self):
+        """Even with a slow extra on each side of tmux, one key waits only once."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.broken("shell.py", "import time\ndef dropped(d):\n    if d == b'one': time.sleep(3)\n    return d")
+            h.broken("extras.py", "def typed(self, d):\n    if d == b'one': time.sleep(3)\n    return d\nExtras.typed = typed")
+            t = probe.shell(h)
+            try:
+                t.send(b"PYTHONPATH=.local/share/leet-blocks exec %s -c 'import wrap; wrap.main()' %s far.py got\r" % ((probe.PY.encode(),) * 2))
+                self.assertTrue(t.until(lambda: h.read("got"))); t.send(b"one")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@one", 1.25))
+                self.assertEqual([l.split(b"\t")[1] for l in h.read(".cache/leet-blocks/faults").splitlines()], [b"dropped files", b"box"])
+                t.send(b"two"); self.assertTrue(t.until(lambda: h.read("got") == b"@onetwo", .4))
+            finally:
+                t.close()
+
+    def test_wallpaper_can_wait(self):
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.put(".local/bin/leet", probe.LEET + "\nif sys.argv[1:] == ['background']:\n    end = time.monotonic() + 5\n    while time.monotonic() < end and not os.path.exists(os.path.expanduser('~/release')): time.sleep(.05)\n", 0o755)
+            t = probe.Terminal([probe.PY, h.at + "/.local/bin/leet-shell"], h.env, cwd=h.at)
+            try:
+                self.assertTrue(t.until(lambda: b"background" in h.read("asked")))
+                self.assertTrue(t.until(lambda: b"_bar" in h.read("asked"), 2))
+            finally:
+                h.put("release", ""); t.close()
+
+    def test_restore_before_cleanup(self):
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.put(".local/bin/tmux", f"#!{probe.PY}\nimport os, sys, termios\nif 'kill-session' in sys.argv:\n    open(os.path.expanduser('~/restored'), 'w').write(str(bool(termios.tcgetattr(0)[3] & termios.ICANON)))\nos.execv({shutil.which('tmux')!r}, sys.argv)\n", 0o755)
+            t = probe.shell(h); t.close()
+            self.assertEqual(h.read("restored"), b"True")
+
     def test_no_extras_at_all(self):
         """The extras can't even be loaded: keys arrive, and the window closes as it should."""
         with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
@@ -230,6 +392,21 @@ class Parts(unittest.TestCase):
         for k in range(len(d) + 1):
             s = shell.Signs()
             self.assertEqual(s.drawn(d[:k]) + s.drawn(d[k:]), "a ● b ▲ c é 你".encode(), k)
+    def test_pin_redraws_after_exit(self):
+        from unittest import mock
+        import startpage
+        with probe.Home() as h, mock.patch.object(startpage, "LIST", h.at + "/"), mock.patch.object(startpage, "HOME", h.at):
+            h.put("1.live", "")
+            for command in ("recent pin", "recent hide", "recover off"):
+                h.put("1", f"page\n0 1 4 leet {command} abc\n")
+                ask, leet = mock.Mock(return_value="%1 80x24 bash"), mock.Mock()
+                leet.return_value.poll.return_value = None
+                page = startpage.Page(ask, "test", leet); page.press("%1", "/dev/test", 0, 2)
+                leet.assert_called_once_with("/dev/test", *command.split(), "abc")
+                redraw = mock.call("send-keys", "-t", "%1", "-l", startpage.AGAIN)
+                page.refit(); self.assertNotIn(redraw, ask.call_args_list)
+                leet.return_value.poll.return_value = 0
+                page.refit(); page.refit(); self.assertEqual(ask.call_args_list.count(redraw), 1)
     def test_words_match_tmux(self):
         conf = open(common.CONF).read()
         for word in clicks.WIDE.split("  ") + clicks.SMALL.split("  "):

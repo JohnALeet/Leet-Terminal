@@ -162,28 +162,18 @@ P
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
     line "$CONF/config" "config-file = leet-linux.conf"
   fi
-  if [ ! -e "$CONF/leet-settings" ]; then                  # a new install starts calm: the light stands still
-    printf '# Leet Terminal'"'"'s settings.\nmotion off\n' > "$CONF/leet-settings"
-  fi
-  want="steel dark"; grep -q '^theme ' "$CONF/leet-settings" 2>/dev/null && want=again     # keep a theme you chose
+  want=$(PYTHONPATH="$BLOCKS" "$PY" - <<'P'
+import base, os
+with base.edit_settings() as s:
+    if not os.path.exists(base.SETTINGS): s["motion"] = "off"
+    print("again" if "theme" in s else "steel dark")
+P
+)
   "$PY" "$BIN/leet" theme $want || warn "The theme could not be set yet. Try later: leet theme steel"
 fi
 
 # Claude's session, week and context meter under its text box. A status line of your own stays.
-"$PY" - "$HOME/.claude/settings.json" "$PY" "$KEEP" <<'P' || warn "Claude's usage line could not be added to ~/.claude/settings.json."
-import json, os, shutil, sys
-p, py, keep = sys.argv[1:]
-d = {}
-if os.path.exists(p) and open(p).read().strip():
-    d = json.load(open(p))
-if "statusLine" not in d:
-    if os.path.exists(p):
-        os.makedirs(keep, exist_ok=True); shutil.copy2(p, keep + "/claude-settings.json")
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    d["statusLine"] = {"type": "command", "command": py + " ~/.local/bin/ai-usage statusline", "refreshInterval": 30}
-    with open(p + ".new", "w") as f: json.dump(d, f, indent=2); f.write("\n")
-    os.replace(p + ".new", os.path.realpath(p))
-P
+"$PY" "$BLOCKS/beside.py" meter on "$KEEP" || warn "Claude's usage line could not be added to ~/.claude/settings.json."
 
 [ "$OS" = android ] || "$PY" "$BLOCKS/beside.py" on || warn "Claude's hooks could not be added. Run: leet check"
 
@@ -213,7 +203,10 @@ P
       rm -f "$t"
     fi
     # Your own profiles may have a font with the icons already.
-    if grep -qsE '"face": *"[^"]*(Nerd| NF)' "$win"/Packages/Microsoft.WindowsTerminal*/LocalState/settings.json && ! grep -qs '^icons ' "$CONF/leet-settings"; then echo "icons on" >> "$CONF/leet-settings"; fi
+    if grep -qsE '"face": *"[^"]*(Nerd| NF)' "$win"/Packages/Microsoft.WindowsTerminal*/LocalState/settings.json; then
+      PYTHONPATH="$BLOCKS" "$PY" -c 'import base
+with base.edit_settings() as s: s.setdefault("icons", "on")'
+    fi
     "$PY" "$BLOCKS/windows.py" "$win/Microsoft/Windows Terminal/Fragments/LeetTerminal" "$WSL_DISTRO_NAME" || warn "The Windows Terminal profile could not be written."
   else warn "Windows' folder was not found, so there is no Windows Terminal profile. See docs/INSTALL.md."; fi
 fi

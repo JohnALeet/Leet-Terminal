@@ -4,7 +4,7 @@ warm light. They should not be noticed at first, and hold up when you do look.
 import os, sys
 import numpy as np
 from PIL import Image
-from clean import H, W, U, V, hexa, smooth, mix, ramp, glow
+from clean import H, W, U, V, hexa, smooth, mix, ramp
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"
 R = W / H
 

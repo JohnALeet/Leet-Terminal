@@ -44,7 +44,6 @@ class Prompts(Attach):
             f.write(text + "\n")
 
     def buttons(self):
-        import states
         return [("+ New", "new"), ("Save my last prompt", "last")]
 
     def search(self, words):

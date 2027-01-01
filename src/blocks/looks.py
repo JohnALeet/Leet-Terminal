@@ -98,9 +98,9 @@ def pictures():
 def save_look(name, value):
     """A part of the look: of the project you are in, if it has its own, or else of everything."""
     t = themes()
-    folder = t.active()
+    folder, _ = t.active_look()
     if folder:
-        t.save_project(folder, look={**t.projects()[folder]["look"], name: value})
+        t.save_project(folder, look_part={name: value})
     else:
         save_setting(name, value)
     if sys.platform == "linux":                           # there the shader is written by background()
@@ -137,7 +137,7 @@ def in_project(folder):
     t = themes()
     folder = os.path.realpath(folder) if folder else ""
     have = [p for p, v in t.projects().items() if v.get("look") and (folder + "/").startswith(p + "/")]
-    want, was = max(have, key=len, default=""), t.active()
+    want, was = max(have, key=len, default=""), t.active_look()[0]
     if want != was:
         os.makedirs(os.path.dirname(t.ACTIVE), exist_ok=True)
         t.write(t.ACTIVE, want + "\n")
@@ -160,10 +160,10 @@ def end_trial():
     t = themes()
     with contextlib.suppress(OSError, ValueError, KeyError):
         d = json.load(open(TRIAL))
-        os.unlink(TRIAL)
         if d["folder"]:
             t.save_project(d["folder"], look=d["look"])
         save_settings({**d["before"], "trying": None})
+        os.unlink(TRIAL)
     if settings().get("trying"):
         save_setting("trying", None)
 
@@ -173,9 +173,10 @@ def try_look(want, seconds):
     t = themes()
     if settings().get("trying", "-") != "-":               # a second trial during the first: back to your own look before it
         end_trial()
-    folder, before = t.active(), settings()
+    folder, look = t.active_look()
+    before = settings()
     os.makedirs(os.path.dirname(TRIAL), exist_ok=True)
-    t.write(TRIAL, json.dumps(dict(folder=folder, look=t.projects().get(folder, {}).get("look"), before={k: before.get(k) for k in t.KEPT})))
+    t.write(TRIAL, json.dumps(dict(folder=folder, look=look or None, before={k: before.get(k) for k in t.KEPT})))
     mark = f"{time.time():.3f}"
     save_setting("trying", mark)
     theme(want)

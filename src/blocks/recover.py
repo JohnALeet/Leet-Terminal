@@ -56,7 +56,7 @@ def key(d):
 
 def halfway(path):
     """Did this chat with Claude stop in the middle of an answer?"""
-    import recent
+    from recent_sessions import words
     try:
         with open(path, "rb") as f:
             f.seek(max(0, os.path.getsize(path) - 300000))
@@ -74,7 +74,7 @@ def halfway(path):
         if d["type"] == "assistant":
             c = m.get("content")
             return m.get("stop_reason") == "tool_use" or isinstance(c, list) and bool(c) and c[-1].get("type") == "tool_use"
-        text = recent.words(m.get("content")) or json.dumps(m.get("content"))[:400]
+        text = words(m.get("content")) or json.dumps(m.get("content"))[:400]
         return not re.search(r"interrupted by user|<local-command|<command-name>", text)
     return False
 
@@ -92,8 +92,8 @@ def claudes():
 
 def lost(rows=None):
     """[{id, app, title, folder, asked, draft, t, command}]: what was cut off, newest first."""
-    import recent
-    rows = recent.sessions(12) if rows is None else rows
+    from recent_sessions import ident, sessions
+    rows = sessions(12) if rows is None else rows
     now, gone, open_, found = time.time(), off(), claudes(), {}
     busy = set()                                            # (app, folder) of the chats that are open
     journals = []
@@ -114,15 +114,15 @@ def lost(rows=None):
             continue                                       # you closed the window when nothing was going on
         if not d.get("asked") and not d.get("draft"):
             continue
-        row = next((r for r in rows if d.get("id") and recent.ident(r[5]) == d["id"]), None) or (None if d.get("id") else next((r for r in rows if r[1] == d.get("app") and r[3] == d.get("folder") and r[0] >= d.get("started", 0) - 5), None))
+        row = next((r for r in rows if d.get("id") and ident(r[5]) == d["id"]), None) or (None if d.get("id") else next((r for r in rows if r[1] == d.get("app") and r[3] == d.get("folder") and r[0] >= d.get("started", 0) - 5), None))
         if row and not d.get("id"):
-            d["id"] = recent.ident(row[5])
+            d["id"] = ident(row[5])
         d["title"] = row[2] if row else d.get("asked") or d.get("draft")
         d["command"] = plain(row[5]) if row else d.get("command", "")
         if d.get("folder") and os.path.isdir(d["folder"]) and d["command"]:
             found[key(d)] = d
     for t, ai, title, folder, said, command in rows:
-        id_ = recent.ident(command)
+        id_ = ident(command)
         if ai == "Claude" and id_ not in found and id_ not in open_ and now - t < DAYS * 86400:
             path = next(iter(glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl")), "")
             if path and now - t > 20 and halfway(path):
@@ -151,9 +151,10 @@ def main(a):
     if what == "off" and a[1:]:
         return dismiss(a[1])
     if what == "go" and not rows:                          # leet continue: nothing was cut off, so the last chat that isn't open
-        import recent, programs
+        import programs
+        from recent_sessions import ident, sessions
         open_ = claudes()
-        r = next((r for r in recent.sessions(150) if r[5] and recent.ident(r[5]) not in open_), None)
+        r = next((r for r in sessions(150) if r[5] and ident(r[5]) not in open_), None)
         if r:
             print(f"Back in: {r[2][:60]}", flush=True)
             programs.become(r[5], r[3])

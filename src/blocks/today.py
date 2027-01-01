@@ -6,11 +6,11 @@
 
 The facts come from files on this computer: the chats of Claude, Kiro, Codex and Gemini, git, and the project snapshots.
 The rest is written by one AI, once for each day, and kept in ~/.local/state/leet-terminal/today/."""
-import contextlib, datetime, fcntl, glob, json, os, re, subprocess, sys, textwrap, threading, time
+import contextlib, datetime, fcntl, json, os, re, subprocess, sys, textwrap, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import ask, opener, programs, recent, saved, snap, themes, wishes
+import ask, opener, programs, projects, recent_sessions, saved, snap, themes, wishes
 from attach import Attach
-from base import HOME
+from base import HOME, settings
 from ui import width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, BLUE
 
 KEEP = HOME + "/.local/state/leet-terminal/today/"
@@ -51,13 +51,13 @@ def said(text):
     return "" if not text or text[0] == "<" or text.startswith(("[Request interrupted", "This session is being continued", "Caveat:")) else text
 
 def touched(pattern, a):
-    for t, p in recent.newest(pattern):
+    for t, p in recent_sessions.newest(pattern):
         if t < a:
             return
         yield p
 
 def usable(folder):
-    return recent.usable(folder) and not folder.startswith(HOME + "/.cache/")
+    return recent_sessions.usable(folder) and not folder.startswith(HOME + "/.cache/")
 
 def claude(a, b):
     for p in touched(HOME + "/.claude/projects/*/*.jsonl", a):
@@ -70,13 +70,13 @@ def claude(a, b):
                 continue
             m = d.get("message") or {}
             if d.get("type") == "user":
-                c["talk"].append((t, True, said(recent.words(m.get("content")))))
+                c["talk"].append((t, True, said(recent_sessions.words(m.get("content")))))
             elif d.get("type") == "attachment":            # what you sent while it was working
                 q = d.get("attachment") or {}
                 if q.get("type") == "queued_command":
-                    c["talk"].append((t, True, said(recent.words(q.get("prompt")))))
+                    c["talk"].append((t, True, said(recent_sessions.words(q.get("prompt")))))
             elif d.get("type") == "assistant":
-                c["talk"].append((t, False, recent.words(m.get("content"))))
+                c["talk"].append((t, False, recent_sessions.words(m.get("content"))))
                 for x in m.get("content") if isinstance(m.get("content"), list) else []:
                     if isinstance(x, dict) and x.get("type") == "tool_use" and x.get("name") in ("Edit", "Write", "NotebookEdit"):
                         f = (x.get("input") or {}).get("file_path") or (x.get("input") or {}).get("notebook_path")
@@ -96,7 +96,7 @@ def kiro(a, b):
         for t, r in lines(p, a, b):
             x = r.get("payload") or {}
             if x.get("type") in ("user", "assistant"):
-                text = recent.words(x.get("content"))
+                text = recent_sessions.words(x.get("content"))
                 c["talk"].append((t, x["type"] == "user", said(text) if x["type"] == "user" else text))
         yield c
 
@@ -125,7 +125,7 @@ def gemini(a, b):
             continue
         if usable(folder):
             yield dict(ai="Gemini", title="", folder=folder, id=d.get("sessionId", ""), files=[], talk=[
-                (when(m.get("timestamp")), m.get("type") == "user", said(recent.words(m.get("content"))) if m.get("type") == "user" else recent.words(m.get("content")))
+                (when(m.get("timestamp")), m.get("type") == "user", said(recent_sessions.words(m.get("content"))) if m.get("type") == "user" else recent_sessions.words(m.get("content")))
                 for m in d.get("messages", []) if m.get("type") in ("user", "gemini") and a <= when(m.get("timestamp")) < b])
 
 def git(folder, *a):
@@ -167,7 +167,7 @@ class Day:
                 self.project(c["folder"])["chats"].append(c)
         self.step = "Reading git…"
         hashes = set()
-        places = [p["folder"] for p in self.projects] + sorted(f for f in recent.scan() if os.path.exists(f + "/.git"))
+        places = [p["folder"] for p in self.projects] + sorted(f for f in projects.scan() if os.path.exists(f + "/.git"))
         for f in dict.fromkeys(places):
             if os.path.realpath(f) == os.path.realpath(HOME):
                 continue
@@ -253,19 +253,19 @@ def material(day, helper):
     """The little that is sent: short pieces, without anything private, without your notes."""
     chosen = ask.helper()                                  # did you choose this AI in the settings?
     try:
-        chose = re.search(r"(?m)^helper (\S+)", open(HOME + "/.config/ghostty/leet-settings").read())
-        chose = bool(chose and chose[1] in (helper[0], helper[1]) and chosen and chosen[0] == helper[0])
-    except OSError:
+        chose = bool(chosen and chosen[0] == helper[0] and settings().get("helper") in helper[:2])
+    except (OSError, UnicodeError):
         chose = False
     out, room = [], 22000
     for p in day.projects[:7]:
         if (p["folder"] + "/").startswith(os.path.realpath(HOME + "/Notes") + "/"):
             continue
         hide = private(p["folder"])
-        ok = lambda s: not any(w in s for w in hide) and not notes(s)
+        ok = lambda s: not themes.mentions(s, hide) and not notes(s)
         put = lambda s, n: SECRET.sub("[left out]", flat(s, n))
-        rows = [f'<project name="{put(p["name"], 60)}">']
-        words = recent.project(p["folder"]) if p["name"] != "Home folder" else ""
+        name = themes.project_label(p["folder"], hide, p["name"])
+        rows = [f'<project name="{put(name, 60)}">']
+        words = projects.project(p["folder"]) if p["name"] != "Home folder" else ""
         if words and ok(words):
             rows.append("what it is: " + put(words, 220))
         first = git(p["folder"], "log", "--reverse", "--format=%cs %s", "--max-parents=0").split("\n")[0] if p["name"] != "Home folder" else ""
@@ -334,7 +334,10 @@ def think(day, again=False):
         who = ask.helper(max(most, key=most.get) if most else "")
         if not who:
             return None, "This part needs an AI program that can answer one question."
-        text = material(day, who)
+        try:
+            text = material(day, who)
+        except themes.ProjectError as e:
+            return None, str(e)
         if not text:
             return None, "There was nothing to write about."
         answer = ask.small("You write a person's overview of one day of work with coding assistants. The person is not a programmer: plain, short, concrete words. "

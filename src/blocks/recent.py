@@ -5,279 +5,17 @@ says what it was for; a click goes back into it, and its × takes it off the lis
   recent.py COLUMNS ROWS MAPFILE    draws the list; MAPFILE gets "row first-col last-col command"
 Settings (leet recent on|off|5..10) are kept in ~/.config/ghostty/leet-settings.
 """
-import contextlib, glob, hashlib, json, os, re, shlex, shutil, sys, time
-import saved
+import glob, hashlib, json, os, re, shlex, sys
+import base
+from base import settings
+import projects, recent_sessions, saved
 from ui import ago, cut, width, clean, recolor
 from themes import FRAME, HOT, PROJECT
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))
-TAIL = 400_000
 G, S, D, B, O = "\x1b[1;38;2;110;214;88m", "\x1b[38;2;176;188;176m", "\x1b[38;2;140;152;140m", "\x1b[1;38;2;240;245;238m", "\x1b[0m"
 AMBER = "\x1b[38;2;245;196;70m"
-
-# ---- what each AI keeps. Every reader gives (time, AI, title, folder, last prompts, command), newest first.
-
-def usable(folder):
-    return not folder.startswith(HOME + "/.cache/") and bool(folder) and os.path.isdir(folder) and not re.match(r"(/private)?/(tmp|var/folders)/", folder)
-
-def newest(pattern):
-    found = []
-    for p in glob.glob(pattern):
-        try:
-            found.append((os.path.getmtime(p), p))
-        except OSError:
-            pass
-    return sorted(found, reverse=True)
-
-def rows_at_end(path, pick):
-    """The last things you said. A long answer may fill the end of the file, so look further back if needed."""
-    said = []
-    for much in (TAIL, 12 * TAIL):
-        with open(path, "rb") as f:
-            size = f.seek(0, 2)
-            f.seek(max(0, size - much))
-            for l in f.read().split(b"\n"):
-                if b'"user"' in l and len(l) < 200_000:
-                    try:
-                        said.append(pick(json.loads(l)))
-                    except (ValueError, AttributeError):
-                        pass
-        said = [s for s in said if s and s[0] != "<"]
-        if said or size <= much:
-            break
-    return said[-3:]
-
-def words(content):
-    if isinstance(content, list):
-        content = " ".join(p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text")
-    return content.strip() if isinstance(content, str) else ""
-
-def claude(n):
-    if not shutil.which("claude"):
-        return
-    for t, p in newest(HOME + "/.claude/projects/*/*.jsonl"):
-        try:
-            known = saved.chat(p)
-            if not known or not usable(known[1]):
-                continue
-            said = rows_at_end(p, lambda d: words((d.get("message") or {}).get("content")) if d.get("type") == "user" and not d.get("isMeta") else "")
-        except (OSError, ValueError, TypeError, AttributeError):
-            continue                                       # a damaged chat: still show the others
-        busy = time.time() - t < 120                       # perhaps still open: go on in a copy, as resume does
-        yield t, "Claude", known[0], known[1], said, saved.chat_command(os.path.basename(p)[:-6], copy=busy)
-
-def kiro(n):
-    if not shutil.which("kiro-cli"):
-        return
-    for t, p in newest(HOME + "/.kiro/sessions/*/sess_*/session.json"):
-        try:
-            d = json.load(open(p))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(d, dict) or not d.get("id"):
-            continue
-        folder, title = (d.get("workspacePaths") or [""])[0], d.get("title") or ""
-        if d.get("parentSessionId") or title.startswith("Subagent") or not usable(folder):
-            continue
-        try:
-            said = rows_at_end(os.path.dirname(p) + "/messages.jsonl", lambda r: words((r.get("payload") or {}).get("content")) if (r.get("payload") or {}).get("type") == "user" else "")
-        except OSError:
-            continue                                       # nothing was ever said in it
-        yield t, "Kiro", title, folder, said, "kiro-cli chat --resume-id " + shlex.quote(d["id"])
-
-def codex(n):
-    db = HOME + "/.codex/state_5.sqlite"
-    if not shutil.which("codex") or not os.path.exists(db):
-        return
-    import sqlite3
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=0.3)
-    for id_, t, title, folder, first in c.execute("select id, updated_at, title, cwd, first_user_message from threads where archived = 0 order by updated_at desc limit 40"):
-        if usable(folder):
-            yield t, "Codex", title or first, folder, [first or title], "codex resume " + shlex.quote(id_)
-
-def gemini(n):
-    exe = shutil.which("gemini")
-    if not exe:
-        return
-    try:                                                   # going back into a chat came with 0.20
-        v = json.load(open(os.path.dirname(os.path.dirname(os.path.realpath(exe))) + "/package.json"))["version"]
-        if tuple(map(int, v.split(".")[:2])) < (0, 20):
-            return
-    except (OSError, ValueError, KeyError):
-        return
-    for t, p in newest(HOME + "/.gemini/tmp/*/chats/session-*.json"):
-        try:
-            d, folder = json.load(open(p)), open(os.path.dirname(os.path.dirname(p)) + "/.project_root").read().strip()
-        except (OSError, ValueError):
-            continue
-        if not isinstance(d, dict) or not d.get("sessionId"):
-            continue
-        said = [words(m.get("content")) for m in d.get("messages", []) if m.get("type") == "user"]
-        if said and usable(folder):
-            yield t, "Gemini", said[0], folder, said[-3:], "gemini --resume " + shlex.quote(d["sessionId"])
-
-KNOWN = {}
-def sessions(n):
-    if n not in KNOWN:                                     # the page asks twice
-        KNOWN[n] = read_sessions(n)
-    return list(KNOWN[n])
-
-def read_sessions(n):
-    found = []
-    for reader in (claude, kiro, codex, gemini):
-        try:
-            for i, row in enumerate(reader(n)):
-                found.append(row)
-                if i + 1 >= n:
-                    break
-        except Exception:                                  # one AI changed its files: still show the others
-            pass
-    found.sort(key=lambda r: r[0], reverse=True)
-    last = {}                                              # the latest chat with each AI used in the last two weeks has a place
-    for r in found:
-        if r[0] > time.time() - 14 * 86400:
-            last.setdefault(r[1], r)
-    keep = list(last.values())[:n]
-    keep += [r for r in found if r not in keep][:n - len(keep)]
-    return sorted(keep, key=lambda r: r[0], reverse=True)
-
-# ---- projects: every folder you work in, and the last chat in each
-
-ROOTS = ("Projects", "Developer", "Code", "code", "src", "repos", "Documents/GitHub", "Documents/Projects")
-def home_of(folder):
-    """The project a folder belongs to: the top of its repository, and for a second copy (a worktree) the first one."""
-    at = os.path.realpath(folder)
-    while at not in ("/", os.path.realpath(HOME)):
-        g = os.path.join(at, ".git")
-        if os.path.isfile(g):
-            try:
-                m = re.match(r"gitdir: (.+)/\.git/worktrees/", open(g).read())
-            except OSError:
-                m = None
-            return m[1] if m and os.path.isdir(m[1]) else at
-        if os.path.isdir(g) or os.path.basename(os.path.dirname(at)) in ("Projects", "Developer", "Code", "repos"):
-            return at
-        at = os.path.dirname(at)
-    return os.path.realpath(folder)
-
-def scan():
-    """Every project on this computer, whether or not an AI has been in it."""
-    found, there = {}, os.listdir(HOME)
-    for r in ROOTS:
-        if r.split("/")[0] not in there:                   # a Mac would also open code as Code
-            continue
-        try:
-            for e in os.scandir(os.path.join(HOME, r)):
-                if e.is_dir() and e.name[0] != "." and usable(e.path):
-                    found.setdefault(home_of(e.path))
-        except OSError:
-            pass
-    try:
-        for e in os.scandir(HOME):                         # repositories kept right in the home folder
-            if e.is_dir() and e.name[0] != "." and os.path.isdir(e.path + "/.git"):
-                found.setdefault(os.path.realpath(e.path))
-    except OSError:
-        pass
-    return [f for f in found if not f.endswith((".bak", ".old", "-backup"))]
-
-def touched(folder):
-    """When something last happened in it."""
-    t = 0
-    for n in ("", "/.git/HEAD", "/.git/index", "/.git/logs/HEAD"):
-        try:
-            t = max(t, os.path.getmtime(folder + n))
-        except OSError:
-            pass
-    return t
-
-def pid(folder):
-    return "project-" + hashlib.md5(folder.encode()).hexdigest()[:10]
-
-def starter(folder):
-    """A project without a chat: a click starts one."""
-    ai = next((c for c in ("claude", "kiro-cli", "codex", "gemini") if shutil.which(c)), "")
-    return ai or "tools"
-
-CHATS = {}                                                 # {folder: how many chats}, for the foot of a project's card
-def by_project(rows):
-    """One row for each project: its newest chat, or none yet. Newest first."""
-    out = {}
-    for r in rows:
-        k = home_of(r[3])
-        CHATS[k] = CHATS.get(k, 0) + 1
-        out.setdefault(k, r)
-    for f in scan():
-        out.setdefault(f, (touched(f), "", "No AI chat here yet", f, [], starter(f)))
-    return sorted(out.items(), key=lambda kv: (kv[1][1] == "", -kv[1][0]))
-
-def here():
-    """The project this terminal was opened in; "" for the home folder and for a folder of projects."""
-    f = os.path.realpath(os.getcwd())
-    if f == os.path.realpath(HOME) or not usable(f) or f in [os.path.realpath(os.path.join(HOME, r)) for r in ROOTS] or not f.startswith(os.path.realpath(HOME) + "/"):
-        return ""
-    return home_of(f)
-
-# ---- what was it about?
-
-def saved_summary(path):
-    """Claude's own words on what a chat was for, written when you left it. The newest one."""
-    for much in (TAIL, 12 * TAIL):
-        with open(path, "rb") as f:
-            size = f.seek(0, 2)
-            f.seek(max(0, size - much))
-            d = f.read()
-        i = d.rfind(b'"subtype":"away_summary"')
-        if i >= 0:
-            line = d[d.rfind(b"\n", 0, i) + 1:(d.find(b"\n", i) + 1 or len(d) + 1) - 1]
-            try:
-                return json.loads(line).get("content", "")
-            except ValueError:
-                return ""
-        if size <= much:
-            break
-    return ""
-
-def project(folder):
-    """The first plain sentence of the project's README or CLAUDE.md, or else what kind of files it holds."""
-    if os.path.realpath(folder) == os.path.realpath(HOME):
-        return "Your home folder: work on the computer itself, not one project."
-    for name in ("README.md", "readme.md", "CLAUDE.md", "AGENTS.md", "README.txt", "README"):
-        try:
-            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
-                text = f.read(8000)
-        except OSError:
-            continue
-        text = re.sub(r"\A---\n.*?\n---\n|```.*?```|<!--.*?-->|<[^>]+>", "", text, flags=re.S)
-        for part in re.split(r"\n\s*\n", text):
-            part = part.strip()
-            if not part or re.match(r"[#>|!\[*+-]|\d+\.|={3}", part):
-                continue
-            part = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", re.sub(r"[*_`]{1,3}", "", part))
-            if len(part) > 25:
-                return re.sub(r"\s+", " ", part)
-    try:
-        ends = [os.path.splitext(n)[1][1:].lower() for n in os.listdir(folder) if n[0] != "."]
-    except OSError:
-        return ""
-    kinds = {"py": "Python", "js": "JavaScript", "ts": "TypeScript", "tsx": "TypeScript", "swift": "Swift", "java": "Java", "c": "C", "cpp": "C++", "rs": "Rust", "go": "Go", "html": "web pages", "ipynb": "notebooks", "lean": "Lean proofs", "pdf": "PDFs", "tf": "Terraform", "hs": "Haskell", "scm": "Scheme"}
-    have = [kinds[e] for e in sorted(set(ends), key=ends.count, reverse=True) if e in kinds][:2]
-    return f"A folder of {' and '.join(have)}." if have else ""
-
-def about(ai, title, folder, id_):
-    """What this chat was for, in a sentence or two: never your own prompts."""
-    text = ""
-    if ai == "Claude":
-        for p in glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"):
-            try:
-                text = saved_summary(p)
-            except OSError:
-                pass
-    text = re.sub(r"\s+", " ", clean(text or project(folder))).strip()
-    text = re.sub(r"\s*(\(disable recaps.*|Waiting on you.*)$", "", text, flags=re.I)
-    return re.sub(r"^We(?:'re| are) (\w)", lambda m: m[1].upper(), text)
-
-# ---- drawing
 
 HIDDEN = HOME + "/.cache/leet-blocks/recent-hidden.txt"     # chats you took off the list; the chats themselves stay
 
@@ -299,50 +37,42 @@ PINNED = HOME + "/.config/ghostty/recent-pinned.json"       # chats you keep on 
 def pinned():
     try:
         with open(PINNED) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            return {k: p for k, p in json.load(f).items() if valid_pin(p)}
+    except (OSError, ValueError, AttributeError):          # damaged: the chats without pins; a change of a pin says what is wrong
         return {}
+
+def valid_pin(p):
+    return (isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("ai", "title", "folder", "command"))
+            and type(p.get("t")) in (int, float))
+
+def card(ai, title, folder, command, t):
+    return {"ai": ai, "title": title, "folder": folder, "command": command.replace(" --fork-session", ""), "t": t}
 
 def pin(ai, title, folder, command, t, id_=""):
     """Pin a chat, or let it go if it is pinned. Returns whether it is pinned now."""
-    all_, id_ = pinned(), id_ or ident(command)
-    if all_.pop(id_, None) is None:
-        all_[id_] = {"ai": ai, "title": title, "folder": folder, "command": command.replace(" --fork-session", ""), "t": t}
-    with open(PINNED + ".new", "w") as f:
-        json.dump(all_, f, indent=1)
-    os.replace(PINNED + ".new", PINNED)
-    return id_ in all_
+    id_ = id_ or recent_sessions.ident(command)
+    with base.edit_records(PINNED, valid_pin) as pins:
+        if pins.pop(id_, None) is not None:
+            return False
+        pins[id_] = card(ai, title, folder, command, t)
+        return True
 
 def toggle(id_):
     """The star on a chat in the list."""
-    if id_.startswith("project-"):
-        if id_ in pinned():
-            all_ = pinned(); del all_[id_]
-            json.dump(all_, open(PINNED, "w"), indent=1)
+    with base.edit_records(PINNED, valid_pin) as pins:
+        if pins.pop(id_, None) is not None:
             return False
-        r = next((r for k, r in by_project(sessions(150)) if pid(k) == id_), None)
-        return bool(r) and pin(r[1], r[2], r[3], r[5], r[0], id_)
-    for p in [] if id_ in pinned() else glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"):
-        title, folder = saved.chat(p) or ("", "")         # a Claude chat: its file is named after it
-        return pin("Claude", title, folder, saved.chat_command(id_), os.path.getmtime(p))
-    for r in [(p["t"], p["ai"], p["title"], p["folder"], [], p["command"]) for k, p in pinned().items() if k == id_] or sessions(10):
-        if ident(r[5]) == id_:
-            return pin(r[1], r[2], r[3], r[5], r[0])
-
-def ident(command):
-    return re.sub(r"[^\w-]", "", next((w for w in shlex.split(command)[1:] if re.fullmatch(r"[\w-]*\d[\w-]{6,}", w)), command)[-64:])
-
-def settings():
-    try:
-        return dict(l.strip().split(" ", 1) for l in open(HOME + "/.config/ghostty/leet-settings") if " " in l.strip() and l[0] != "#")
-    except OSError:
-        return {}
-
-def count(s):
-    try:
-        return max(5, min(10, int(s.get("recent-count", 9))))       # three rows of three
-    except ValueError:
-        return 9
+        if id_.startswith("project-"):
+            r = next((r for k, r in projects.by_project(recent_sessions.sessions(150)) if projects.pid(k) == id_), None)
+        else:
+            for p in glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"):
+                title, folder = saved.chat(p) or ("", "")
+                pins[id_] = card("Claude", title, folder, saved.chat_command(id_), os.path.getmtime(p))
+                return True
+            r = next((r for r in recent_sessions.sessions(10) if recent_sessions.ident(r[5]) == id_), None)
+        if r:
+            pins[id_] = card(r[1], r[2], r[3], r[5], r[0])
+        return bool(r)
 
 def wrap(text, w, lines):
     """Text on at most so many lines; the last one ends in … if there was more."""
@@ -376,29 +106,29 @@ def draw(cols, room, hot):
     hot gets how each part looks under the mouse and without it, for tools.zsh."""
     across = 3 if cols >= 132 else 2 if cols >= 76 else 1
     words_, high = 2, 5
-    n = min(count(settings()), max(0, (room - 1) // high) * across)
+    n = min(recent_sessions.count(settings()), max(0, (room - 1) // high) * across)
     off = hidden()
     stars = pinned()
     found = []
     if n > 0 and cols >= 34:
-        place = here()
-        all_ = sessions(150)
-        fresh = [r for r in all_ if home_of(r[3]) == place] if place else []
+        place = projects.here()
+        all_ = recent_sessions.sessions(150)
+        fresh = [r for r in all_ if projects.home_of(r[3]) == place] if place else []
         PLACE[0] = place if fresh else ""
         if not fresh:                                      # every project, each with its newest chat
-            groups = [(k, r) for k, r in by_project(all_) if pid(k) not in off]
+            groups = [(k, r) for k, r in projects.by_project(all_) if projects.pid(k) not in off]
             fresh = [r for _, r in groups]
             FOLDERS.update({id(r): k for k, r in groups})
             TOTAL[0] = len(groups)
         else:
-            stars = {k: p for k, p in stars.items() if home_of(p["folder"]) == place}
+            stars = {k: p for k, p in stars.items() if projects.home_of(p["folder"]) == place}
             TOTAL[0] = len(fresh)
-        found = [next((r for r in fresh if k in (ident(r[5]), pid(FOLDERS.get(id(r), "")))), (p["t"], p["ai"], p["title"], p["folder"], [], p["command"])) for k, p in stars.items() if os.path.isdir(p["folder"])][:n]
-        rest = [r for r in fresh if ident(r[5]) not in off]
+        found = [next((r for r in fresh if k in (recent_sessions.ident(r[5]), projects.pid(FOLDERS.get(id(r), "")))), (p["t"], p["ai"], p["title"], p["folder"], [], p["command"])) for k, p in stars.items() if os.path.isdir(p["folder"])][:n]
+        rest = [r for r in fresh if recent_sessions.ident(r[5]) not in off]
         newest_ = rest[0] if rest and settings().get("last-first", "on") == "on" else None      # what you worked on last is always top left
         if newest_:
-            found = [newest_] + [r for r in found if ident(r[5]) != ident(newest_[5])][:n - 1]
-        found += [r for r in rest if ident(r[5]) not in stars and r is not newest_ and not any(r is x for x in found)][:n - len(found)]
+            found = [newest_] + [r for r in found if recent_sessions.ident(r[5]) != recent_sessions.ident(newest_[5])][:n - 1]
+        found += [r for r in rest if recent_sessions.ident(r[5]) not in stars and r is not newest_ and not any(r is x for x in found)][:n - len(found)]
     if not found:
         return "", 0, []
     each = min(cols // across, 74)
@@ -429,17 +159,17 @@ def draw(cols, room, hot):
                 c, ink = ghost[0], ghost[2]
             whole = FOLDERS.get(id(found[i + j]), "")         # a card for a project, not for one chat
             place = "Home" if (whole or folder) == HOME else os.path.basename(whole or folder)
-            id_ = pid(whole) if whole else ident(command)
-            star = id_ in stars or ident(command) in stars
+            id_ = projects.pid(whole) if whole else recent_sessions.ident(command)
+            star = id_ in stars or recent_sessions.ident(command) in stars
             if PLACE[0]:                                     # all are one project: the chat gives the name
                 place = title
             name = cut(clean(place).replace("_", " "), w - 11)
-            body = ([] if PLACE[0] else [(B, cut(clean(title), w))]) + [(S, l) for l in wrap(about(ai, title, folder, id_), w, words_ + bool(PLACE[0]))]
+            body = ([] if PLACE[0] else [(B, cut(clean(title), w))]) + [(S, l) for l in wrap(recent_sessions.about(ai, title, folder, id_), w, words_ + bool(PLACE[0]))]
             def window(lit):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
                 a, h, v, b, d, e = "┏━┃┓┗┛" if lit and not ghost else "╭─│╮╰╯"
                 c_ = (ghost[1] if ghost else "\x1b[1;38;2;%d;%d;%dm" % FRAME) if lit else c
-                foot = cut("▶ click to open" if lit else (f"{ai} · {ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
+                foot = cut("▶ click to open" if lit else (f"{ai} · {ago(t)}" + (f" · {projects.CHATS[whole]} chats" if projects.CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
                     yield f"{c_}{v}{O} {style}{text}{O}{' ' * (w - width(text))} {c_}{v}{O} "
@@ -504,9 +234,9 @@ def go_on(cols, hot):
     """The Continue button, over the whole width: your last chat that isn't open now, and what comes next in it."""
     import brief, recover
     try:
-        place, open_ = here(), recover.claudes()
-        rows = [r for r in sessions(150) if r[5] and ident(r[5]) not in open_]
-        r = next((r for r in rows if place and home_of(r[3]) == place), None) or (rows[0] if rows else None)
+        place, open_ = projects.here(), recover.claudes()
+        rows = [r for r in recent_sessions.sessions(150) if r[5] and recent_sessions.ident(r[5]) not in open_]
+        r = next((r for r in rows if place and projects.home_of(r[3]) == place), None) or (rows[0] if rows else None)
         if not r or cols < 40:
             return "", 0, []
         t, ai, title, folder, said, command = r
@@ -516,7 +246,7 @@ def go_on(cols, hot):
     except Exception:                                      # never keep the start page from opening
         return "", 0, []
     w = min(cols, 222 if cols >= 132 else 148) - 6
-    name = "Home" if home_of(folder) == HOME else os.path.basename(home_of(folder)).replace("_", " ")
+    name = "Home" if projects.home_of(folder) == HOME else os.path.basename(projects.home_of(folder)).replace("_", " ")
     head = cut(f"▶ Continue: {clean(name)}", w - 3)
     what = cut(f"Next: {clean(facts['next'])}" if facts.get("next") else clean(title), w)
     foot = cut(f"{ai} · {ago(t)}" + (f" · {clean(title)}" if facts.get("next") else ""), w - 3)
@@ -628,9 +358,6 @@ def main():
     top, high, above = cut_off(cols, hot)
     if not high and room - need >= 3 and settings().get("continue", "on") == "on":
         top, high, above = go_on(cols, hot)
-    with contextlib.suppress(Exception):                   # jobs that were waiting when the computer was restarted
-        import jobs
-        jobs.wake()
     if settings().get("recent", "on") == "on":
         late = []
         out, rows, hits = draw(cols, max(0, room - need - high), late)

@@ -3,17 +3,23 @@
 undo, recovery, alerts, names on tabs, and files dropped into a program on another computer.
 
   wrap.py COMMAND ...                 a program on this computer
+  wrap.py --to NAME COMMAND ...       run COMMAND unchanged in remote mode for NAME
   wrap.py --ssh HOST COMMAND ...      any other computer
 
 relay.py passes the keys on. extras.py runs the text box and watch.py follows the chat. In simple mode (leet toggle simple), and with
 NO_WRAP=1 before the command, the program runs by itself with nothing in between.
 """
-import os, re, sys
+import os, sys
 
 def simple():
     try:
-        with open(os.path.expanduser("~/.config/ghostty/leet-settings")) as f:
-            return bool(re.search(r"(?m)^simple on\s*$", f.read()))
+        with open(os.path.expanduser("~/.config/ghostty/leet-settings"), encoding="utf-8") as f:
+            on = False
+            for line in f:
+                pair = line.strip().split(None, 1)
+                if len(pair) == 2 and pair[0] == "simple":
+                    on = pair[1] == "on"
+            return on
     except (OSError, ValueError):
         return False
 

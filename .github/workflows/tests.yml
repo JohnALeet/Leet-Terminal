@@ -1,0 +1,36 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                                   # one test installs an older version first
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.8'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tmux git zsh
+      - if: runner.os == 'macOS'
+        run: command -v tmux || brew install tmux
+      - if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install pyflakes==3.2.0
+          python3 -m pyflakes src tests > names 2>&1 || test -s names
+          # test_parts and test_leet resolve the star imports and check both sets of platform functions.
+          # Importing common puts the blocks on the test path.
+          awk '
+            /^src\/(bin\/leet|blocks\/(looks|tabs|toolbar)\.py):/ && /defined from star imports|unable to detect undefined names/ {next}
+            /^src\/blocks\/tabs\.py:.*redefinition of unused / {next}
+            /^tests\/.*: .common. imported but unused$/ {next}
+            {print; bad=1} END {exit bad}
+          ' names
+      - run: python3 tests/run.py </dev/null

@@ -54,7 +54,10 @@ class Resume(Page):
             self.words = ""
         elif a[0] == "pin":
             import recent
-            on = recent.pin("Claude", a[3], a[2], chat_command(os.path.basename(a[1])[:-6]), a[4])
+            try:
+                on = recent.pin("Claude", a[3], a[2], chat_command(os.path.basename(a[1])[:-6]), a[4])
+            except OSError as e:
+                return self.say(str(e))
             self.say("Pinned: it stays on the list in every new terminal." if on else "No longer pinned.")
         elif not os.path.isdir(a[2]):
             self.say("Its folder is gone, so Claude can't open it.")

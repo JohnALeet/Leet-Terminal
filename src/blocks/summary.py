@@ -13,11 +13,12 @@ class Summary(Page):
     got, busy_, asked = None, "", ""
 
     def load(self):
-        import recent, states
+        import states
+        from recent_sessions import sessions
         t = target_tty()
         me = next((d for d in states.all_() if d.get("tty") == t), None)
         folder = me["folder"] if me else os.getcwd()
-        rows = [r for r in recent.sessions(12) if (not me or r[1] == me["app"]) and r[3] == folder] or [r for r in recent.sessions(12) if r[3] == folder]
+        rows = [r for r in sessions(12) if (not me or r[1] == me["app"]) and r[3] == folder] or [r for r in sessions(12) if r[3] == folder]
         self.target, self.row = sys.argv[2] if len(sys.argv) > 2 else "", rows[0] if rows else None
         if not self.row:
             self.busy_ = "No chat was found for this folder yet."
@@ -26,11 +27,16 @@ class Summary(Page):
         threading.Thread(target=self.find, daemon=True).start()
 
     def find(self):
-        import recent
+        from recent_sessions import ident
         _, ai, _, folder, said, command = self.row
-        all_ = talk(ai, recent.ident(command)) or [(True, s) for s in said]
+        try:
+            secret = themes.private(folder)
+        except themes.ProjectError as e:
+            self.busy_ = str(e)
+            return
+        all_ = talk(ai, ident(command)) or [(True, s) for s in said]
         same = ai == "Claude" and (ask.helper(ai) or ("", ""))[1] == ai      # only the AI of this chat may see all of it
-        ok = lambda s, secret=[] if same else themes.private(folder): not any(p in s for p in secret)
+        ok = lambda s: same or not themes.mentions(s, secret)
         all_ = [x for x in all_ if ok(x[1])]
         last = max((i for i, x in enumerate(all_) if x[0]), default=-1)
         if last < 0:

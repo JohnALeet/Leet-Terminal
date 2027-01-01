@@ -1,6 +1,6 @@
 """Which one or two colours stand out in each picture: hues.txt, which gives the text box its colours.
   python hues.py [name.png ...]      (without names: every picture that is not in the list yet)"""
-import colorsys, glob, os, sys
+import glob, os, sys
 import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"

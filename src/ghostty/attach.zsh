@@ -1,4 +1,19 @@
 # Cmd A, attaching files, and programs that can take dropped files. Sourced from leet.zsh, in any terminal app.
+# Ask for row and col. The click pipe also asks for ch and width.
+_term_reply() {
+  local r k; local -F SECONDS=0 wait
+  print -n "$1\e[6n" >$TTY
+  while (( (wait = 1 - SECONDS) > 0 )) && IFS= LC_ALL=C read -rsk1 -u0 -t $wait k; do
+    r+=$k
+    if [[ -n $1 && -z $ch && $k == t && $r =~ $'\e\\[6;([0-9]+);([0-9]+)t$' ]]; then ch=$match[1] width=$match[2] r=${r%"$MATCH"}
+    elif [[ -z $row && $k == R && $r =~ $'\e\\[([0-9]+);([0-9]+)R$' ]]; then row=$match[1] col=$match[2] r=${r%"$MATCH"}; fi
+    [[ -n $row && ( -z $1 || -n $ch ) ]] && break
+  done <$TTY
+  # A pipe widget only gets its queued keys back after the next real key.
+  if [[ -n $1 && -n $r && $r != *[^[:print:]]* ]]; then LBUFFER+=$r; zle -R
+  elif [[ -n $r ]]; then zle -U "$r"; fi
+  (( row && col && (! $# || (ch && width)) ))
+}
 _wrap=~/.local/share/leet-blocks/wrap.py
 if [[ -o interactive && -r $_wrap ]]; then
   # Cmd A selects only the text being typed there. NO_WRAP=1 claude starts one without this.
@@ -92,23 +107,13 @@ if [[ -o interactive && -r $_wrap ]]; then
   }
   _stamp() { local -a s; zstat -A s +mtime ~/.cache/leet-blocks/reload 2>/dev/null; REPLY=$s }
   _clicked() {
-    local l reply r k ch width row col top; IFS= read -r -u $1 l || return
+    local l reply ch width row col top; IFS= read -r -u $1 l || return
     [[ $l == reload ]] && { _stamp; [[ $REPLY == $_leet_stamp ]] || { _leet_stamp=$REPLY; _leet_again }; return }
     [[ $l == menu ]] && { (( $+functions[_tools_home] )) && _tools_home; return }     # leet back
     [[ $l == list\ <-> ]] && { _list=${l#* }; return }  # the main menu is on the screen: its last line is this many rows up
     local list=$_list; _list=
     local -a n=(${=l}); (( $#n == 5 || $#n == 7 )) || return
-    print -n '\e[16t\e[6n' >$TTY
-    local -F SECONDS=0 wait
-    while (( (wait = 1 - SECONDS) > 0 )) && IFS= LC_ALL=C read -rsk1 -u0 -t $wait k; do
-      r+=$k
-      if [[ -z $ch && $k == t && $r =~ $'\e\\[6;([0-9]+);([0-9]+)t$' ]]; then ch=$match[1] width=$match[2] r=${r%"$MATCH"}
-      elif [[ -z $row && $k == R && $r =~ $'\e\\[([0-9]+);([0-9]+)R$' ]]; then row=$match[1] col=$match[2] r=${r%"$MATCH"}; fi
-      [[ -n $ch && -n $row ]] && break
-    done <$TTY
-    # A pipe widget only gets its queued keys back after the next real key.
-    if [[ $r == *[^[:print:]]* ]]; then zle -U "$r"; elif [[ -n $r ]]; then LBUFFER+=$r; zle -R; fi
-    (( ch && width && row && col )) || return
+    _term_reply '\e[16t' || return
     if (( $#n == 7 )); then _dragged $row $col $ch $width; return; fi
     local up=0
     [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - col + COLUMNS) / COLUMNS ))

@@ -177,24 +177,20 @@ _tools_light() {
   print -rn -- "$out"$'\e8\e]22;'${${1:+pointer}:-text}$'\a' >$TTY
 }
 _tools_where() {                                          # the screen row of the list's first line
-  local k pos=""
-  print -n '\e[6n' >$TTY
-  while read -t 1 -k 1 k; do [[ $k == R ]] && break; pos+=$k; done
-  p=("${(@s:;:)${pos##*\[}}")
-  local before=${LBUFFER%$'\n'*} up=0                     # rows of typing above the cursor
-  [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - p[2] + COLUMNS) / COLUMNS ))
+  local row col up=0; _term_reply || return 1
+  [[ $LBUFFER == *$'\n'* ]] && up=${#LBUFFER//[^$'\n']/} || up=$(( ($#LBUFFER - col + COLUMNS) / COLUMNS ))
   (( up < 0 )) && up=0
-  _tools_base=$(( p[1] - up - _tools_rows ))
+  _tools_base=$(( row - up - _tools_rows ))
 }
 
 # A click arrives as ESC [ < button ; column ; row, then M (down) or m (up).
 _tools_click() {
-  local k ev="" pos="" at; local -a e p a
+  local k ev="" at; local -a e a
   while read -t 1 -k 1 k; do [[ $k == [Mm] ]] && break; ev+=$k; done
   e=("${(@s:;:)ev}")
   if (( e[1] == 35 )); then                           # the mouse moved
     [[ $BUFFER == "$_tools_typed" ]] || { _tools_typed=$BUFFER _tools_base= }     # a longer line may have moved the list
-    [[ -n $_tools_base ]] || _tools_where
+    [[ -n $_tools_base ]] || _tools_where || return
     local r=$(( e[3] - _tools_base )) x=$e[2] now="" kind
     for at in $_tools_at; do
       a=("${(@s: :)at}")
@@ -204,7 +200,7 @@ _tools_click() {
   fi
   (( e[1] >= 64 )) && { _tools_mouse_off; return }    # scrolling: hand the mouse back to Ghostty
   [[ $k == m && $e[1] == 0 ]] && (( ${_tools_live:-0} == 2 )) || return
-  _tools_where                                        # where is the prompt now?
+  _tools_where || return                              # where is the prompt now?
   _tools_press $(( e[3] - _tools_base )) $e[2]
 }
 
@@ -217,6 +213,7 @@ if [[ -o interactive && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]]; th
   _tools_was_used() { [[ -n $BUFFER ]] && _tools_used=1; return 0 }
   add-zle-hook-widget line-finish _tools_was_used
   if [[ $_TOOLS_SHOWN != $TTY ]]; then                # once in each terminal
+    ( /usr/bin/python3 ~/.local/share/leet-blocks/jobs.py _wake </dev/null >/dev/null 2>&1 & )
     export _TOOLS_SHOWN=$TTY
     # Where the widget bar opens beside this block, wait until it has: then the list fits from the start.
     _tools_first() {

@@ -55,7 +55,7 @@ class Settings(Page):
             group("Buttons on the title bar", "+ opens a tab, the other one shows or hides the widget bar.", [("On", ("tab-buttons", "on"), b == "on" and t == "on"), ("Off", ("tab-buttons", "off"), b != "on" or t != "on")])
         th, tm = s.get("theme", "steel"), s.get("theme-mode", "dark")
         group("Theme", "Pixel: pixel art. Clean: calm. Leet: falling code. Steel: minimal, steel gray, quiet.", [(n.capitalize(), ("theme", n), n == th) for n in ("pixel", "clean", "leet", "steel")])
-        folder = W.themes().active()
+        folder, _ = W.themes().active_look(display=True)
         if folder:
             rows.insert(-1, ([(f"You are in {os.path.basename(folder)}, which has its own look: changes here count only for it.", AMBER)], None))
         s = {**s, **{k: v for k, v in W.themes().effective(s).items() if k in W.themes().KEPT}}
@@ -90,7 +90,7 @@ class Settings(Page):
         fx = s.get("textbox-effect", "auto")
         T = W.themes()
         if T.choose(s).startswith("steel"):
-            b, (name_, shape_, _, tone_) = s.get("box-theme", "auto"), T.box(s)
+            b, (name_, shape_, _, _) = s.get("box-theme", "auto"), T.box(s)
             group("Text box theme (Cmd Option E: the next)", f"Now: {name_}, {T.BOXES[name_][3]}. Auto: what suits the wallpaper.", [(n.capitalize(), ("box-theme", n), n == b) for n in ("auto", *T.BOXES)])
             group("The text box's shape", f"Auto: the theme's own. Now: {shape_}, {T.SHAPES[shape_]}.", [(n.capitalize(), ("box-shape", n), n == s.get("box-shape", "auto")) for n in ("auto", *T.SHAPES)])
         nice, shown = lambda n: n.replace("-", " ").capitalize(), ", ".join(W.themes().chosen(s)).replace("-", " ") or "nothing"
@@ -116,7 +116,6 @@ class Settings(Page):
             if what in ("effect", "border", "colour") or full:
                 group(name, about, few_ + [(n[0].upper() + n[1:], (key, n), n == v) for n in names_])
         if ask.have():
-            who = ask.helper()
             group("Helper AI", "Answers the short questions: why, and Summary. Auto: the AI you are working with.", [("Auto", ("helper", "auto"), s.get("helper", "auto") == "auto")] + [(h[1], ("helper", h[0]), s.get("helper") == h[0]) for h in ask.have()])
         c, ai = s.get("context", "on"), s.get("context-ai", "on")
         group("Explaining cards in Claude", "Point at a prompt, a file or a highlighted word to see what it is. Click it for more.", [("On", ("context", "on"), c == "on"), ("Off", ("context", "off"), c != "on")])

@@ -1,5 +1,5 @@
 """What every part of leet needs: your settings, and where things are."""
-import fcntl, os, sys
+import contextlib, fcntl, json, os, sys, tempfile
 
 HOME = os.path.expanduser("~")
 SELF = os.path.realpath(HOME + "/.local/bin/leet")
@@ -12,23 +12,77 @@ def program(name):
 
 SETTINGS = HOME + "/.config/ghostty/leet-settings"     # "browser NAME" and "start on|off"; web.mjs reads it too
 
-def settings():
+def setting_pairs():
     try:
-        return dict(l.strip().split(" ", 1) for l in open(SETTINGS) if " " in l.strip() and l[0] != "#")
+        with open(SETTINGS, encoding="utf-8") as f:
+            pairs = []
+            for line in map(str.strip, f):
+                if line and not line.startswith("#"):
+                    key, *value = line.split(None, 1)
+                    pairs.append((key, "".join(value)))
+            return pairs
     except FileNotFoundError:
-        return {}
+        return []
+
+def settings():
+    return {k: v for k, v in setting_pairs() if v}
+
+def replace_file(path, data, mode):
+    """Readers see the old file or the whole new one, with the same permissions."""
+    f = tempfile.NamedTemporaryFile(dir=os.path.dirname(path), delete=False)
+    try:
+        with f:
+            f.write(data); f.flush(); os.fchmod(f.fileno(), mode & 0o7777)
+        os.replace(f.name, path)
+    finally:
+        if os.path.exists(f.name): os.unlink(f.name)
+
+@contextlib.contextmanager
+def locked(path):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path, "a") as lock:                         # two windows at once: one after the other
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+@contextlib.contextmanager
+def edit_records(path, valid):
+    """Change a JSON object without losing another window's edit or replacing a damaged file."""
+    with locked(path + ".lock"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                records, mode = json.load(f), os.fstat(f.fileno()).st_mode
+            if not isinstance(records, dict) or not all(valid(v) for v in records.values()):
+                raise ValueError("unexpected contents")
+        except FileNotFoundError:
+            if os.path.islink(path):
+                raise OSError(f"{path} is a broken link; it was left alone")
+            records, mode = {}, 0o600
+        except (ValueError, OSError, RecursionError) as e:
+            raise OSError(f"{os.path.basename(path)} was left alone: {e}") from e
+        new = records.copy()
+        yield new
+        if new != records:
+            replace_file(os.path.realpath(path), json.dumps(new, indent=1).encode(), mode)
+
+@contextlib.contextmanager
+def edit_settings(drop=()):
+    with locked(RELOAD + ".settings"):
+        pairs = setting_pairs()
+        new = dict(p for p in pairs if p[1] and p not in drop)
+        before = new.copy()
+        yield new
+        if new == before and not any(p in drop for p in pairs):
+            return
+        path = os.path.realpath(SETTINGS)
+        words = "# Leet Terminal's settings. Change them with: leet settings\n" + "".join(f"{k} {v}\n" for k, v in new.items() if v is not None)
+        replace_file(path, words.encode(), os.stat(path).st_mode if os.path.exists(path) else 0o600)
 
 def save_setting(name, value):
     save_settings({name: value})
 
 def save_settings(more):
-    os.makedirs(os.path.dirname(RELOAD), mode=0o700, exist_ok=True)
-    with open(RELOAD + ".settings", "w") as lock:          # two windows at once: one after the other
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        new = {**settings(), **more}
-        with open(SETTINGS + ".new", "w") as f:
-            f.write("# Leet Terminal's settings. Change them with: leet browser, leet start on|off\n" + "".join(f"{k} {v}\n" for k, v in new.items() if v is not None))      # None: as if it was never set
-        os.replace(SETTINGS + ".new", SETTINGS)
+    with edit_settings() as new:
+        new.update(more)
 
 RELOAD = HOME + "/.cache/leet-blocks/reload"             # the bar, the pages and the shells start afresh when this file changes
 

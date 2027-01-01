@@ -15,7 +15,7 @@ class Find(Attach):
     at, files, words, stamp, looking, said_for, said_there = 0, [], "", 0, False, None, []
 
     def load(self):
-        import recent
+        import recent_sessions
         self.target = sys.argv[2] if len(sys.argv) > 2 else ""
         self.chosen, self.found, self.asked = (), [], 0
         self.things = []
@@ -34,7 +34,7 @@ class Find(Attach):
         if themes.minimal():
             for n, v in themes.BOXES.items():
                 self.things.append(("Do", f"Text box: {n}", v[3], ("leet", "box " + n)))
-        threading.Thread(target=self.gather, args=(recent,), daemon=True).start()
+        threading.Thread(target=self.gather, args=(recent_sessions,), daemon=True).start()
 
     def gather(self, recent):
         """Slower things, while you already type."""

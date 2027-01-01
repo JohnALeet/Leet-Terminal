@@ -7,11 +7,12 @@
 
 auto follows the Mac's own light or dark mode. apply() writes what Ghostty reads
 (theme-now.conf and halo-NAME.glsl); recolor() turns the blocks' colours into the theme's."""
-import colorsys, glob, hashlib, json, os, re, subprocess, sys
+import colorsys, fcntl, glob, hashlib, json, os, re, subprocess, sys, unicodedata
+
+from base import SETTINGS, settings
 
 HOME = os.path.expanduser("~")
 DIR = HOME + "/.config/ghostty/"
-SETTINGS = DIR + "leet-settings"
 MODES = {"pixel": ("dark", "light"), "clean": ("dark", "light"), "leet": ("dark",), "steel": ("dark", "light")}
 
 # background, words, accent (its last two bits must be 0: attach.zsh uses them), 16 colours
@@ -40,52 +41,84 @@ LOOKS = {
 }
 FRAMES = {"clean": ((120, 160, 210), (150, 170, 200), (110, 150, 220)), "leet": ((255, 60, 60), (255, 190, 40), (60, 255, 90), (50, 200, 255), (110, 90, 255), (255, 70, 210))}
 
-def settings():
-    try:
-        return dict(l.strip().split(" ", 1) for l in open(SETTINGS) if " " in l.strip() and l[0] != "#")
-    except OSError:
-        return {}
-
 # A project may have a look of its own (settings, This project). It counts while you are in that project;
 # everywhere else, and in every project without one, it is the look you chose for all.
 PROJECTS = DIR + "projects.json"                           # {folder: {"look": {...}, "blocks": [...], "private": [...]}}
 ACTIVE = HOME + "/.cache/leet-blocks/project-now"          # the project whose look is in use
 KEPT = ("theme", "theme-mode", "wallpaper", "pin", "pictures", "box-theme", "box-shape", "textbox", "textbox-effect", "glow", "pictures-before", "scheme", "widget-effect", "widget-border", "widget-letters", "widget-colour")
 
-def projects():
+class ProjectError(RuntimeError):
+    """The project settings can't be trusted. Nothing private may leave."""
+
+def projects(display=False):
     try:
         with open(PROJECTS) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            d = json.load(f)
+        def valid(p):
+            return (isinstance(p, dict) and p.keys() <= {"look", "web", "blocks", "private"} and isinstance(p.get("web", ""), str) and
+                    isinstance(p.get("look", {}), dict) and all(isinstance(v, str) for v in p.get("look", {}).values()) and
+                    all(isinstance(v, list) and all(isinstance(w, str) for w in v) for v in (p.get("private", []), p.get("blocks", []))))
+        if isinstance(d, dict) and all(os.path.isabs(f) and "\x00" not in f and valid(p) for f, p in d.items()):
+            return d
+    except FileNotFoundError:
+        if not os.path.islink(PROJECTS):
+            return {}
+    except (OSError, ValueError, RecursionError):
+        pass
+    if display:                                            # a page can draw without the project's look
         return {}
+    raise ProjectError(f"Can't read project settings: {PROJECTS}")
 
 def private(folder):
     """The names you marked as private for the project this folder is in. What mentions one is not for another AI."""
-    at = os.path.realpath(folder) + "/"
-    return [w for f, v in projects().items() if at.startswith(os.path.realpath(f) + "/") for w in v.get("private", []) if w]
+    at = os.path.join(os.path.realpath(folder), "")
+    return [w for f, v in projects().items() if at.startswith(os.path.join(os.path.realpath(f), "")) for w in v.get("private", []) if w]
 
-def save_project(folder, **new):
+def mentions(text, words):
+    """Is one of these private words in it? é has two spellings; they count as the same."""
+    text = unicodedata.normalize("NFC", text)
+    return any(unicodedata.normalize("NFC", w) in text for w in words)
+
+def project_label(folder, private, name=None):
+    """The path or display name an AI may see. A shortened name can still identify a private folder."""
+    name = folder if name is None else name
+    return "this project" if mentions(f"{folder}/", private) or mentions(name, private) else name
+
+def save_project(folder, look_part=None, **new):
     """Change what is kept for a project; None forgets it."""
-    all_ = projects()
-    p = {k: v for k, v in {**all_.get(folder, {}), **new}.items() if v is not None}
-    all_[folder] = p
-    if not p:
-        del all_[folder]
-    write(PROJECTS, json.dumps(all_, indent=1) + "\n")
-    os.makedirs(os.path.dirname(ACTIVE), exist_ok=True)     # the shell reads only these names
-    write(os.path.dirname(ACTIVE) + "/project-looks", "".join(f + "\n" for f, v in all_.items() if v.get("look")))
+    with open(PROJECTS + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        all_ = projects()
+        p = all_.get(folder, {})
+        if look_part:
+            if not p.get("look"):
+                raise ProjectError("This project no longer has its own look")
+            new["look"] = {**p["look"], **look_part}
+        p = {k: v for k, v in {**p, **new}.items() if v is not None}
+        if p:
+            all_[folder] = p
+        else:
+            all_.pop(folder, None)
+        with open(os.open(PROJECTS + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(all_, f, indent=1)
+            f.write("\n")
+        os.replace(PROJECTS + ".new", PROJECTS)
+        os.makedirs(os.path.dirname(ACTIVE), exist_ok=True)     # the shell reads only these names
+        write(os.path.dirname(ACTIVE) + "/project-looks", "".join(f + "\n" for f, v in all_.items() if v.get("look")))
 
-def active():
+def active_look(display=False):
     try:
-        folder = open(ACTIVE).read().strip()
+        with open(ACTIVE) as f:
+            folder = f.read().strip()
     except OSError:
-        return ""
-    return folder if projects().get(folder, {}).get("look") else ""
+        folder = ""
+    look = projects(display).get(folder, {}).get("look") if folder else None
+    return (folder, look) if look else ("", {})
 
 def effective(s):
     """The settings, with the look of the project you are in."""
-    folder = active()
-    return {**s, **{k: "-" for k in ("pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "widget-effect", "widget-border", "widget-letters", "widget-colour") if folder}, **projects()[folder]["look"]} if folder else s
+    folder, look = active_look(display=True)
+    return {**s, **{k: "-" for k in ("pin", "pictures", "textbox", "textbox-effect", "glow", "pictures-before", "widget-effect", "widget-border", "widget-letters", "widget-colour")}, **look} if folder else s
 
 def glow_of(s):
     """How strong the text box's effect is, in percent. Anything that isn't a number counts as never set."""
@@ -361,7 +394,6 @@ def apply(save):
         os.unlink(p)
     a = [int(L["accent"][i:i + 2], 16) for i in (0, 2, 4)]
     write(DIR + "accent", " ".join(map(str, a)) + "\n")
-    demo = lambda *c: recolor("\x1b[" + ";".join(map(str, c)) + "m")
     if s.get("look") != look:
         save("look", look)
     write(DIR + "colours.zsh", "# Written by leet theme: the colours of the list in a new terminal.\n" + "".join(

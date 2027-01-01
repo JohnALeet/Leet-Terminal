@@ -20,7 +20,7 @@ class Page:
     def __init__(self, ask, session, leet):
         self.ask, self.session, self.leet = ask, session, leet
         self.at, self.panes, self.base, self.lit = 0, [], {}, None      # when we looked; the blocks; where the page is in each; the button that is lit
-        self.sizes, self.settling, self.asked = {}, {}, {}
+        self.sizes, self.settling, self.asked, self.changes = {}, {}, {}, []
         try:
             with open(HOME + "/.local/bin/tools") as f:
                 self.tools = dict(re.findall(r'^row (\S+)\s+"(.*)"', f.read(), re.M))
@@ -112,8 +112,7 @@ class Page:
                 continue
             self.ask("send-keys", "-t", p, "-X", "cancel")      # scrolled back: down to the prompt again
             if re.match(r"leet (recent (hide|pin)|recover off) ", command):
-                self.leet(tty_, *shlex.split(command)[1:], wait=True)
-                self.ask("send-keys", "-t", p, "-l", AGAIN)
+                self.changes.append((p, self.leet(tty_, *shlex.split(command)[1:])))
             elif BESIDE.match(command):
                 self.leet(tty_, *shlex.split(command)[1:])
             else:
@@ -154,6 +153,10 @@ class Page:
 
     def refit(self):
         """The page is drawn for another size than its block has now: draw it again, or its lines wrap and no click fits."""
+        for p, job in self.changes[:]:                    # redraw a live page after pin or hide finishes
+            if job.poll() is not None:
+                self.changes.remove((p, job))
+                self.sizes[p] = ""
         for l in self.ask("list-panes", "-s", "-t", self.session, "-F", "#{pane_id} #{pane_width}x#{pane_height} #{pane_current_command}").splitlines():
             p, size, running = l.split(" ", 2)
             if running == "bash" and os.path.exists(LIST + p[1:] + ".live"):

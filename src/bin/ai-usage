@@ -144,7 +144,7 @@ def meter(p, width):
     n = min(width, int(full))
     part = "▏▎▍▌▋▊▉"[int((full - n) * 8) - 1] if n < width and int((full - n) * 8) else ""
     c = colour(p)
-    return f"\x1b[48;2;52;60;54m" + rgb(c, "█" * n + part) + " " * (width - n - len(part)) + "\x1b[49m"
+    return "\x1b[48;2;52;60;54m" + rgb(c, "█" * n + part) + " " * (width - n - len(part)) + "\x1b[49m"
 
 def clock(t):
     s = time.strftime("%-I:%M %p", time.localtime(t))

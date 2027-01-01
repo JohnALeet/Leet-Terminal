@@ -478,17 +478,23 @@ def arrow(o):
 
 def settings(o):
     L = o["leet"]
-    import themes, widgets
+    import base, themes, widgets
+    try:
+        themes.projects()
+    except themes.ProjectError as e:
+        yield BAD, str(e), "Restore this file before sharing project text with an AI"
     onoff, last, bad, crash = {"on", "off"}, {}, 0, []
     allowed = {**{k: onoff for k in L.SWITCHES}, "start": onoff, "fast": onoff | {"battery", "never"}, "fast-auto": {"off", "battery", "never"}, "fast-ask": onoff, "saver": onoff, "motion": onoff, "tabs": onoff, "tab-buttons": onoff, "context-ai": onoff, "quick-shell": onoff, "fast-now": onoff, "menu": {"simple", "full"},
                "theme": set(themes.MODES), "theme-mode": {"dark", "light", "auto"}, "textbox": set(L.BOXES + L.TONES), "box-theme": {"auto", *themes.BOXES}, "box-shape": {"auto", *themes.SHAPES}, "textbox-effect": set(L.all_effects(True)), "look": set(themes.LOOKS), "helper-speed": {"normal", "slow"},
                **{key: set(names) | {"auto", "surprise"} | (set(widgets.FILLS) | {"none"} if what == "effect" else set()) for what, (key, names) in widgets.WHAT.items()}}
     number = {"recent-count": (5, 10), "wallpaper-every": (1, 10080), "glow": (0, 130)}
-    for l in read(G + "leet-settings").split("\n"):
-        if not l.strip() or l[0] == "#":
-            continue
-        k, _, v = l.partition(" ")
-        v, why = v.strip(), ""
+    try:
+        pairs = base.setting_pairs()
+    except (OSError, ValueError) as e:
+        yield BAD, f"Could not read {base.SETTINGS}: {e}", "Check the file before changing settings"
+        return
+    for k, v in pairs:
+        why = ""
         if k in last:
             why = "is there twice"
         last[k] = v
@@ -511,10 +517,8 @@ def settings(o):
             bad += 1
             yield WARN, f"Your setting “{k}” {why}", "Choose it again on the settings page: leet settings"
     if crash and o["fix"]:
-        kept = [l for l in read(G + "leet-settings").split("\n") if tuple(x.strip() for x in l.partition(" ")[::2]) not in crash]
-        with open(G + "leet-settings.new", "w", encoding="utf-8") as f:
-            f.write("\n".join(kept))
-        os.replace(G + "leet-settings.new", os.path.realpath(G + "leet-settings"))
+        with base.edit_settings(drop=crash):               # only the bad values that are still there
+            pass
         yield OK, "Taken out, so they are as at first again: " + few(f"{k} {v}".strip() for k, v in crash), ""
     else:
         for k, v in crash:
@@ -596,7 +600,7 @@ def ais(o):
         got = list(pool.map(lambda h: (h[1], *run(h[0], "--version", wait=12, env={**os.environ, "PATH": path})), have))
     for n, code, said in got:
         if code:
-            yield WARN, f"{n} is installed but doesn't start: {(said.split(chr(10)) or [''])[-1][:120]}", f"Start it once by hand, or install it again"
+            yield WARN, f"{n} is installed but doesn't start: {(said.split(chr(10)) or [''])[-1][:120]}", "Start it once by hand, or install it again"
     good = [n for n, code, _ in got if not code]
     if good:
         yield OK, "These AIs start: " + ", ".join(good), ""

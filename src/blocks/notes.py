@@ -16,11 +16,12 @@
 NOTE is a title, or part of one, or Section/Title. TEXT can also come from a pipe.
 TIME is never, "1 day", "2 weeks", "1 month", "1 year", or a date such as 2027-02-01.
 """
-import calendar, datetime, fcntl, hashlib, json, os, re, shutil, signal, subprocess, sys, textwrap, time, unicodedata
-from ui import PHONE as KEYS_BELOW, UI, width, wide, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, RED, BLUE, TILE, TILE_ON, PICKED
+import calendar, datetime, fcntl, hashlib, json, os, re, shutil, stat, subprocess, sys, time, unicodedata
+from note_editor import Editor
+from note_markdown import LINE, CHECK, render, styles
+from ui import PHONE as KEYS_BELOW, UI, width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, TILE, TILE_ON, PICKED
 
 SIDE, PAGE, PICK, OVER = "48;2;20;26;22", "48;2;14;18;16", "48;2;36;62;40", "48;2;29;37;31"
-LINE = "38;2;48;60;50"
 COLORS = ["38;2;110;214;88", "38;2;104;176;240", "38;2;236;190;92", "38;2;226;128;168", "38;2;172;142;240", "38;2;86;206;190", "38;2;240;146;96"]
 HOME = os.path.expanduser("~")
 ROOT = os.environ.get("NOTES_DIR", HOME + "/Notes")
@@ -41,17 +42,23 @@ def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8", errors="replace", newline="") as f:
         return f.read()
 
-def write(path, text, mtime=None):
+def write(path, text, mtime=None, before=...):
     full = place(path)
     os.makedirs(os.path.dirname(full), exist_ok=True)
     new = os.path.join(os.path.dirname(full), f".new-{os.getpid()}")
     with open(new, "w", encoding="utf-8", newline="") as f:
         f.write(text)
-    if mtime:
-        os.utime(new, (mtime, mtime))
-    if os.path.exists(full):                               # one that only you may read stays so
-        shutil.copymode(full, new)
-    os.replace(new, full)
+    try:
+        if mtime:
+            os.utime(new, (mtime, mtime))
+        if os.path.exists(full):                           # one that only you may read stays so
+            shutil.copymode(full, new)
+        if before is not ... and current(path) != before:  # changed while the new copy was being prepared
+            return False
+        os.replace(new, full); new = None
+        return True
+    finally:
+        if new: os.remove(new)
 
 def place(path):
     """Where a note is. Never behind a link: those files are no notes."""
@@ -72,13 +79,17 @@ def paths():
     for folder in [""] + sections():
         for n in os.listdir(os.path.join(ROOT, folder)):
             p = f"{folder}/{n}" if folder else n
-            if n.endswith(".md") and safe(p) and os.path.isfile(os.path.join(ROOT, p)):
-                out.append(p)
+            if n.endswith(".md") and safe(p):
+                try:
+                    if stat.S_ISREG(os.stat(os.path.join(ROOT, p)).st_mode): out.append(p)
+                except FileNotFoundError:                  # a dangling link or a note just removed
+                    pass
     return out
 
 def sections():
     os.makedirs(ROOT, exist_ok=True)
-    return sorted((n for n in os.listdir(ROOT) if n[0] != "." and os.path.isdir(os.path.join(ROOT, n)) and not os.path.islink(os.path.join(ROOT, n))), key=str.lower)      # a link leads to files that are no notes
+    with os.scandir(ROOT) as entries:
+        return sorted((e.name for e in entries if e.name[0] != "." and e.is_dir(follow_symlinks=False)), key=str.lower)
 
 def title(path):
     return os.path.basename(path)[:-3]
@@ -258,90 +269,121 @@ def snapshot():
             pass
     return out
 
+def folder_id():
+    """Its number and when it was made: Linux gives a new folder the number of the one that is gone."""
+    try:
+        st = os.stat(ROOT)
+    except FileNotFoundError:
+        return None
+    born = getattr(st, "st_birthtime", None) or subprocess.run(["stat", "-c", "%W", ROOT], stdout=subprocess.PIPE, text=True).stdout.strip()
+    return [st.st_ino, born]
+
+def check_folder(root):
+    if folder_id() != root: raise ValueError("Notes folder changed during exchange")
+
+def load_state(name, default):
+    try:
+        with open(STATE + "/" + name) as f: return json.load(f)
+    except (FileNotFoundError, ValueError):                # damaged: as if we never met, so every note is kept
+        return default
+
+def save_state(name, data):
+    os.makedirs(STATE, exist_ok=True)
+    file = STATE + "/" + name
+    with open(file + ".new", "w") as f: json.dump(data, f)
+    os.replace(file + ".new", file)
+
+def current(p):
+    try:
+        return read(p)
+    except FileNotFoundError:
+        return None
+
 def hub(get, put):
     """The Air's side: take the other computer's changes, then send back everything."""
     m = json.loads(get())
+    root, resend = folder_id(), m.get("resend")
+    roots = load_state("notes-root.json", {})
+    first = roots.get("first", root)                        # an old peer can only trust the original folder
+    last = roots.get("last", None if resend else root)
+    if root is None or root != last or root != (m.get("hub") if resend else first):
+        if not resend:
+            raise ValueError("Notes folder missing; update the peer before recovering its copy")
+        put(json.dumps({"missing": True}))                  # each peer may hold a different surviving note
+        m = json.loads(get())
+        if root is None:
+            os.makedirs(ROOT, exist_ok=True); root = folder_id()
     ch = m["changes"]
+    if "hub" not in m:                                     # a resend or an old peer: merge notes without trusting deletions
+        ch = {p: [None, t, stamp] for p, (_, t, stamp) in ch.items() if t is not None}
     for p in [p for p, c in ch.items() if c[1] is None and safe(p)]:      # gone, and there again in other capitals: a new name
         q = next((q for q, c in ch.items() if q != p and c[1] is not None and q.lower() == p.lower() and safe(q)), None)
         if q:
             ch[q][0] = ch.pop(p)[0]
             if p in paths() and q not in paths():
                 recase(p, q)
-    now = snapshot()
-    for p, (base, text, mtime) in m["changes"].items():
+    now = snapshot(); check_folder(root)
+    for p, (base, text, mtime) in ch.items():
         if not safe(p):
             continue
-        same = next((q for q in now if q.lower() == p.lower()), p)      # Linux allows both Note and note
-        have = digest(now[same][0]) if same in now else None
-        if have == (digest(text) if text is not None else None):
-            continue
-        if have == base:
-            if text is None:
+        same = p if p in now else next((q for q in now if q.lower() == p.lower()), p)
+        before = now[same][0] if same in now else None
+        if text is None:
+            if before is not None and digest(before) == base and current(same) == before:
                 remove(same, True)
-            else:
-                write(p, text, mtime)
-        elif text is None:                                 # deleted there, changed here: keep it
-            continue
-        elif have is None:                                 # changed there, deleted here: keep it
-            write(p, text, mtime)
-        elif p != DEFAULT:
-            write(free(section(p), f"{title(p)} (from {name_ok(m['name']) or 'another computer'})"), text, mtime)
+        elif current(same) != text:
+            if (before is None or digest(before) == base) and write(same, text, mtime, before):
+                continue
+            if p != DEFAULT:
+                q = free(section(p), f"{title(p)} (from {name_ok(m['name']) or 'another computer'})")
+                if not write(q, text, mtime, None): raise ValueError(f"{q} appeared during exchange")
     tidy()
-    put(json.dumps({"files": snapshot()}))
+    files = snapshot(); check_folder(root)
+    put(json.dumps({"files": files, "missing": False, "root": root}))
+    save_state("notes-root.json", {"first": first, "last": root})
 
 def peer(get, put):
     """The other computer's side."""
-    file = STATE + "/last-exchange.json"
-    try:
-        base = json.load(open(file))
-    except (OSError, ValueError):
+    base = load_state("last-exchange.json", {})
+    root, hub_root = folder_id(), base.pop("hub", None)
+    if base.pop("root", None) != root or root is None or hub_root is None:
         base = {}
-    if not os.path.isdir(ROOT):                            # a lost folder is not a wish to delete everything
-        base = {}
-    mine = snapshot()
+    if root is None:
+        os.makedirs(ROOT, exist_ok=True); root = folder_id()
+    mine = snapshot(); check_folder(root)
     changes = {p: [base.get(p), t, m] for p, (t, m) in mine.items() if base.get(p) != digest(t)}
     changes.update({p: [h, None, 0] for p, h in base.items() if p not in mine})
-    put(json.dumps({"name": here(), "changes": changes}))
-    files, new = json.loads(get())["files"], {}
-    if len(mine) > 1 and not any(p.endswith(".md") for p in files):      # the other side lost its whole folder: keep ours, and send it all next time
-        os.path.exists(file) and os.unlink(file)
-        return
+    name = here()
+    put(json.dumps({"name": name, "changes": changes, "resend": True, "hub": hub_root}))
+    reply = json.loads(get())
+    if reply.get("missing"):
+        put(json.dumps({"name": name, "changes": {p: [None, t, m] for p, (t, m) in mine.items()}}))
+        reply = json.loads(get())
+    check_folder(root)
+    files, new = reply["files"], {}
+    if "missing" not in reply and any(p.endswith(".md") for p in mine) and not any(p.endswith(".md") for p in files):
+        # An older hub can't say whether it lost its folder or the last note was deleted.
+        raise ValueError("Update the Notes hub before removing the last local copy")
     for p in [p for p in mine if p not in files]:          # the same note in other capitals
         q = next((q for q in files if q.lower() == p.lower() and safe(q)), None)
         if q and q not in mine:
-            if p in paths() and q not in paths():
+            before, names = mine.pop(p), paths()
+            if p in names and q not in names and current(p) == before[0]:
                 recase(p, q)
-            mine[q] = mine.pop(p)
-            if p in base:
-                base[q] = base.pop(p)
+                mine[q] = before
     for p, (text, mtime) in files.items():
         if not safe(p):
             continue
-        try:
-            now = read(p)
-        except OSError:
-            now = None
-        if now != (mine[p][0] if p in mine else None):     # written to while we were talking: next time
-            if p in mine and text == mine[p][0]:
-                new[p] = digest(text)
-            elif p in base:
-                new[p] = base[p]
-            continue
-        if now != text:
-            write(p, text, mtime)
+        before = mine[p][0] if p in mine else None
+        if before != text and not write(p, text, mtime, before):
+            continue                                       # next time send the local edit without claiming the hub's version as its base
         new[p] = digest(text)
     for p in mine:
-        if p not in files:
-            try:
-                if read(p) == mine[p][0]:
-                    remove(p, True)
-            except OSError:
-                pass
-    os.makedirs(STATE, exist_ok=True)
-    with open(file + ".new", "w") as f:
-        json.dump(new, f)
-    os.replace(file + ".new", file)
+        if p not in files and "missing" in reply and current(p) == mine[p][0]:
+            remove(p, True)
+    check_folder(root)
+    new.update(root=root, hub=reply.get("root"))
+    save_state("last-exchange.json", new)
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3"]
 THERE = "python3 .local/share/leet-blocks/notes.py "
@@ -370,7 +412,8 @@ def sync(wait=False):
             fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except OSError:
             return {}
-        tidy()
+        if os.path.exists(ROOT):
+            tidy()
         try:                                               # names from ~/.ssh/config, one on each line; notes must be installed there too
             hosts = open(os.path.expanduser("~/.config/ghostty/notes-computers")).read().split()
         except OSError:
@@ -392,248 +435,6 @@ def sync_soon():
         return
     subprocess.Popen([sys.executable, SELF, "sync", "-q"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
-
-# --------------------------------------------------------------- markdown
-
-CHECK = re.compile(r"(\s*[-*+] )\[([ xX])\] ?(.*)")
-
-def spans(text, style=TEXT):
-    """[(words, style)] for bold, italic, code and links."""
-    out, at = [], 0
-    for m in re.finditer(r"`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|(?<!\w)_([^_\s](?:[^_]*[^_\s])?)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\)|https?://[^\s)>]+", text):
-        if m.start() > at:
-            out.append((text[at:m.start()], style))
-        code, b1, b2, gone, i1, i2, label, url = m.groups()
-        if code: out.append((code, f"{AMBER};{TILE}"))
-        elif b1 or b2: out += spans(b1 or b2, "1;" + BOLD)
-        elif gone: out.append((gone, "9;" + DIM))
-        elif i1 or i2: out += spans(i1 or i2, "3;" + style)
-        elif label: out += [(label, "4;" + BLUE), (f" ({url})", DIM)] if label != url else [(url, "4;" + BLUE)]
-        else: out.append((m[0], "4;" + BLUE))
-        at = m.end()
-    return out + ([(text[at:], style)] if at < len(text) else [])
-
-def flow(parts, room, first="", rest="", mark=GREEN):
-    """Wrap styled words to the room there is. Each line is [(words, style)]."""
-    lines, line, used = [], [(first, mark)], width(first)
-    empty = True
-    for text, style in parts:
-        for word in re.findall(r"\s+|[^\s]+", text):
-            while word:
-                if used + width(word) <= room:
-                    if not (empty and word.isspace() and lines):
-                        line.append((word, style)); used += width(word); empty = empty and word.isspace()
-                    word = ""
-                elif word.isspace():
-                    word = ""
-                    lines.append(line); line, used, empty = [(rest, mark)], width(rest), True
-                elif not empty:
-                    lines.append(line); line, used, empty = [(rest, mark)], width(rest), True
-                else:                                      # longer than a whole line
-                    k = 1
-                    while k < len(word) and used + width(word[:k + 1]) <= room:
-                        k += 1
-                    line.append((word[:k], style)); word = word[k:]
-                    lines.append(line); line, used, empty = [(rest, mark)], width(rest), True
-    return lines + [line]
-
-def render(body, room):
-    """[(line, number of the source line if it is a checkbox, number of the source line)]"""
-    out, code, src = [], False, []
-    for n, l in enumerate(body.split("\n")):
-        src += [n - 1] * (len(out) - len(src))
-        l = l.replace("\t", "    ").rstrip()
-        if re.match(r"\s*(```|~~~)", l):
-            code = not code
-            continue
-        if code:
-            out += [([("  ", ""), (part + " " * max(0, room - 2 - width(part)), f"{AMBER};{TILE}")], None)
-                    for part in [l[i:i + max(1, room - 2)] for i in range(0, len(l) or 1, max(1, room - 2))]]
-            continue
-        h, c = re.match(r"(#{1,6})\s+(.*)", l), CHECK.match(l)
-        b, q = re.match(r"(\s*)([-*+]|\d+[.)])\s+(.*)", l), re.match(r"\s*>\s?(.*)", l)
-        if h:
-            if out and any(s.strip() for s, _ in out[-1][0]):
-                out.append(([], None))
-            out += [(x, None) for x in flow(spans(h[2], "1;" + (GREEN if len(h[1]) < 3 else BOLD)), room)]
-        elif re.match(r"\s*([-*_])\s*(\1\s*){2,}$", l):
-            out.append(([("─" * room, LINE)], None))
-        elif c:
-            pad, on = " " * min(8, len(c[1]) - 2), c[2] != " "
-            parts = spans(c[3], "9;" + DIM if on else TEXT)
-            for x in flow(parts, room, pad + ("■ " if on else "□ "), pad + "  ", DIM if on else GREEN):
-                out.append((x, n))
-        elif b:
-            pad = " " * min(12, len(b[1])) + ("• " if b[2] in "-*+" else b[2] + " ")
-            out += [(x, None) for x in flow(spans(b[3]), room, pad, " " * width(pad))]
-        elif q:
-            out += [(x, None) for x in flow(spans(q[1], "3;" + TEXT), room, "▌ ", "▌ ")]
-        else:
-            out += [(x, None) for x in flow(spans(l), room)]
-    src += [body.count("\n")] * (len(out) - len(src))
-    return [(l, box, n) for (l, box), n in zip(out, src)]
-
-def styles(l):
-    """The style of each letter of a line while it is being written: marks are dim, words look finished."""
-    h, c = re.match(r"#{1,6} ", l), CHECK.match(l)
-    out = ["1;" + (GREEN if h and h.end() < 4 else BOLD) if h else "9;" + DIM if c and c[2] != " " else TEXT] * len(l)
-    m = h or re.match(r"\s*([-*+] \[[ xX]\]|[-*+]|\d+[.)]|>)(?= |$)", l)
-    if m:
-        out[:m.end()] = [DIM if h or c and c[2] != " " else GREEN] * m.end()
-    for m in re.finditer(r"`[^`]+`|\*\*.+?\*\*|https?://[^\s)>]+", l):
-        a, b = m.span()
-        k = 2 if m[0][0] == "*" else 1 if m[0][0] == "`" else 0
-        out[a:b] = [DIM] * k + [AMBER if k == 1 else "1;" + BOLD if k else "4;" + BLUE] * (b - a - 2 * k) + [DIM] * k
-    return out
-
-# ----------------------------------------------------------------- editor
-
-class Editor:
-    """Plain Markdown, wrapped at words, with the cursor where you click."""
-    def __init__(self, text):
-        self.lines, self.r, self.c = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").split("\n"), 0, 0
-        self.r = len(self.lines) - 1
-        self.c = len(self.lines[-1])
-        self.whole = False                                 # everything is selected
-        self.undo, self.redo, self.kind, self.goal, self.top = [], [], None, None, 0
-
-    def text(self):
-        return "\n".join(self.lines)
-
-    def keep(self, kind):
-        """Remember this state for Undo. Typing in one go is one step."""
-        if kind != self.kind or kind == "other":
-            self.undo = self.undo[-199:] + [(self.lines[:], self.r, self.c)]
-        self.kind, self.redo = kind, []
-
-    def back(self, a, b):
-        if a:
-            b.append((self.lines[:], self.r, self.c))
-            self.lines, self.r, self.c = a.pop()
-            self.kind = None
-
-    def insert(self, s, kind="other"):
-        self.keep(kind)
-        l = self.lines[self.r]
-        new = (l[:self.c] + s).split("\n")
-        tail, self.c = l[self.c:], len(new[-1])
-        new[-1] += tail
-        self.lines[self.r:self.r + 1] = new
-        self.r += len(new) - 1
-
-    def cut(self, r, c):
-        """Remove from (r, c) up to the cursor."""
-        self.lines[r:self.r + 1] = [self.lines[r][:c] + self.lines[self.r][self.c:]]
-        self.r, self.c = r, c
-
-    def rows(self, room):
-        """[(line, start, end)] as they appear on the screen."""
-        out = []
-        for r, l in enumerate(self.lines):
-            start, used, space, i = 0, 0, 0, 0
-            while i < len(l):
-                n = wide(l[i])
-                if used + n > room and i > start:
-                    end = space if space > start else i
-                    out.append((r, start, end))
-                    start = i = end
-                    used = 0
-                    continue
-                used += n
-                i += 1
-                if l[i - 1] == " ":
-                    space = i
-            out.append((r, start, len(l)))
-        return out
-
-    def where(self, rows):
-        return max(i for i, (r, a, _) in enumerate(rows) if r == self.r and a <= self.c)
-
-    def column(self, r, a, b, x):
-        """The place in the text at x cells from the left of a row."""
-        l, c = self.lines[r], a
-        while c < b and x >= wide(l[c]):
-            x -= wide(l[c])
-            c += 1
-        return c - (c == b and b < len(l) and c > a)
-
-    def key(self, k, room, high):
-        l, rows = self.lines[self.r], self.rows(room)
-        i = self.where(rows)
-        if k not in ("up", "down", "pageup", "pagedown"):
-            self.goal = None
-        if k == "enter":
-            m = re.match(r"(\s*)(?:([-*+] )(\[[ xX]\] )?|(\d+)([.)] ))", l)
-            if m and self.c == len(l) and not l[m.end():].strip():   # an empty item ends the list
-                self.keep("other")
-                self.lines[self.r], self.c = "", 0
-            else:
-                more = m and self.c >= m.end() and m[1] + ((m[2] + ("[ ] " if m[3] else "")) if m[2] else f"{int(m[4]) + 1}{m[5]}") or ""
-                self.insert("\n" + more)
-        elif k == "tab":
-            self.keep("other")
-            self.lines[self.r], self.c = "  " + l, self.c + 2
-        elif k == "backtab":
-            n = min(2, len(l) - len(l.lstrip(" ")))
-            self.keep("other")
-            self.lines[self.r], self.c = l[n:], max(0, self.c - n)
-        elif k == "backspace" and (self.c or self.r):
-            self.keep("erase")
-            self.cut(*((self.r, self.c - 1) if self.c else (self.r - 1, len(self.lines[self.r - 1]))))
-        elif k in ("wordback", "ctrl-w") and self.c:
-            self.keep("other")
-            self.cut(self.r, len(re.sub(r"\S+\s*$|\s+$", "", l[:self.c])))
-        elif k == "ctrl-u" and self.c:
-            self.keep("other")
-            self.cut(self.r, 0)
-        elif k == "delete" and (self.c < len(l) or self.r + 1 < len(self.lines)):
-            self.keep("erase")
-            c, r = self.c, self.r
-            self.r, self.c = (r, c + 1) if c < len(l) else (r + 1, 0)
-            self.cut(r, c)
-        elif k == "ctrl-z":
-            self.back(self.undo, self.redo)
-        elif k == "ctrl-y":
-            self.back(self.redo, self.undo)
-        elif k == "left" and (self.c or self.r):
-            self.r, self.c = (self.r, self.c - 1) if self.c else (self.r - 1, len(self.lines[self.r - 1]))
-        elif k == "right" and (self.c < len(l) or self.r + 1 < len(self.lines)):
-            self.r, self.c = (self.r, self.c + 1) if self.c < len(l) else (self.r + 1, 0)
-        elif k == "wordleft":
-            self.c = len(re.sub(r"\S+\s*$|\s+$", "", l[:self.c]))
-        elif k == "wordright":
-            self.c += re.match(r"\s*\S*", l[self.c:]).end()
-        elif k in ("home", "ctrl-a"):
-            self.c = rows[i][1]
-        elif k in ("end", "ctrl-e"):
-            self.c = self.column(*rows[i], 10 ** 6)
-        elif k in ("up", "down", "pageup", "pagedown"):
-            if self.goal is None:
-                self.goal = width(l[rows[i][1]:self.c])
-            j = max(0, min(len(rows) - 1, i + {"up": -1, "down": 1, "pageup": -high, "pagedown": high}[k]))
-            self.r, self.c = rows[j][0], self.column(*rows[j], self.goal)
-        if k not in ("backspace", "delete"):
-            self.kind = None
-
-    def mark(self, start):
-        """Turn the current line into a heading, a list item or a checkbox, or back."""
-        self.keep("other")
-        l = self.lines[self.r]
-        old = re.match(r"\s*(#{1,6} |[-*+] \[[ xX]\] |[-*+] )?", l)[0]
-        new = "" if old == start else start
-        self.lines[self.r] = new + l[len(old):]
-        self.c = max(len(new), self.c + len(new) - len(old))
-
-    def bold(self):
-        """The word at the cursor in bold; between words, a place to type bold words."""
-        self.keep("other")
-        l = self.lines[self.r]
-        w = next((m for m in re.finditer(r"[^\s*]+", l) if m.start() <= self.c <= m.end()), None)
-        a, b = w.span() if w else (self.c, self.c)
-        if w and l[:a].endswith("**") and l[b:].startswith("**"):
-            self.lines[self.r], self.c = l[:a - 2] + l[a:b] + l[b + 2:], self.c - 2
-        else:
-            self.lines[self.r], self.c = l[:a] + "**" + l[a:b] + "**" + l[b:], self.c + 2
 
 # ----------------------------------------------------------------- screen
 

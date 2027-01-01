@@ -34,6 +34,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Every command, inside Claude too: type `/leet`, and more letters to narrow it. `/leet-today` runs `leet today` | `/leet` |
 | Explain the command that just failed | `why`, or `Cmd Shift E` |
 | Pass a chat to another AI | `leet handover` |
+| If Leet can’t read the project privacy settings, it keeps the file and sends no project text for briefs, handovers, summaries or suggested replies | `leet check` shows which file to restore |
 | Claude's session, week and context use, when you would reach a limit, and when the battery will be empty | Under each Claude prompt, or `leet usage` |
 | Claude Code: cards that explain prompts, files and commands | Point at one |
 | Claude Code: Stop, Steer, Go on, Edit and Delete | Under your last prompt |
@@ -42,7 +43,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 
 | Feature | How |
 | --- | --- |
-| Show or hide the tool bar | `Cmd B` |
+| Show or hide the tool bar (other blocks named `widgets` stay open) | `Cmd B` |
 | Blocks: AI, files, web, notes, git, computers, system info, processes, usage, terminal, settings | Click a button |
 | Web pages inside the terminal (Chrome, Brave, Edge or Chromium) | `leet web ADDRESS` |
 | Move the buttons, or put them on other pages | Drag them |
@@ -69,7 +70,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | --- | --- |
 | Markdown notes with sections, checkboxes and search, saved as you type | `Cmd J` |
 | A note that deletes itself later | **Delete after**, in the note |
-| The same notes on your other computers | List them in `~/.config/ghostty/notes-computers` |
+| The same notes on your other computers | List them in `~/.config/ghostty/notes-computers`. With both ends updated, sync restores a missing main Notes folder from a peer but leaves a note deleted on purpose. |
 
 **Looks**
 
@@ -87,6 +88,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 
 | Feature | How |
 | --- | --- |
+| Show the installed release | `leet --version` |
 | Test every button, key, page and computer. After an update of tmux or Claude it also says which layer broke | `leet check` |
 | Every command, with what it does; type on to narrow the list. Works with more words too: `/box lamplight` | `/` at the prompt |
 | Show 5 to 10 projects in a new terminal; 9 at first | `leet recent 9` |
@@ -96,8 +98,8 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Change the shortcut keys (Mac) | Edit `~/.config/ghostty/leet-keys` |
 | On a phone: the menu says so when the computer it needs is asleep | Open Termux |
 | Shorter lists of tools and settings | `leet menu simple` |
-| If an extra around an AI fails, it is left out and your keys go on. The name on the tab then starts with ⚠, also when undo could not remember your files | By itself; `leet check` says what and why |
-| Simple mode: an AI you start runs by itself, with nothing between you and it. Claude still has undo, alerts and recovery, as it tells Leet itself when you send a prompt. Not there: `Cmd A` for only your words, unsent words back, and dropping files on another computer | `leet toggle simple` |
+| Your keys go on if an extra fails. The tab name starts with ⚠ when an extra is turned off or undo could not copy your files | By itself; `leet check` says what and why |
+| Simple mode: skips the key relay. Linux and Windows still use `leet-shell` and tmux. Claude still has undo, alerts and recovery, as it tells Leet itself when you send a prompt. Not there: `Cmd A` for only your words, unsent words back, and dropping files on another computer | `leet toggle simple` |
 | Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
 
 ## Keys on Linux and Windows
@@ -114,7 +116,7 @@ They work in every terminal, and can't be changed in a file yet. `Alt /` lists t
 | `Alt R`, `Ctrl Alt Y`, `Ctrl Alt R` | Reload, job queue, reading mode |
 | `Ctrl Alt ]`, `Ctrl Alt Q`, `Ctrl Alt K` | Next wallpaper, keep this one, next kind |
 
-An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; if one of its extras fails, that extra is left out and your keys go on. Unsent words come back, changes can be undone, and you hear when it needs you. Local Claude reports prompts through its hooks in both modes. Until those hooks run, the helper reads the text box instead. Simple mode has no fallback; `leet check` reports missing hooks. `NO_WRAP=1 claude` starts it without.
+An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; its extras share one second per batch of keys. If time runs out, your keys go on. `leet check` records the stall. A second stall in the same extra within ten minutes turns it off for the chat. An exception turns it off at once. Loading at startup has a longer limit. Before sending a prompt, undo can take another two seconds to copy the files. Unsent words come back, changes can be undone, and you hear when it needs you. Local Claude reports prompts through its hooks in both modes. Until those hooks run, the helper reads the text box instead. Simple mode has no fallback; `leet check` reports missing hooks. `NO_WRAP=1 claude` starts it without.
 
 On a Mac, the shortcuts, the wallpaper and the buttons on the windows are three small programs. If the wallpaper or the buttons fail, they start again by themselves, and your shortcuts go on.
 

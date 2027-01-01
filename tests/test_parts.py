@@ -17,7 +17,7 @@ def names(tree):
             got |= {(a.asname or a.name).split(".")[0] for a in n.names}
     return got
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(common.SRC)
 FILES = {f[:-3]: os.path.join(probe.BLOCKS, f) for f in os.listdir(probe.BLOCKS) if f.endswith(".py")}
 def read(p):
     with open(p, encoding="utf-8") as f:
@@ -27,6 +27,12 @@ TEXTS = {m: read(p) for m, p in {**FILES, "leet": ROOT + "/src/bin/leet"}.items(
 TREES = {m: ast.parse(s) for m, s in TEXTS.items()}
 
 class Parts(unittest.TestCase):
+    def test_runner_counts_skips(self):
+        with probe.Home() as h:
+            os.symlink(ROOT + "/tests/run.py", h.at + "/run.py")
+            h.put("test_sample.py", "import unittest\nclass Sample(unittest.TestCase):\n def test_ok(self): pass\n def test_skip(self):\n  for n in range(2):\n   with self.subTest(n=n): self.skipTest('not here')\n")
+            said = subprocess.check_output([probe.PY, "run.py"], cwd=h.at, env=h.env)
+            self.assertIn(b"1 of 2 passed, 1 skipped", said)
     def test_borrowed_names_are_there(self):
         """Also those that are only asked for when you click something."""
         has, bad = {m: names(t) for m, t in TREES.items()}, []
@@ -64,6 +70,31 @@ class Parts(unittest.TestCase):
                 walk(k, path + (m,))
         for m in needs:
             walk(m, ())
+    def in_blocks(self, code):
+        with probe.Home() as h:
+            return subprocess.check_output([probe.PY, "-c", code], cwd=probe.BLOCKS, env=h.env)
+    def test_lazy_agents_page(self):
+        said = self.in_blocks("import agents, sys; print('agents_page' in sys.modules); agents.agents = lambda: []; p = agents.page()(None); print(type(p).__module__, p.lines(60)[0][0][0][0])")
+        self.assertEqual(said, b"False\nagents_page No AI is running here now.\n")
+    def test_session_readers_without_page(self):
+        said = self.in_blocks("""import ais, sys
+print(ais.talk("Claude", "absent"), "recent" in sys.modules)
+import recent_sessions as r
+r.read_sessions = lambda n: [n]
+r.sessions(3).clear(); r.read_sessions = lambda n: []
+print(r.sessions(3), r.sessions(4), "recent" in sys.modules)""")
+        self.assertEqual(said, b"[] False\n[3] [] False\n")
+    def test_project_readers_without_recent_page(self):
+        said = self.in_blocks("""import os, sys, projects, brief, finish, handover, today
+p = os.path.expanduser('~/Projects/shop'); os.makedirs(p)
+with open(p + '/README.md', 'w') as f: f.write('This project sells books and maps.')
+row = (0, 'Kiro', 'Bookshop', p, [], 'kiro-cli')
+print(projects.projects()[0][1] == p, finish.place(p) == (p, p), brief.of(row)['what'])
+print('recent' in sys.modules)
+import recent, recent_sessions
+recent_sessions.KNOWN[150] = [row]
+print('Bookshop' in recent.draw(100, 20, [])[0])""")
+        self.assertEqual(said, b"True True This project sells books and maps.\nFalse\nTrue\n")
     def test_every_page_is_there(self):
         with probe.Home() as h:
             code = f"import sys; sys.path.insert(0, {probe.BLOCKS!r}); import blocks; print(all(callable(blocks.page(n)) for n in blocks.PAGES), len(blocks.PAGES))"

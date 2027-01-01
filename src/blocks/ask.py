@@ -1,5 +1,6 @@
 """One short question to whichever AI is on this computer. The choice is in settings (Helper AI)."""
-import os, re, shutil, subprocess, sys
+import os, re, shutil, subprocess
+import base
 
 HELPERS = [("claude", "Claude", ["claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"], True),
            ("gemini", "Gemini", ["gemini", "-p"], False),
@@ -13,8 +14,7 @@ def have():
 def helper(prefer=""):
     """The AI you chose, or the one you are working with, or the first there is."""
     try:
-        s = re.search(r"(?m)^helper (\S+)", open(os.path.expanduser("~/.config/ghostty/leet-settings")).read())
-        chosen = s[1] if s else ""
+        chosen = base.settings().get("helper", "")
     except OSError:
         chosen = ""
     all_ = have()

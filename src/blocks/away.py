@@ -13,10 +13,11 @@ SHOWS = {"git": "projects", "queue": "jobs"}               # every other page is
 def give():
     """Names and times only, nothing of what was said."""
     os.environ["PATH"] += ":" + ":".join((HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"))      # over ssh it is short
-    import jobs, projects, recent
+    import jobs, projects
+    from recent_sessions import sessions
     name = os.path.basename
     d = jobs.read()
-    return dict(chats=[(t, title, f"{ai} · {name(folder)}") for t, ai, title, folder, *_ in recent.sessions(30)],
+    return dict(chats=[(t, title, f"{ai} · {name(folder)}") for t, ai, title, folder, *_ in sessions(30)],
                 projects=[(t, name(p), "") for t, p in projects.projects()[:30]],
                 jobs=[(i.get("ended") or i["made"], " ".join(i["text"].split())[:200], f"{jobs.says(i, d)} · {name(i['folder'])}") for i in d["items"]])
 

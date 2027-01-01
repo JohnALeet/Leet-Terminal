@@ -8,7 +8,7 @@
 
 Nothing runs until you turn it on for a project. The tests are the project's own programs, and an AI may have
 changed them: turn it on only where you let the AI run things anyway. It stops after 10 minutes and rests in fast mode."""
-import contextlib, fcntl, functools, hashlib, json, os, re, shlex, signal, subprocess, sys, time
+import contextlib, fcntl, functools, hashlib, json, os, re, signal, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 CHOSEN = HOME + "/.config/ghostty/finish-checks.json"      # {project: the command you agreed to}
@@ -33,9 +33,9 @@ def write(p, d):
 @functools.lru_cache(None)
 def place(folder):
     """(the folder to test in, the project it counts as): a second copy of a project uses the first one's choice."""
-    import recent, snap
+    import projects, snap
     top = snap.root(folder)
-    return (top, recent.home_of(top)) if top else (None, None)
+    return (top, projects.home_of(top)) if top else (None, None)
 
 def suggest(top):
     """The test command this project seems to have, or ""."""
@@ -149,8 +149,8 @@ def run(folder, show=False):
 
 def after(folder):
     """An AI has finished here: test, if you turned it on and something is different from the last test."""
-    import recent, snap
-    if recent.settings().get("fast-now") == "on":
+    import base, snap
+    if base.settings().get("fast-now") == "on":
         return
     top, project = place(folder)
     if not top or not chosen(project):

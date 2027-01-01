@@ -6,7 +6,7 @@ AIS = [("claude", "Claude", "Anthropic", "claude"), ("kiro-cli", "Kiro", "Amazon
 
 def talk(ai, id_):
     """Everything said in a chat: [(you?, words)]"""
-    import recent
+    from recent_sessions import words
     said = []
     if ai == "Claude":
         paths, pick = glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"), lambda d: (d.get("type"), (d.get("message") or {}).get("content")) if not d.get("isMeta") and not d.get("isSidechain") else (None, None)
@@ -19,7 +19,7 @@ def talk(ai, id_):
             except (OSError, ValueError):
                 continue
             if d.get("sessionId") == id_:
-                return [(m.get("type") == "user", recent.words(m.get("content"))) for m in d.get("messages", []) if m.get("type") in ("user", "gemini") and recent.words(m.get("content"))]
+                return [(m.get("type") == "user", words(m.get("content"))) for m in d.get("messages", []) if m.get("type") in ("user", "gemini") and words(m.get("content"))]
         return []
     elif ai == "Codex":
         paths, pick = glob.glob(f"{HOME}/.codex/sessions/**/*{glob.escape(id_)}.jsonl", recursive=True), lambda d: (d["payload"].get("role"), [{"type": "text", "text": p.get("text", "")} for p in d["payload"].get("content") or [] if isinstance(p, dict)]) if d.get("type") == "response_item" and d["payload"].get("type") == "message" else (None, None)
@@ -30,7 +30,7 @@ def talk(ai, id_):
             who, content = pick(json.loads(l))
         except (ValueError, AttributeError, KeyError, TypeError):
             continue
-        text = recent.words(content) if who in ("user", "assistant") else ""
+        text = words(content) if who in ("user", "assistant") else ""
         if text and not text.startswith("<"):
             said.append((who == "user", text))
     return said

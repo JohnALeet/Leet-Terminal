@@ -2,15 +2,15 @@
 signs, the theme's colours, the bar's width, and the blocks you locked in place. leet-shell asks them, and does without any that fails.
 None of them may stand between you and tmux: they answer, leet-shell passes on. What tmux can do itself is in tmux.conf."""
 import os, re, shlex, subprocess
-import clicks, startpage, textbox
+import base, clicks, startpage, textbox
 
 HOME = os.path.expanduser("~")
 CONF = HOME + "/.config/ghostty/"
 
-def leet(tty_, *what, wait=False):
+def leet(tty_, *what):
     """Run leet for the block that has this terminal."""
-    (subprocess.run if wait else subprocess.Popen)([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": tty_},
-                                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": tty_},
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 class Extras:
     """keys: what each makes of what you type. drawing: of what tmux draws. often: once a second, and after a new size. last: said when it all ends."""
@@ -21,20 +21,24 @@ class Extras:
         self.keys = {"dropped files": dropped, "clicks": clicks.Clicks(ask, session, leet, page).keys, "select all": textbox.InTmux(ask, session, out).keys}
         self.drawing = {"signs": Signs().drawn} if os.environ.get("WT_SESSION") else {}
         self.drawing["pointer"] = lambda d: d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b"")      # tmux doesn't ask where the pointer is, but the lights need it
-        self.often = {"the bar's width": self.keep_bar, "colours": self.colours, "start page": page.refit}
+        self.often = {"wallpaper": self.wallpaper, "the bar's width": self.keep_bar, "colours": self.colours, "start page": page.refit}
         try:
-            if re.search(r"(?m)^place-.* locked$", open(CONF + "leet-settings").read()):
+            if any(k.startswith("place-") and v.endswith(" locked") for k, v in base.settings().items()):
                 self.often = {"locked blocks": self.locked, **self.often}
-        except OSError:
+        except (OSError, UnicodeError):
             pass
         self.last = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\" * self.plain
         out(b"\x1b[?1003h\x1b[?1006h" + b"\x1b[?1036h" * bool(os.environ.get("XTERM_VERSION")))      # xterm: Alt B as Esc b, not as a letter with an accent
+
+    def wallpaper(self):
+        del self.often["wallpaper"]
+        leet("", "background")
 
     def locked(self):
         """The blocks you locked in place, once, as soon as there is a block. New tabs get them from tmux.conf."""
         tty_ = self.ask("display-message", "-p", "-t", self.session, "#{pane_tty}").strip()
         if tty_:
-            self.often = {k: f for k, f in self.often.items() if k != "locked blocks"}
+            del self.often["locked blocks"]
             leet(tty_, "_start")
 
     def keep_bar(self):

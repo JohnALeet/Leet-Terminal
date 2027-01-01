@@ -4,6 +4,7 @@ if [[ $- == *i* ]] && [ -t 0 ] && [ -t 1 ] && [ -z "$BASH_EXECUTION_STRING$TMUX$
   ~/.local/bin/leet-shell && exit                          # if it cannot start, you get this shell
 fi
 if [[ $- == *i* ]] && [ -t 1 ] && [ -z "$BASH_EXECUTION_STRING" ] && [ "$TERM" != dumb ] && [ "$_TOOLS_SHOWN" != "$(tty)" ]; then
+  ( python3 ~/.local/share/leet-blocks/jobs.py _wake </dev/null >/dev/null 2>&1 & )
   export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools
 fi
 if [[ $- == *i* && -n $TMUX && -n $TMUX_PANE ]]; then       # the list is drawn again when the block changes size, until you run something

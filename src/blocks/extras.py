@@ -5,6 +5,7 @@ from relay import END, PASTE, unfinished
 
 HOME = os.path.expanduser("~")
 ALL = (b"\x1b[9005~", b"\x1b[97;9u")                       # Cmd A
+SELECT_ALL = re.compile(b"|".join(re.escape(k) for k in ALL))
 
 def quote(p):
     return re.sub(r"([^\w@%+=:,./~\-\u0080-\U0010ffff])", r"\\\1", p)
@@ -137,12 +138,9 @@ class Extras:
 
     def typed_words(self):
         """The words in the text box."""
-        try:
-            s = self.follow()
-            found = textbox.found_box(s.rows, s.y, self.core.h)
-            return textbox.joined(found, self.core.w) if found else ""
-        except Exception:                                  # never in the way of the Return itself
-            return ""
+        s = self.follow()
+        found = textbox.found_box(s.rows, s.y, self.core.h)
+        return textbox.joined(found, self.core.w) if found else ""
 
     def region(self, above):
         if above != self.above:
@@ -182,19 +180,16 @@ class Extras:
         (a, b, words), self.part = self.part, None
         delete = d in (b"\x7f", b"\x08", b"\x1b[3~", b"\x1b[127u")
         if not delete and not (d[0] >= 32 and d[0] != 127 or d.startswith(b"\x1b[200~")):
-            return d
+            return b"", d
         found, s = self.box()
         if textbox.joined(found, self.core.w) != words:
-            return d
+            return b"", d
         at = self.cursor()
         y = textbox.cursor_row(s.rows, s.y, s.h)
         here = textbox.index(found, self.core.w, y if y != s.y else s.y, s.x if y == s.y else 10 ** 6) if at else None
         if here is None:
-            return d
-        self.core.send(textbox.replacing(len(words), a, b, here).encode())
-        self.core.left = b"" if delete else d
-        time.sleep(0.04)
-        return b"" if delete else d
+            return b"", d
+        return textbox.replacing(len(words), a, b, here).encode(), b"" if delete else d
 
     def on_arrow(self, col, row):
         """Is this the little arrow at the start of the text box?"""
@@ -278,19 +273,24 @@ class Extras:
         self.core.out((textbox.paint(*self.sel) + f"\x1b]52;c;{copy}\x07").encode())
 
     def typed(self, d):
-        """What you typed. Returns what the program should get. Nothing that was dealt with may stay in core.left: if we fail, that is passed on."""
+        """Keys to send, or (keys, remaining input) when delivery must precede the next action."""
         paste = d.startswith(PASTE)
         keys = b"" if paste else d                         # only real keys can be clicks or shortcuts
-        for k in ALL:
-            if k in keys:
-                a, b = d.split(k, 1)
-                self.core.send(self.typed(a)) if a else None
-                self.core.left = b
-                if self.above:
-                    self.select_above()
-                elif not self.sel:
-                    self.select_all()
-                return self.typed(b) if b else b""
+        shortcut = SELECT_ALL.search(keys)
+        if shortcut:
+            if shortcut.start():                           # deliver the prefix before looking at the selection
+                prefix, rest = self.typed(d[:shortcut.start()]), d[shortcut.start():]
+                if isinstance(prefix, tuple):              # an edit before a file drop also needs delivery first
+                    sent, more = prefix
+                    return sent, more + rest
+                return prefix, rest
+            rest = d[shortcut.end():]
+            self.core.left = rest                          # even if selecting fails, don't replay Cmd A
+            if self.above:
+                self.select_above()
+            elif not self.sel:
+                self.select_all()
+            return b"", rest
         press = re.search(rb"\x1b\[<0;(\d+);(\d+)M", keys)
         if self.eaten and re.search(rb"\x1b\[<0;\d+;\d+m", keys):   # the end of a click on the arrow
             self.eaten = False
@@ -307,10 +307,11 @@ class Extras:
             elif self.from_ and self.from_ != at:
                 self.mark(self.from_, (at[0] + 1, at[1]) if at > self.from_ else at)
                 self.from_ = None
+        before = b""
         if self.part and d and not re.fullmatch(rb"(?:\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[IO])+", d):
-            d = self.replace(d)
+            before, d = self.replace(d)
             if not d:
-                return d
+                return before
         typing = d and (d[0] >= 32 and d[0] != 127 or paste)
         if press:
             self.click(int(press[2]) - 1)
@@ -321,18 +322,19 @@ class Extras:
             self.sel = None
             self.core.out(textbox.paint(found, up, on=False).encode())
             if d in (b"\x7f", b"\x08", b"\x1b[3~", b"\x18", b"\x1b[127u"):
-                return textbox.clearing(found).encode()
+                return before + textbox.clearing(found).encode()
             if typing:
-                self.core.send(textbox.clearing(found).encode())
-                time.sleep(0.03)
+                before += textbox.clearing(found).encode()
         if self.core.to or self.core.host:
             marked = paste and d.endswith(END)
             text = d[len(PASTE):-len(END)] if marked else d if len(d) > 3 and d[:1] in b"/'" else b""
             files = dropped(text.decode("utf-8", "replace")) if text else None
             if files:
+                if before:
+                    return before, d                       # clear now, even if copying the files takes a while
                 threading.Thread(target=self.carry, args=(files, marked), daemon=True).start()
                 return b""
-        return d
+        return before + d
 
     def carry(self, files, marked):
         try:

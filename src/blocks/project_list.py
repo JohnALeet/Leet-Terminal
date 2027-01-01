@@ -12,7 +12,7 @@ class Projects(Page):
 
     def load(self):
         self.rows = projects()
-        self.kept = themes.projects()
+        self.kept = themes.projects(display=True)
         here = snap.root(folder_now())
         self.here = here if here and os.path.isdir(here) else ""
         if self.here and not any(p == self.here for _, p in self.rows):
@@ -47,19 +47,24 @@ class Projects(Page):
         k = self.kept.get(a[1], {})
         if a[0] == "set":
             self.open_ = None if self.open_ == a[1] else a[1]
-        elif a[0] == "block":
-            now = [b for b, _ in BLOCKS if (b in k.get("blocks", [])) != (b == a[2])]
-            themes.save_project(a[1], blocks=now or None)
-        elif a[0] == "web":
-            url = self.ui.ask("Address of the page, such as localhost:3000", k.get("web", ""))
-            if url is not None:
-                themes.save_project(a[1], web=url.strip() or None)
+        elif a[0] in ("block", "web"):
+            if a[0] == "block":
+                new = dict(blocks=[b for b, _ in BLOCKS if (b in k.get("blocks", [])) != (b == a[2])] or None)
+            else:
+                url = self.ui.ask("Address of the page, such as localhost:3000", k.get("web", ""))
+                if url is None:
+                    return
+                new = dict(web=url.strip() or None)
+            try:
+                themes.save_project(a[1], **new)
+            except themes.ProjectError as e:
+                return self.say(str(e))
         elif a[0] == "look":
-            leet("_own", "on" if a[2] else "off", a[1])
-            self.say("It has its own look now. Every other project stays as it is." if a[2] else "It looks the same as everywhere again.")
+            said = leet("_own", "on" if a[2] else "off", a[1])
+            self.say(said or ("It has its own look now. Every other project stays as it is." if a[2] else "It looks the same as everywhere again."))
         else:
             return self.go(a[1])
-        self.kept = themes.projects()
+        self.kept = themes.projects(display=True)
 
     def browse(self, folder):
         """Its files and folders, on a page of their own. Then back to this list, unless that page was closed."""

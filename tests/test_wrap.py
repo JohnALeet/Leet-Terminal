@@ -1,11 +1,15 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
-import json, os, random, re, shutil, subprocess, threading, time, types, unittest, unittest.mock
+import json, os, random, re, select, shutil, subprocess, threading, time, types, unittest, unittest.mock
 from contextlib import closing
 import common, extras, probe, relay, watch
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
 QUIET = "snapshots off\ntab-names off\nalerts off\n"
 BOX = "─" * 60
+
+def faulty(h):
+    return probe.Terminal([probe.PY, "-c", "import wrap; wrap.main()", probe.PY, "far.py", "got"],
+                          {**h.env, "PYTHONPATH": h.at + "/.local/share/leet-blocks"}, cwd=h.at)
 
 class Whole(unittest.TestCase):
     """Half a code must never be taken for a whole one: ours would land in the middle of it."""
@@ -29,6 +33,17 @@ class Dropped(unittest.TestCase):
             for words in ("", "hello", "/no/such/file", "/", c + " and words", "it's"):
                 self.assertIsNone(extras.dropped(words), words)
 
+    def test_to_arguments(self):
+        args = ["", "two words", "*", "--ssh", "a'b", "é"]
+        with probe.Home(settings=QUIET) as h:
+            wrap = [probe.PY, probe.BLOCKS + "/wrap.py"]
+            code = "import json, sys; json.dump(sys.argv[1:], open('args', 'w'))"
+            with closing(probe.Terminal(wrap + ["--to", "other", probe.PY, "-c", code, *args], h.env, cwd=h.at)) as t:
+                self.assertTrue(t.until(lambda: h.read("args")))
+                self.assertEqual(json.loads(h.read("args")), args)
+            usage = subprocess.run(wrap, env=h.env, capture_output=True)
+            self.assertIn(b"--to NAME COMMAND", usage.stderr)
+
     def test_remote_paste(self):
         with probe.Home(settings=QUIET) as h:
             name = "a\x1b[I b"; h.put(name, "attached")
@@ -50,8 +65,18 @@ class Keys(unittest.TestCase):
         with probe.Home() as h:
             t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, "-c", code], h.env, cwd=h.at)
             t.until(lambda: b"READY" in t.got, 10); t.read(0.5)
-            at = time.time(); os.write(t.fd, b"\x1b"); t.until(lambda: b"STOPPED" in t.got, 3); t.close()
-        self.assertIn(b"STOPPED", t.got); self.assertLess(time.time() - at, 0.5)
+            at = time.monotonic(); os.write(t.fd, b"\x1b"); stopped = t.until(lambda: b"STOPPED" in t.got, 3)
+            took = time.monotonic() - at
+            t.close()
+        self.assertTrue(stopped); self.assertLess(took, 0.5)
+
+    def test_pending_esc_keeps_budget(self):
+        with probe.Home(settings=QUIET) as h:
+            h.broken("extras.py", "def typed(self, d):\n    if d == b'a': self.core.guard.deadline = 0\n    return b'fresh' if d == b'\\x1b' else d\nExtras.typed = typed")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: h.read("got") and b"\x1b[?1004h" in t.got))
+                t.send(b"a\x1b"); self.assertTrue(t.until(lambda: len(h.read("got")) > 2))
+                self.assertEqual(h.read("got"), b"@a\x1b")
 
     def test_all_arrive(self):
         self.assertEqual(probe.check_wrap(), [])
@@ -164,24 +189,56 @@ class Keys(unittest.TestCase):
                 finally:
                     t.close()
 
+class Prompt(unittest.TestCase):
+    def test_which_return_sends(self):
+        for d, at in ((b"\r", 1), (b"hello\rX", 6), (b"\x7f\r", 2), (b"\x1b[13uX", 5), (b"a\rb\rc\r", 0), (b"a\\\rb\rc", 0), (b"\x1b\r", 0), (b"a\\\r", 0), (b"words", 0), (relay.PASTE + b"a\r", 0)):
+            self.assertEqual(relay.prompt_end(d), at, d)
+
 class Undo(unittest.TestCase):
-    def test_copy_comes_first(self):
+    def test_copy_before_next_key(self):
+        for keys in (b"\rX", b"\x7f\rX", b"\x1b[13uX"):
+            with self.subTest(keys=keys): self.test_copy_comes_first(keys)
+    def test_copy_comes_first(self, keys=b"\r"):
         """An AI that changes a file the moment you press Return: undo still has it as it was."""
         import snap
         with probe.Home(settings="tab-names off\nalerts off\n") as h:
             top = os.path.realpath(h.at) + "/shop"; subprocess.run(["git", "init", "-q", top], check=True); h.put("shop/a.txt", "before")
             page = f"{BOX}\r\n❯ change it now please\r\n{BOX}\r\n\x1b[2A\x1b[23G"
-            h.put("claude", f"#!{probe.PY}\nimport os, tty\ntty.setraw(0); os.write(1, {page!r}.encode())\nwhile b'\\r' not in os.read(0, 99): pass\nopen('a.txt', 'w').write('after'); os.write(1, b'CHANGED')\nos.read(0, 9)\n")
+            h.put("claude", f"#!{probe.PY}\nimport os, re, tty\ntty.setraw(0); os.write(1, {page!r}.encode())\nwhile not re.search(b'\\r|13u', os.read(0, 99)): pass\nopen('a.txt', 'w').write('after'); os.write(1, b'CHANGED')\nos.read(0, 9)\n")
             os.chmod(h.at + "/claude", 0o755)
             t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", h.at + "/claude"], h.env, cwd=top)
             try:
                 self.assertTrue(t.until(lambda: b"please" in t.got)); t.read(0.3)
-                t.send(b"\r"); self.assertTrue(t.until(lambda: b"CHANGED" in t.got))
+                t.send(keys); self.assertTrue(t.until(lambda: b"CHANGED" in t.got))
             finally:
                 t.close()
             with unittest.mock.patch.object(snap, "STORE", h.at + "/.local/state/leet-terminal/snaps/"):
                 s = snap.Snap(top); at = next(x for x in s.list() if x[3] == "prompt")
                 self.assertEqual((at[2], s.text(at[0], "a.txt")), ("change it now please", b"before"))
+    def test_return_after_spent_budget(self):
+        for slow, key in (("typed", b"\r"), ("typed", b"\r\x1b[O"), ("typed_words", b"\x1b[13u")):
+            with self.subTest(slow=slow, key=key), probe.Home(settings="snapshots on\n") as h:
+                h.broken("extras.py", "def spend(self, *a): self.core.guard.deadline = 0; return a[0] if a else 'prompt'\nExtras." + slow + " = spend")
+                if slow == "typed_words":
+                    h.broken("watch.py", "old = Watch.sync\ndef sync(self): old(self); self.core.guard.deadline = 0\nWatch.sync = sync")
+                h.broken("moments.py", "def remember(*a):\n    if a[-1] == 'prompt': open('copied', 'w').close()")
+                with closing(faulty(h)) as t:
+                    self.assertTrue(t.until(lambda: h.read("got") and b"\x1b[?1004h" in t.got))
+                    t.send(relay.PASTE + b"text" + relay.END + key)
+                    self.assertTrue(t.until(lambda: h.read("got").endswith(relay.FOCUS.sub(b"", key))))
+                    self.assertTrue(os.path.exists(h.at + "/copied") or b"Undo is not working" in t.got, t.got)
+
+    def test_return_budget(self):
+        """Only the copy gets extra time. Return and the following keys still reach the AI in order."""
+        with probe.Home(settings="snapshots on\n") as h:
+            h.broken("watch.py", "def remember(*a):\n    if a[-1] == 'prompt': time.sleep(1.95); open('copied', 'w').close()\nmoments.remember = remember")
+            h.broken("extras.py", "def words(self): time.sleep(.55); return 'prompt'\nExtras.typed_words = words\nExtras.typed = lambda self, d: (d == b'\\r' and time.sleep(.8), d)[1]")
+            h.put("far.py", probe.FAR.replace("f.write(d)", "f.write(d if os.path.exists('copied') else b'EARLY')"))
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: b"\x1b[?1004h" in t.got and h.read("got"))); t.send(b"\r")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@\r", 3.1), h.read("got"))
+                self.assertIn(b"\tbox\tSlow", h.read(".cache/leet-blocks/faults"))
+                t.send(b"z"); self.assertTrue(t.until(lambda: h.read("got") == b"@\rz", .4))
     def test_never_long(self):
         """Something keeps the copy busy: your prompt goes on after two seconds."""
         import moments
@@ -251,11 +308,11 @@ class Box(unittest.TestCase):
         page = f"{BOX}\r\n❯ delete me\r\n{BOX}\r\n\x1b[2A\x1b[12G".encode()
         paste = b"\x1b[200~new\x1b[<0;1;2M\x1b[9005~\x1b[201~"
         drag = b"\x1b[<0;4;2M\x1b[<0;6;2m"
-        for select, want in ((drag, drag + b"\x1b[D" * 5 + b"\x7f" * 3), (b"\x1b[9005~", b"\x0b\x0b\x15\x15")):
+        for selected, want in ((drag, drag + b"\x1b[D" * 5 + b"\x7f" * 3), (b"\x1b[9005~", b"\x0b\x0b\x15\x15")):
             with probe.Home(settings=QUIET) as h:
                 t = probe.wrapped(h, [page])
                 try:
-                    t.send(select + paste)
+                    t.send(selected + paste)
                     self.assertTrue(t.until(lambda: h.read("got").endswith(b"\x1b[201~")))
                     self.assertEqual(h.read("got"), b"@" + want + paste)
                 finally:
@@ -310,16 +367,83 @@ class Broken(unittest.TestCase):
         self.assertEqual(len(notes.splitlines()), 1, notes)              # off after the first time
         if name not in ("leave", "ended"):                               # those come when it is over
             self.assertEqual(got.count("are off: leet check".encode()), 1)
+    def test_key_budget(self):
+        """Cmd A asks for the cursor. Time spent in watch counts, and keys read during the query come next."""
+        with probe.Home(settings=QUIET) as h:
+            h.broken("watch.py", "time.sleep(1.1)  # cold import\nheard = Watch.heard\ndef slow(self, d):\n    if d.startswith(b'one'): time.sleep(0.7)\n    heard(self, d)\nWatch.heard = slow")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: b"\x1b[?1004h" in t.got and h.read("got")))
+                t.send(b"one\x1b[9005~two")
+                # Don't answer the cursor query as probe.read would.
+                at = time.monotonic()
+                query = b""
+                while b"\x1b[6n" not in query:
+                    self.assertTrue(select.select([t.fd], [], [], 1.2)[0], query)
+                    query += os.read(t.fd, 4096)
+                t.send(b"three")
+                while h.read("got") != b"@onetwothree" and time.monotonic() - at < 2:
+                    time.sleep(0.01)
+                self.assertLess(time.monotonic() - at, 1.22)
+                self.assertEqual(h.read("got"), b"@onetwothree")
+                t.send(b"\x1b[9005~four")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@onetwothreefour", 0.4))
+                self.assertEqual(h.read(".cache/leet-blocks/faults").count(b"\tbox\tSlow"), 1)
+                self.assertNotIn(b"undo is off", t.got.lower())
+
+    def test_typing_during_drawing(self):
+        """A key arriving while an extra reads the screen does not have another second to spend."""
+        with probe.Home(settings=QUIET) as h:
+            h.put("far.py", probe.FAR.replace('while True:', 'os.write(1, b"drawing")\nwhile True:'))
+            h.broken("extras.py", "def drawn(self, d):\n    if b'drawing' in d: open('looking', 'w').close(); time.sleep(.7)\nExtras.drawn = drawn\nExtras.typed = lambda self, d: (time.sleep(.8), d)[1]")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: os.path.exists(h.at + "/looking"))); t.send(b"x")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@x", 1.22))
+                self.assertIn(b"\tbox\tSlow", h.read(".cache/leet-blocks/faults"))
+
+    def test_nested_budget(self):
+        with probe.Home(settings=QUIET) as h:
+            h.broken("watch.py", "def heard(self, d):\n    if d == b'x':\n        time.sleep(.6)\n        self.core.ask('box', 'typed_words')\n        time.sleep(.7)\nWatch.heard = heard")
+            h.broken("extras.py", "import time\nExtras.typed_words = lambda *_: time.sleep(.7)")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: b"\x1b[?1004h" in t.got and h.read("got"))); t.send(b"x")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@x", 1.22))
+                self.assertEqual([l.split(b"\t")[1] for l in h.read(".cache/leet-blocks/faults").splitlines()], [b"box"])
+
+    def test_slow_load(self):
+        with probe.Home(settings=QUIET) as h:
+            h.broken("extras.py", "if not os.path.exists('tried'):\n    open('tried', 'w').close(); time.sleep(5)\nExtras.typed = lambda self, d: d.upper()")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: b"\x1b[?1004h" in t.got and h.read("got"))); t.send(b"a")
+                self.assertTrue(t.until(lambda: h.read("got") == b"@A", .5), h.read("got"))
+                self.assertEqual(h.read(".cache/leet-blocks/faults").count(b"\tbox\tSlow"), 1)
     def test_cannot_load(self):
         notes, got = self.broken("this is not Python", settings="snapshots off\n")
-        self.assertIn("box", notes); self.assertIn(b"\x1b]2;", got); self.assertIn(b"python3", got)
+        self.assertIn("box", notes); self.assertIn(b"undo", got.lower()); self.assertIn(b"\x1b]2;", got); self.assertIn(b"python3", got)
         notes, got = self.broken("import no_such_file", file="watch.py", page=("words\r\n" + BOX + "\r\n❯ hi\r\n" + BOX + "\r\n\x1b[2A").encode(), keys=(b"\x1b[9005~",), lost=b"\x1b[9005~")
         self.assertIn("watch", notes); self.assertIn(b"\x1b]52;c;", got)
+    def test_prompt_box_fault(self):
+        notes, got = self.broken("def broken(self): raise ValueError\nExtras.follow = broken", keys=(b"\r", b"next"))
+        self.assertIn("\tbox\tValueError", notes); self.assertIn(b"undo is off", got.lower())
     def test_the_core_itself_is_damaged(self):
         self.broken("this is not Python", file="relay.py")
     def test_hangs(self):
-        notes, _ = self.broken("def bad(*a):\n    while True:\n        try: time.sleep(9)\n        except Exception: pass\nExtras.typed = bad", wait=8)
-        self.assertIn("Slow", notes)
+        with probe.Home(settings=QUIET) as h:
+            h.broken("extras.py", "def hang(*_): time.sleep(9)\nExtras.typed = hang")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: b"\x1b[?1004h" in t.got and h.read("got")))
+                want = b"@"
+                for n, d in enumerate((b"one", "é".encode(), b"\x1b[A")):
+                    t.send(d); want += d
+                    self.assertTrue(t.until(lambda: h.read("got") == want, 1.3 if n < 2 else .4))
+                    self.assertEqual(h.read(".cache/leet-blocks/faults").count(b"\tbox\tSlow"), min(n + 1, 2))
+                self.assertIn(b"undo is off", t.got.lower())
+
+    def test_slow_window(self):
+        with unittest.mock.patch.object(relay, "note"), unittest.mock.patch.object(relay.time, "monotonic", side_effect=[10, 611, 1210]):
+            guard = relay.Guard()
+            for off in (False, False, True):
+                guard.fault("watch", relay.Slow())
+                self.assertEqual(guard.off("watch"), off)
     def test_halfway(self):
         """It fails after it passed on some of the keys: none may come twice, none may be lost."""
         notes, _ = self.broken("def bad(*a): raise ValueError\nExtras.select_all = bad", keys=(b"before\x1b[9005~after", b"x"), lost=b"\x1b[9005~")
@@ -374,6 +498,42 @@ class Simple(unittest.TestCase):
                 t.close()
 
 class Life(unittest.TestCase):
+    def test_closed_during_load(self):
+        import termios
+        with probe.Home(settings=QUIET) as h:
+            h.broken("extras.py", "open('loading', 'w').close(); time.sleep(30)")
+            with closing(faulty(h)) as t:
+                old = termios.tcgetattr(t.fd)
+                self.assertTrue(t.until(lambda: os.path.exists(h.at + "/loading")))
+                t.p.terminate(); self.assertTrue(t.until(lambda: t.p.poll() is not None))
+                self.assertEqual(termios.tcgetattr(t.fd), old)
+
+    def test_restore_before_signal_cleanup(self):
+        with probe.Home(settings=QUIET) as h:
+            h.broken("watch.py", "import termios\ndef ended(*a): open('canonical', 'w').write(str(bool(termios.tcgetattr(0)[3] & termios.ICANON)))\nWatch.ended = ended")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: h.read("got") and b"\x1b[?1004h" in t.got))
+                t.p.terminate(); self.assertTrue(t.until(lambda: t.p.poll() is not None))
+                self.assertEqual(h.read("canonical"), b"True")
+
+    def test_restore_before_cleanup(self):
+        with probe.Home(settings=QUIET) as h:
+            h.broken("extras.py", "def region(self, above): open('canonical', 'w').write(str(bool(termios.tcgetattr(0)[3] & termios.ICANON)))\nExtras.region = region")
+            with closing(faulty(h)) as t:
+                self.assertTrue(t.until(lambda: h.read("got") and b"\x1b[?1004h" in t.got))
+                t.send(b"\x04"); self.assertTrue(t.until(lambda: t.p.poll() is not None))
+                self.assertEqual(h.read("canonical"), b"True")
+
+    def test_relay_typeahead(self):
+        with probe.Home(settings=QUIET) as h:
+            # Pause immediately before entering raw mode, both at startup and at fg.
+            h.broken("relay.py", "raw = tty.setraw\ndef pause(*a):\n    os.write(1, b'RAW'); select.select([0], [], []); raw(*a)\ntty.setraw = pause\nkill = os.kill\nos.kill = lambda pid, sig: None if sig == signal.SIGSTOP else kill(pid, sig)")
+            with closing(faulty(h)) as t:
+                for n in (1, 2):
+                    self.assertTrue(t.until(lambda: t.got.count(b'RAW') == n and h.read('got')))
+                    t.send(b"early\n"); self.assertTrue(t.until(lambda: h.read("got") == b"@" + b"early\n" * n, .5))
+                    if n == 1: t.send(b"\x1a")
+
     def test_exit_code(self):
         with probe.Home(settings=QUIET) as h:
             t = probe.wrapped(h)

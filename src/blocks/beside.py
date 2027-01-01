@@ -2,17 +2,20 @@
 when it asks you something, and when it is done. If it fails, Claude goes on as if it wasn't there.
 
   beside.py              one of those moments; Claude tells which on standard input
-  beside.py on | off     put these hooks in Claude's settings, or take them out"""
-import json, os, shutil, subprocess, sys, time
+  beside.py on | off     put these hooks in Claude's settings, or take them out
+  beside.py meter on BACKUP | meter off     likewise for the usage line"""
+import json, os, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
-SETTINGS = os.path.realpath(HOME + "/.claude/settings.json")
-ME = "leet-blocks/beside.py"
-COMMANDS = tuple(p + " ~/.local/share/" + ME for p in ("/usr/bin/python3", "python3"))
+SETTINGS = HOME + "/.claude/settings.json"
+PY = ("/usr/bin/python3", "python3")
+COMMANDS = tuple(p + " ~/.local/share/leet-blocks/beside.py" for p in PY)
+METERS = tuple(p + " ~/.local/bin/ai-usage statusline" for p in (*PY, "/data/data/com.termux/files/usr/bin/python3"))
+USE = 0 if os.access(PY[0], os.X_OK) else 1
 MOMENTS = {"SessionStart": "startup|resume|clear", "UserPromptSubmit": "", "Notification": "permission_prompt|elicitation_dialog", "Stop": "", "StopFailure": ""}
 
-def ours(group):
-    return isinstance(group, dict) and any(isinstance(h, dict) and h.get("command") in COMMANDS for h in group.get("hooks", []))
+def ours(h):
+    return isinstance(h, dict) and h.get("type") == "command" and h.get("command") in COMMANDS
 
 def installed(d=None):
     """How many of the moments Claude tells us about."""
@@ -20,50 +23,59 @@ def installed(d=None):
         if d is None:
             with open(SETTINGS, encoding="utf-8") as f:
                 d = json.load(f)
-        return 0 if d.get("disableAllHooks") else sum(any(ours(g) and g.get("matcher", "") == matcher for g in (d.get("hooks") or {}).get(m, [])) for m, matcher in MOMENTS.items())
+        return 0 if d.get("disableAllHooks") else sum(any(any(map(ours, g.get("hooks", []))) and g.get("matcher", "") == matcher for g in (d.get("hooks") or {}).get(m, [])) for m, matcher in MOMENTS.items())
     except (OSError, ValueError, AttributeError, TypeError):
         return 0
 
-def install(want):
-    """Our hooks in Claude's settings, or out of them; everything else there stays. Says what is wrong, or ""."""
+def hook_settings(d, want):
+    hooks = d.get("hooks", {})
+    if not isinstance(hooks, dict): raise ValueError("hooks must be an object")
+    new = {}
+    places = tuple(MOMENTS.items()) + (("SessionStart", "startup|resume"),)   # the old startup matcher
+    for m, groups in hooks.items():
+        kept = []
+        if not isinstance(groups, list): raise ValueError(m + " must be a list")
+        for g in groups:
+            if not isinstance(g, dict) or not isinstance(g.get("hooks", []), list): raise ValueError("invalid hook group in " + m)
+            if (m, g.get("matcher", "")) in places:
+                before = g.get("hooks", [])
+                left = [h for h in before if not ours(h)]   # yours may stand in one group with ours
+                if before and not left: continue
+                if before != left: g = {**g, "hooks": left}
+            kept.append(g)
+        if kept or not groups: new[m] = kept
+    if want:
+        for m, matcher in MOMENTS.items():
+            new.setdefault(m, []).append({**({"matcher": matcher} if matcher else {}), "hooks": [{"type": "command", "command": COMMANDS[USE], "timeout": 10}]})
+    if new: d["hooks"] = new
+    elif hooks: del d["hooks"]
+
+def install(want, meter=False, keep=""):
+    """Change just our hooks or usage line. Says what is wrong, or an empty string."""
+    from base import locked, replace_file
+    at = os.path.realpath(SETTINGS)                        # leave the link pointing to the same place
     try:
-        with open(SETTINGS, encoding="utf-8") as f:
-            words = f.read()
-        d = json.loads(words) if words.strip() else {}
-        if not isinstance(d, dict) or not isinstance(d.get("hooks", {}), dict) or not all(isinstance(g, list) and all(isinstance(v, dict) and isinstance(v.get("hooks", []), list) for v in g) for g in d.get("hooks", {}).values()):
-            raise ValueError("it isn't written the way I know")
-    except FileNotFoundError:
         if not want:
-            return ""
-        words, d = "", {}
+            try: os.stat(at)
+            except FileNotFoundError: return ""
+        with locked(at + ".leet-lock"):
+            try:
+                with open(at, "rb") as f: words, mode = f.read(), os.fstat(f.fileno()).st_mode
+            except FileNotFoundError:
+                words, mode = None, 0o600
+            old = json.loads(words.decode()) if words and words.strip() else {}
+            if not isinstance(old, dict): raise ValueError("settings must be an object")
+            new = old.copy()
+            if not meter: hook_settings(new, want)
+            elif want: new.setdefault("statusLine", {"type": "command", "command": METERS[USE], "refreshInterval": 30})
+            elif isinstance(new.get("statusLine"), dict) and new["statusLine"].get("command") in METERS: del new["statusLine"]
+            if new != old:
+                if words is not None and (keep or not meter):
+                    if keep: os.makedirs(keep, exist_ok=True)
+                    replace_file(keep + "/claude-settings.json" if keep else at + ".before-leet", words, mode)
+                replace_file(at, (json.dumps(new, indent=2, ensure_ascii=False) + "\n").encode(), mode)
     except (OSError, ValueError) as e:
         return f"Claude's settings were left alone: {e}"
-    others = lambda g: {**g, "hooks": [h for h in g["hooks"] if not ours({"hooks": [h]})]} if ours(g) else g      # yours may stand in one group with ours
-    hooks = {m: [o for o in map(others, groups) if o.get("hooks") or o in groups] for m, groups in d.get("hooks", {}).items()}
-    hooks = {m: g for m, g in hooks.items() if g or not any(map(ours, d["hooks"][m]))}
-    if want:
-        command = COMMANDS[0 if os.path.exists("/usr/bin/python3") else 1]
-        for m, which in MOMENTS.items():
-            hooks.setdefault(m, []).append({**({"matcher": which} if which else {}), "hooks": [{"type": "command", "command": command, "timeout": 10}]})
-    new = {**d, "hooks": hooks}
-    if not hooks:
-        new.pop("hooks")
-    if new == d:
-        return ""
-    try:
-        at = os.path.realpath(SETTINGS)                    # it may be a link to where you keep your settings
-        os.makedirs(os.path.dirname(at), exist_ok=True)
-        for p in (at + ".new", at + ".before-leet"):       # never through a link, into some other file
-            os.path.islink(p) and os.unlink(p)
-        if words:
-            shutil.copy2(at, at + ".before-leet")
-        with open(at + ".new", "w", encoding="utf-8") as f:
-            f.write(json.dumps(new, indent=2, ensure_ascii=False) + "\n")
-        if words:
-            shutil.copymode(at, at + ".new")
-        os.replace(at + ".new", at)
-    except OSError as e:
-        return f"Claude's settings could not be changed: {e}"
     return ""
 
 def chat(told):
@@ -89,6 +101,7 @@ def chat(told):
     return {**c, "pid": pid, "tty": tty, "wrap": d["wrap"]}
 
 SAID = {}                                                  # what Claude is told to do: ring the terminal, show you a line
+UNDO_FAILED = "Leet Terminal could not remember your files before this prompt, so leet undo can't take it back. To see why: leet check"
 
 def moment(told):
     import base, moments, states
@@ -101,7 +114,17 @@ def moment(told):
     name, topic = moments.project(folder), c.get("name") or ""
     words, bell, now = moments.prompt(told.get("prompt")), "", time.time()
     state = {"SessionStart": "", "UserPromptSubmit": "working", "Notification": "waiting"}.get(what, "done")
-    with states.pane(tty) as d:
+    with states.pane(tty, optional=state == "working" and bool(words)) as d:
+        if d is None:                                       # a copy too many does no harm, a missing one does
+            try:
+                p = moments.remember(set_, folder, words)
+                if p and p.poll() != 0:
+                    SAID["systemMessage"] = UNDO_FAILED if p.returncode is not None else "Leet Terminal could not confirm an undo copy before this prompt."
+            except Exception as e:
+                from relay import note
+                note("undo", e)
+                SAID["systemMessage"] = UNDO_FAILED
+            return ""
         if d.get("child") != c["pid"] or not d.get("hook") and what not in ("SessionStart", "UserPromptSubmit"):
             return ""
         first = not d.get("hook")
@@ -142,7 +165,7 @@ def moment(told):
     if state == "done":
         moments.finished(set_, folder, tty)
         if undo_failed(since):
-            SAID["systemMessage"] = "Leet Terminal could not remember your files before this prompt, so leet undo can't take it back. To see why: leet check"
+            SAID["systemMessage"] = UNDO_FAILED
         if not wrap and not quick and sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty":
             moments.quietly(sys.executable, os.path.realpath(__file__), "seen", tty)
     return bell
@@ -168,6 +191,8 @@ def seen(tty):
 def main():
     if sys.argv[1:] in (["on"], ["off"]):
         sys.exit(install(sys.argv[1] == "on") or None)
+    if sys.argv[1:] == ["meter", "off"] or sys.argv[1:3] == ["meter", "on"] and len(sys.argv) == 4:
+        sys.exit(install(sys.argv[2] == "on", True, *sys.argv[3:]) or None)
     if sys.argv[1:2] == ["seen"]:
         return seen(sys.argv[2])
     try:

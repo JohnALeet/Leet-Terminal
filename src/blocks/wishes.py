@@ -126,7 +126,7 @@ def page():
     """Made only when it is needed: adding by typing should be quick."""
     from attach import Attach
     from ui import ago
-    from ui import width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER
+    from ui import cut, clean, GREEN, TEXT, DIM, BOLD, AMBER
 
     class Requests(Attach):
         title, every, words, view, done_too, fresh = "Your requests. Click one to put it in your text box.", 3, "", "all", False, None

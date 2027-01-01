@@ -327,9 +327,8 @@ def back(a):
             if os.path.exists(AGENTS % n): subprocess.run(["launchctl", "bootstrap", u, HOME + "/" + AGENTS % n], capture_output=True)
     os.rename(UNDO + name + ".json", UNDO + name + ".used")
     return dict(said=["put back as it was before " + name, "what was replaced is kept in ~/.config/leet-undo/" + name + "-replaced"], bad=[])
-SET, NOW, MINE = ".config/ghostty/leet-settings", ".config/ghostty/backgrounds/now.txt", ".config/ghostty/leet-look-before.json"
+NOW, MINE = ".config/ghostty/backgrounds/now.txt", ".config/ghostty/leet-look-before.json"
 TIMERS = ".config/systemd/user/"
-def pairs(s): return dict(l.split(" ", 1) for l in s.split("\n") if " " in l and l[0] != "#")
 def look(a):
     """The look of the main computer. What was here is kept once, so that "back" gives this computer's own look."""
     if KIND == "phone":                                    # Termux can't show wallpaper behind text: its list has the pictures
@@ -338,12 +337,14 @@ def look(a):
         if want: write(flag, "")
         elif os.path.exists(flag): os.unlink(flag)
         return dict(said=["the list has the %s pictures" % ("pixel" if want else "soft")], bad=[])
-    old, m = pairs(read(SET)), re.search(r"(?m)^skipped (-?\d+)", read(NOW))
-    if not os.path.exists(MINE): write(MINE, json.dumps(dict(look={k: old[k] for k in a["keys"] if k in old}, skipped=int(m[1]) if m else 0)))
-    return wear(a["look"], a["skipped"], a["keys"])
-def wear(new, skipped, keys):
-    old = pairs(read(SET))
-    write(SET, "# Leet Terminal's settings. Change them with: leet settings\n" + "".join("%s %s\n" % x for x in {**{k: v for k, v in old.items() if k not in keys}, **new}.items()))
+    return wear(a["look"], a["skipped"], a["keys"], True)
+def wear(new, skipped, keys, keep=False):
+    with edit_settings() as old:
+        if keep and not os.path.exists(MINE):
+            m = re.search(r"(?m)^skipped (-?\d+)", read(NOW))
+            write(MINE, json.dumps(dict(look={k: old[k] for k in keys if k in old}, skipped=int(m[1]) if m else 0)))
+        for k in keys: old.pop(k, None)
+        old.update(new)
     if read(NOW): write(NOW, re.sub(r"(?m)^skipped .*", "skipped %d" % skipped, read(NOW)))
     bad = []
     if not TEST:
@@ -432,7 +433,9 @@ def call(name, host, kind, do, wait=120, /, **more):
         program = f"$ASKED='{asked}'\n" + WINDOWS + "\n"
     else:
         cmd = [{"mac": "/usr/bin/python3 -", "linux": "python3 -", "phone": "python -", "wsl": "wsl -d Ubuntu --cd ~ -- python3 -"}[kind]]
-        program = f"ASKED = {asked!r}\n" + THERE
+        # The other computer may still have the old settings writer. Send this one with the look.
+        shared = text(os.path.join(os.path.dirname(__file__), "base.py")) if do in ("look", "look_back") and kind != "phone" else ""
+        program = shared + f"\nASKED = {asked!r}\n" + THERE
     if TEST:
         full, env = ["/usr/bin/python3", "-"], {"HOME": os.path.join(TEST, name), "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}
     else:
@@ -584,11 +587,11 @@ def look(name, host, kind, say, back=False):
     if not TEST:
         allowed(name, host)
     sys.path.insert(0, B)
-    import recent, themes
+    import base, themes
     keys = [k for k in themes.KEPT if k != "pictures-before"] + ["wallpaper-every", "motion", "ticker", "effects", "menu"]
     if back:
         return report(call(name, host, kind, "look_back", keys=keys), say)
-    s, now = recent.settings(), text(G + "backgrounds/now.txt").split()
+    s, now = base.settings(), text(G + "backgrounds/now.txt").split()
     more = dict(look={k: s[k] for k in keys if k in s}, keys=keys, skipped=int(now[now.index("skipped") + 1]))
     if kind == "windows":                                  # one still wallpaper: this Windows can't change it by itself
         c = dict(l.split(" = ", 1) for l in text(G + "theme-now.conf").split("\n") if " = " in l)

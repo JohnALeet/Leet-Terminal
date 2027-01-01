@@ -3,7 +3,7 @@ of their own, and compares what goes in with what comes out. leet check and the 
 
 A key goes: your terminal > leet-shell > tmux > wrap.py > the AI. (On a Mac: Ghostty > wrap.py > the AI.)
 To leave a layer out:  NO_WRAP=1 claude   starts an AI without wrap.py;   LEET_PLAIN=1 bash   a shell without leet-shell and tmux."""
-import fcntl, json, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
+import fcntl, json, os, pty, select, shutil, struct, subprocess, sys, tempfile, termios, time
 import textbox
 
 PY = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
@@ -197,6 +197,7 @@ def check_shell(program, tools, conf):
     with Home(program, tools, conf) as h:
         t = shell(h)
         try:
+            t.until(lambda: b"background" in h.read("asked"), 5)     # the wallpaper comes by itself, after the start
             top = t.rows()[0]
             for word, does in ((" menu ", "back"), (" + terminal ", "terminal"), (" widgets ", "bar")):
                 at = top.rfind(word)

@@ -40,7 +40,10 @@ def bar():
     me = os.ttyname(0)
     look = themes()
     out = lambda s: (sys.stdout.write(look.recolor(s)), sys.stdout.flush())
-    out(f"\x1b]2;{BAR_TITLE}\x07")  # toggle_bar finds the bar by this
+    if sys.platform == "linux":                           # leet-shell can start this bar without toggle_bar
+        with contextlib.suppress(OSError, RuntimeError, StopIteration):
+            remember(next(t[0] for t in tab_terminals(me) if t[1] == me), "bar")
+    out(f"\x1b]2;{BAR_TITLE}\x07")
     old = termios.tcgetattr(0)
     tty.setraw(0)
     # Ghostty can tell the place in pixels (1016), also left of the bar while a button is held.
@@ -107,7 +110,7 @@ def bar():
             terms = tab_terminals(me)
         except Exception:
             return False
-        bars = [t[1] for t in terms if t[2] == BAR_TITLE or t[1] == me]
+        bars = [t[1] for t in terms if t[1] == me or is_bar(t)]
         return bool(terms) and (len(bars) == len(terms) or min(bars) != me)
 
     def pitch():

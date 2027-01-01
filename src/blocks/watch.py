@@ -1,7 +1,7 @@
 """Names, recovery and the fallback for chats that do not report their own prompts and status."""
 import json, os, re, shlex, subprocess, time
 import base, moments, recover, states
-from relay import FOCUS
+from relay import FOCUS, prompt_end
 
 HOME = base.HOME
 UNREAD = HOME + "/.cache/leet-blocks/box-unread"           # a line for each time the words in Claude's box could not be read
@@ -37,14 +37,14 @@ class Watch:
 
     def snap(self, words, kind="prompt"):
         if self.local:
-            self.taking = moments.remember(self.set, self.folder, words, kind)
+            args = self.set, self.folder, words, kind
+            self.taking = self.core.guard.copy(moments.remember, *args) if kind == "prompt" else moments.remember(*args)
 
     def taken(self):
         """Did the last snapshot work? If not, the tab says so until one does."""
         if self.taking and self.taking.poll() is not None:
             failed, self.taking = self.taking.returncode, None
             if failed:
-                self.core.guard.bad["undo"] = 1
                 self.core.lost("undo")
             elif self.core.guard.bad.pop("undo", 0):
                 self.core.out(self.title())
@@ -55,12 +55,14 @@ class Watch:
             with states.pane(self.tty) as d:
                 if d.get("hook"):
                     return
-                # Return reaches Claude only after this copy. The first hook must not repeat it.
-                d["copied"] = d.get("copied", []) + [moments.receipt(words)]
         if words:
             self.book.update(asked=words[:20000], draft="")
             self.mark()
             self.snap(words)
+            if self.claude and self.taking and self.taking.poll() == 0:
+                # Return has not reached Claude yet. Its hook need not repeat this copy.
+                with states.pane(self.tty) as d:
+                    d["copied"] = d.get("copied", []) + [moments.receipt(words)]
             self.turn("working")
 
     def mark(self):
@@ -275,7 +277,7 @@ class Watch:
             return
         self.typed = time.time()
         fast = re.fullmatch(rb"([^\x00-\x1f\x7f]*[^\x00-\x1f\x7f\\])\r", d)      # the last letters and Return in one go (not \ Return: that is a new line)
-        returned = fast or d in (b"\r", b"\x1b[13u")
+        returned = prompt_end(d) == len(d)
         if returned:
             self.sync()                                    # the hook may have spoken since the last tick
         if returned and self.state != "waiting":
@@ -284,7 +286,10 @@ class Watch:
                     self.count = 0
                     self.mark()
                 return
-            words = self.core.ask("box", "typed_words", other="") + (fast[1].decode("utf-8", "replace") if fast else "")
+            words = self.core.ask("box", "typed_words")
+            if words is None and not fast:
+                return False
+            words = (words or "") + (fast[1].decode("utf-8", "replace") if fast else "")
             if not self.core.guard.off("box"):
                 self.readable(words)
             self.sent(words)

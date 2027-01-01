@@ -70,7 +70,8 @@ from toolbar import bar
 def last_chat():
     """Back into the last chat, in a new tab; or go to it, if it is still open."""
     sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-    import programs, recent, recover, states
+    import programs, recover, states
+    from recent_sessions import ident, sessions
     lost = recover.lost()
     typed = not os.environ.get("LEET_TTY") and os.isatty(0)    # without tabs it can open right here
     if lost:
@@ -84,9 +85,9 @@ def last_chat():
         recover.dismiss(recover.key(d))
         return words
     open_ = recover.claudes()
-    row = next((r for r in recent.sessions(6) if recent.ident(r[5]) not in open_ and (r[1], r[3]) not in {(d["app"], d["folder"]) for d in states.all_()}), None)
+    row = next((r for r in sessions(6) if ident(r[5]) not in open_ and (r[1], r[3]) not in {(d["app"], d["folder"]) for d in states.all_()}), None)
     if not row:
-        return "Your last chats are all open" if recent.sessions(6) else "There are no chats yet"
+        return "Your last chats are all open" if sessions(6) else "There are no chats yet"
     if not programs.tab(row[5], row[3]):
         if not typed:
             return "This terminal has no tabs. Type there:  leet continue"
@@ -179,7 +180,7 @@ def toggle(what, tty_=""):
             t.apply(save_setting); background()
             bars = []
             with contextlib.suppress(Exception):           # the bar goes too, and comes back if it was there
-                bars = [b for b in tab_terminals(tty_) if b[2] == BAR_TITLE] if tty_ else []
+                bars = [b for b in tab_terminals(tty_) if is_bar(b)] if tty_ else []
                 if (now == "on") == bool(bars) and (bars or s.get("reading-bar") == "on"):
                     toggle_bar(tty_)
             save_setting("reading-bar", "on" if now == "on" and bars else "-")
@@ -409,8 +410,8 @@ def main():
         elif cmd == "next":                                # the chat that has waited longest for you
             sys.path.insert(0, HOME + "/.local/share/leet-blocks")
             sys.dont_write_bytecode = True
-            import states
-            print(states.go())
+            import agents
+            print(agents.go())
         elif cmd == "context" and sys.argv[2:3] and sys.argv[2] in ("on", "off", "ai-on", "ai-off", "buttons-on", "buttons-off"):
             name, on = ("context-ai", sys.argv[2][3:]) if sys.argv[2].startswith("ai-") else ("prompt-buttons", sys.argv[2][8:]) if sys.argv[2].startswith("buttons-") else ("context", sys.argv[2])
             save_setting(name, on)
@@ -449,7 +450,9 @@ def main():
             if sys.argv[2:]:
                 unknown(" ".join(sys.argv[2:]), cmd, WORDS[cmd][0])
             print((f"leet {cmd} is {now}. " if now else "") + f"Say: leet {cmd}, and then {WORDS[cmd][0]}")
-        elif cmd not in ("help", "--help", "-h", "--version"):
+        elif cmd == "--version":
+            print("1.0")
+        elif cmd not in ("help", "--help", "-h"):
             sys.exit(f"leet: there is no command “{cmd}”. See them all:  leet help")
         else:
             themes()

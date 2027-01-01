@@ -20,12 +20,14 @@ Think of a road with helpers beside it. What you type takes the road, straight t
 
 ![What you type goes from you, through the window and one thin layer, to the AI and your files. Undo, alerts, recovery and the pages are helpers beside that path.](docs/layout.svg)
 
-**Why build it like this?** If every feature stood *in* the road, each one could slow you down, and one mistake could block everything. Here only one small part is in the road, and it has one job: pass your keys on. Programmers call this *separation of concerns*: each part has one job and can be changed, tested or fail without taking the others with it.
+**Why build it like this?** If every feature stood *in* the road, each one could slow you down, and one mistake could block everything. Here only one small part of Leet is in the road to an AI, and its job is to pass your keys on. All the extras together may hold a key for about a second (sending a question may take two more, while undo copies your files); one that fails, or keeps being slow, is switched off. Programmers call this *separation of concerns*: each part has one job and can be changed, tested or fail without taking the others with it.
 
 Two examples:
 
 - **You send a question.** Undo hears about it and remembers your files. Then the AI starts.
 - **Undo breaks.** You see a warning, and the chat simply goes on.
+
+Two additions, to be exact. On Linux and Windows, blocks and tabs come from [tmux](https://github.com/tmux/tmux), so your keys also pass tmux and a second small part of Leet. On a Mac, a small program looks at clicks first, for the buttons on the windows.
 
 Leet Terminal is not a new terminal and not a fork. [Ghostty](https://ghostty.org) draws the text, tabs and splits, fast, on Mac and Linux. On Windows, Windows Terminal does that, with fewer looks.
 

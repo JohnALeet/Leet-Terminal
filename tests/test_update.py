@@ -27,7 +27,7 @@ class There(unittest.TestCase):
         before = '{"model":"mine","hooks":{"Stop":[{"hooks":[{"command":"mine"}]}]}}'
         self.put(".claude/settings.json", before)
         for f in ("blocks", "notes"): self.put(".local/share/leet-blocks/" + f + ".py", "")
-        shutil.copyfile(common.SRC + "/blocks/beside.py", self.home + "/.local/share/leet-blocks/beside.py")
+        for f in ("beside.py", "base.py"): shutil.copyfile(common.SRC + "/blocks/" + f, self.home + "/.local/share/leet-blocks/" + f)
         self.put(".local/bin/leet", "")
         self.run_there('os.makedirs(IN); tarfile.open(IN + "files.tgz", "w:gz").close(); assert not apply(dict(stamp="1", files={}, lists=[], keep_keys=False))["bad"]')
         hooks = json.loads(self.read(".claude/settings.json"))["hooks"]

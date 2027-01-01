@@ -54,4 +54,4 @@
 <text x="899" y="468" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">jobs, all your AIs</text>
 <rect x="30" y="554" width="6" height="66" fill="#7fe06a"/>
 <text x="54" y="581" font-size="23" fill="#f4f7fa" font-weight="600" text-anchor="start">A helper breaks? It is left out, and your keys still reach the AI.</text>
-<text x="54" y="613" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">Each part is its own file with its own job, so it is easier to read, test and fix.</text></svg>
+<text x="54" y="613" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">Linux and Windows: tmux, which makes the blocks, is in the path too. Mac: clicks pass a small helper first.</text></svg>

@@ -1,12 +1,13 @@
 #!/usr/bin/python3
 """What opens in each window on Linux and Windows: tmux, whose panes are the blocks. This passes your keys to tmux, and
 what tmux draws to you. Nothing else belongs here. The extras (shell.py) are asked through a Guard, as in relay.py:
-if one fails or hangs, your key goes on as you typed it, that part stays off, and `leet check` tells you."""
+if one fails, your key goes on. An exception or repeated stall turns that part off, and `leet check` tells you."""
 import fcntl, os, pty, re, select, shlex, signal, struct, subprocess, sys, termios, time, tty
 
 HOME = os.path.expanduser("~")
 sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-from relay import Guard
+import base
+from relay import Guard, SHELL_TIME
 os.environ["PATH"] = HOME + "/.local/bin:" + os.environ["PATH"]
 TMUX = ["tmux", "-L", os.environ.get("LEET_SOCKET", "leet")]      # the tests have a socket of their own
 SESSION = f"leet-{os.getpid()}"
@@ -32,15 +33,14 @@ def known(term):
 def bar_too(wide):
     """Should the widget bar open with this window? leet start off stops that."""
     try:
-        return wide >= 70 and not re.search(r"^start off", open(HOME + "/.config/ghostty/leet-settings").read(), re.M)
-    except OSError:
+        return wide >= 70 and base.settings().get("start") != "off"
+    except (OSError, UnicodeError):
         return wide >= 70
 
 def start():
     """tmux, in a terminal of its own that has the size of yours: (process, file)"""
     if os.environ.get("TERM") != "dumb" and not known(os.environ.get("TERM", "")):
         os.environ["TERM"] = "xterm-256color"
-    subprocess.run([HOME + "/.local/bin/leet", "background"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
     pid, fd = pty.fork()
     if pid == 0:
@@ -54,8 +54,8 @@ def start():
 class Shell:
     def __init__(self, fd):
         self.fd, self.held, self.due = fd, b"", 0          # half a mouse code: wait for the rest; when to ask the extras that look now and then
-        self.guard, self.extras = Guard(3, 5), None
-        self.extras = self.guard.ask("start", self.load)
+        self.guard = Guard(SHELL_TIME)
+        self.extras = self.guard.load("start", self.load, 5)
 
     def load(self):
         import shell
@@ -72,8 +72,13 @@ class Shell:
         return d
 
     def run(self):
+        end = 0
+        self.guard.start()
         while True:
-            ready = select.select([0, self.fd], [], [], 0.03 if self.held else max(0, self.due - time.time()))[0]
+            queued = select.select([0], [], [], 0)[0]       # keys typed during the last callback keep that deadline
+            ready = select.select([0, self.fd], [], [], max(0, end - time.monotonic()) if self.held else max(0, self.due - time.time()))[0]
+            if not queued:
+                self.guard.start()
             if self.fd in ready:
                 try:
                     d = os.read(self.fd, 65536)
@@ -82,20 +87,22 @@ class Shell:
                 if not d:
                     return
                 write(1, self.through("drawing", d))
+            if self.held and 0 not in ready and time.monotonic() >= end:      # not if the rest is here already
+                write(self.fd, self.held)
+                self.held = b""
             if 0 in ready:
                 d = os.read(0, 65536)
                 if not d:
                     return
                 d = self.held + d
-                part = re.search(rb"\x1b\[<[\d;]*$", d)
+                part = re.search(rb"\x1b\[<[\d;]*\Z", d)
+                if part and (not self.held or part.start()):
+                    end = time.monotonic() + 0.03
                 self.held = part[0] if part else b""
                 write(self.fd, self.through("keys", d[:len(d) - len(self.held)]))
-            elif self.held and not ready:
-                write(self.fd, self.held)
-                self.held = b""
             if time.time() >= self.due:
                 self.due = time.time() + 1
-                for part, f in getattr(self.extras, "often", {}).items():
+                for part, f in list(getattr(self.extras, "often", {}).items()):
                     self.guard.ask(part, f)
 
 def main():
@@ -107,15 +114,17 @@ def main():
         signal.signal(s, lambda *_: sys.exit(0))
     s = None
     try:
-        tty.setraw(0)
+        tty.setraw(0, termios.TCSANOW)
         s = Shell(fd)
         signal.signal(signal.SIGWINCH, s.size)
         s.size()
         s.run()
     finally:
-        ask("kill-session", "-t", "=" + SESSION)            # =: this one only, not another whose name starts the same
-        write(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + getattr(s and s.extras, "last", b""))
-        termios.tcsetattr(0, termios.TCSADRAIN, old)
+        try:
+            termios.tcsetattr(0, termios.TCSANOW, old)
+            write(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + getattr(s and s.extras, "last", b""))
+        finally:
+            ask("kill-session", "-t", "=" + SESSION)        # =: this one only, not another whose name starts the same
     try:                                                   # tmux could not start, or broke: say so, and the shell that asked stays open
         how = os.waitpid(pid, 0)[1]
     except OSError:

@@ -1,7 +1,7 @@
 """What Leet Terminal does at the moments that matter in a chat: you send a prompt, the AI asks you something, it is done.
 Two parts come here, never both for one chat: watch.py (the fallback) and beside.py (local Claude)."""
 import contextlib, hashlib, os, re, subprocess, time
-import base, states
+import base
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIRST = {"review-auto": "off"}                             # the rest is on until you turn it off

@@ -18,13 +18,14 @@ found = unittest.defaultTestLoader.discover(here)
 if unittest.defaultTestLoader.errors:
     sys.exit("\n".join(unittest.defaultTestLoader.errors))
 all_ = [n for n in names(found) if not sys.argv[1:] or any(w in n for w in sys.argv[1:])]
-start, bad = time.time(), 0
+start, bad, skipped = time.time(), 0, 0
 with ThreadPoolExecutor(min(8, os.cpu_count() or 2)) as pool:
     for name, code, said, took in pool.map(one, all_):
-        left_out = "skipped=" in said
+        left_out = not code and "\nOK (skipped=" in said
+        skipped += left_out
         print("✕" if code else "-" if left_out else "✓", name, f"({took:.1f} s)" if took > 3 else "", "left out" if left_out else "", flush=True)
         if code:
             bad += 1
             print(said)
-print(f"{len(all_) - bad} of {len(all_)} passed ({time.time() - start:.0f} seconds)")
+print(f"{len(all_) - bad - skipped} of {len(all_)} passed, {skipped} skipped ({time.time() - start:.0f} seconds)")
 sys.exit(1 if bad or not all_ else 0)

@@ -2,7 +2,7 @@
 leet widgets                      what there is, and what is in use
 leet widgets effect|border|letters|colour NAME
 Each is "auto" (from the wallpaper), "surprise" (another one every few minutes), or a name from here."""
-import colorsys, math, os, random, time
+import colorsys, math, random, time
 import themes
 
 sin, cos, exp, pi2 = math.sin, math.cos, math.exp, 6.2831853

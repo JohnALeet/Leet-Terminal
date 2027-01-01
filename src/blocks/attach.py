@@ -172,7 +172,7 @@ class Attach(Page):
         paths = []
         if a in ("files", "folder") and mac:
             what = "choose file with prompt \"Attach\" with multiple selections allowed" if a == "files" else "choose folder with prompt \"Attach\" with multiple selections allowed"
-            ok, s = out("/usr/bin/osascript", "-e", f"tell current application to activate", "-e", f"set o to \"\"\nrepeat with f in ({what})\nset o to o & POSIX path of f & linefeed\nend repeat\nreturn o", wait=900)
+            ok, s = out("/usr/bin/osascript", "-e", "tell current application to activate", "-e", f"set o to \"\"\nrepeat with f in ({what})\nset o to o & POSIX path of f & linefeed\nend repeat\nreturn o", wait=900)
             paths = [p for p in s.split("\n") if p] if ok else []
         elif a in ("files", "folder"):
             s = powershell("Add-Type -AssemblyName System.Windows.Forms; $o=New-Object Windows.Forms.Form -Property @{TopMost=$true}; " + (

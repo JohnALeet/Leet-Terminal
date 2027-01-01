@@ -1,23 +1,39 @@
 #!/bin/bash
 # Turns Leet Terminal off: takes out the lines install.sh added. Your notes, settings and files stay.
 set -eu
-for f in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.config/ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"; do
-  [ -f "$f" ] || continue
-  cp -p "$f" "$f.before-uninstall"
-  grep -vE -e '^ *config-file *= *.*ghostty/(leet|wave)\.conf"? *$' "$f.before-uninstall" | grep -vF -e 'ghostty/leet.zsh ] && source' -e '_TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools' -e 'ghostty/leet.bash ] && .' -e 'ghostty/leet-start.zsh ] && .' -e 'config-file = leet-linux.conf' -e 'ghostty/wave.zsh ] && source' > "$f" || true
-done
-# Claude's usage line, only if it is ours
-[ -f "$HOME/.claude/settings.json" ] && python3 - "$HOME/.claude/settings.json" <<'P' || true
-import json, sys
-d = json.load(open(sys.argv[1]))
-if "ai-usage statusline" in str((d.get("statusLine") or {}).get("command")):
-    del d["statusLine"]; json.dump(d, open(sys.argv[1], "w"), indent=2)
+cd "$(dirname "$0")"
+failed=()
+PYTHONPATH=src/blocks python3 -B - <<'P' || failed+=("startup lines")
+import os
+from base import HOME, replace_file
+
+def clean(file, *ours):
+    path = HOME + "/" + file
+    try:
+        with open(path, "rb") as f: lines, mode = f.readlines(), os.fstat(f.fileno()).st_mode
+    except FileNotFoundError: return
+    ours = {os.fsencode(line) for line in ours}
+    kept = [line for line in lines if line.rstrip(b"\r\n") not in ours]
+    if kept != lines:
+        replace_file(path + ".before-uninstall", b"".join(lines), mode)
+        replace_file(os.path.realpath(path), b"".join(kept), mode)
+
+def source(name, cmd):
+    path = "~/.config/ghostty/" + name
+    return f"[ -f {path} ] && {cmd} {path}"
+clean(".zshrc", source("wave.zsh", "source"), source("leet.zsh", "source"), source("leet-start.zsh", "."))
+clean(".bashrc", source("leet.bash", "."), '[[ $- == *i* && -t 1 && -z "$BASH_EXECUTION_STRING" && "$_TOOLS_SHOWN" != "$(tty)" ]] && { export _TOOLS_SHOWN="$(tty)"; ~/.local/bin/tools; }')
+clean(".config/ghostty/config", "config-file = leet-linux.conf")
+for file in ("config", "config.ghostty"):
+    clean("Library/Application Support/com.mitchellh.ghostty/" + file, *(f"config-file = {HOME}/.config/ghostty/{name}.conf" for name in ("leet", "wave")))
 P
-python3 "$HOME/.local/share/leet-blocks/beside.py" off 2>/dev/null || true
+beside=src/blocks/beside.py
+python3 "$beside" meter off || failed+=("Claude's usage line")
+python3 "$beside" off || failed+=("Claude's hooks")
 # Older versions made a copy of Ghostty called Leet Terminal.app, with an updater: stop that too.
 launchctl bootout "gui/$(id -u)/local.leet-terminal-update" 2>/dev/null || true
-rm -f "$HOME/Library/LaunchAgents/local.leet-terminal-update.plist"
-echo "Off. Open a new terminal window. To remove the files too:"
+rm -f "$HOME/Library/LaunchAgents/local.leet-terminal-update.plist" || failed+=("the old updater plist")
+echo "Open a new terminal window. To remove the files too:"
 echo "  rm -r ~/.local/share/leet-blocks ~/.claude/skills/hover-explain"
 echo "  rm -f ~/.local/bin/{leet,leet-closer,leet-drop,leet-shell,tools,notes,attach,resume,computers,agents,changes,ai-usage,leet-agents}"
 echo "  rm -r ~/.config/ghostty/{backgrounds,btop,yazi,linux,closer}      (backgrounds: the wallpapers, with the add-on)"
@@ -29,3 +45,7 @@ echo "  rm -f ~/.bashrc.before-uninstall ~/.zshrc.before-uninstall ~/.config/gho
 [ -n "${WSL_DISTRO_NAME:-}" ] && echo "  In Windows, delete %LOCALAPPDATA%\\Microsoft\\Windows Terminal\\Fragments\\LeetTerminal   (its profile). The font, Hack Nerd Font Mono, stays in Windows: Settings, Personalization, Fonts."
 echo "The line that puts ~/.local/bin on your PATH stays in ~/.zshrc or ~/.bashrc: other programs may use it."
 echo "Your notes are in ~/Notes. Copies of files from before the install are in ~/.leet-terminal-backup."
+if [ "${#failed[@]}" -gt 0 ]; then
+  printf '%s could not be removed.\n' "${failed[@]}" >&2
+  exit 1
+fi

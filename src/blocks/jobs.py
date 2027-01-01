@@ -274,7 +274,7 @@ def page():
     import textwrap, programs, projects, wishes
     from attach import Attach
     from ui import ago
-    from ui import cut, clean, GREEN, TEXT, DIM, BOLD, AMBER
+    from ui import cut, clean, GREEN, TEXT, DIM, AMBER
 
     class Queue(Attach):
         title, every, words, folder, look, reset = "Job queue: Claude does these when your limit has room", 3, "", None, False, False
@@ -389,6 +389,8 @@ def drop(i):
 # ------------------------------------------------------------- by typing
 def main(a):
     what = a[0] if a else "list"
+    if what == "_wake":
+        return wake()
     if what == "_work":
         return work()
     if what in ("-h", "--help", "help"):

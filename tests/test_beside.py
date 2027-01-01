@@ -1,5 +1,5 @@
 """beside.py: what happens beside Claude in either mode. A stand-in for Claude runs our hooks just as it does: from its settings, without a terminal."""
-import glob, json, os, shutil, subprocess, sys, unittest
+import fcntl, glob, json, os, shutil, subprocess, sys, unittest
 from unittest import mock
 import common, beside, probe, states
 
@@ -44,20 +44,37 @@ class Settings(unittest.TestCase):
             self.assertEqual(now()["hooks"]["Stop"][0], self.MINE["hooks"]["Stop"][0]); self.assertEqual(len(now()["hooks"]["Stop"]), 2)
         self.assertEqual(os.stat(beside.SETTINGS).st_mode & 0o777, 0o600)
         self.assertEqual(beside.install(False), ""); self.assertEqual(now(), self.MINE); self.assertEqual(beside.installed(), 0)
+    def test_old_termux_meter(self):
+        cmd = "/data/data/com.termux/files/usr/bin/python3 ~/.local/bin/ai-usage statusline"
+        for suffix in ("", " | mine"):
+            settings = {"statusLine": {"type": "command", "command": cmd + suffix}}
+            h = self.at(json.dumps(settings)); self.assertEqual(beside.install(False, meter=True), "")
+            self.assertEqual(json.loads(h.read(".claude/settings.json")), settings if suffix else {})
     def test_yours_beside_ours(self):
         """Your own hook may stand in one group with ours."""
         h = self.at("{}"); beside.install(True); d = json.loads(h.read(".claude/settings.json"))
         d["hooks"]["Stop"][0]["hooks"].append(self.MINE["hooks"]["Stop"][0]["hooks"][0]); h.put(".claude/settings.json", json.dumps(d))
         beside.install(False); self.assertEqual(json.loads(h.read(".claude/settings.json")), {"hooks": {"Stop": self.MINE["hooks"]["Stop"]}})
+    def test_hooks_only_where_we_put_them(self):
+        cmd = beside.COMMANDS[0]
+        group = {"hooks": [{"type": "command", "command": cmd}]}
+        mine = {"hooks": {"PreToolUse": [group], "SessionStart": [{**group, "matcher": "compact"}],
+                          "Stop": [{"hooks": [{"type": "command", "command": cmd + " && echo mine"}]}]}}
+        h = self.at(json.dumps(mine))
+        self.assertEqual(beside.install(True), ""); self.assertEqual(beside.install(False), "")
+        self.assertEqual(json.loads(h.read(".claude/settings.json")), mine)
     def test_links(self):
         """Never through a link into some other file; and settings that are a link themselves stay one."""
         h = self.at("{}"); h.put("other", "precious"); h.put("kept.json", "{}"); os.symlink(h.at + "/other", h.at + "/kept.json.new")
         os.unlink(beside.SETTINGS); os.symlink(h.at + "/kept.json", beside.SETTINGS)
         beside.install(True); self.assertEqual(h.read("other"), b"precious"); self.assertTrue(os.path.islink(beside.SETTINGS)); self.assertEqual(beside.installed(), len(beside.MOMENTS))
     def test_none_yet(self):
-        h = self.at("{}"); os.unlink(beside.SETTINGS)
+        self.at("{}"); os.unlink(beside.SETTINGS)
         self.assertEqual(beside.install(False), ""); self.assertFalse(os.path.exists(beside.SETTINGS))
         self.assertEqual(beside.install(True), ""); self.assertEqual(beside.installed(), len(beside.MOMENTS))
+    def test_empty_file(self):
+        for words in ("", " \n"):
+            self.at(words); self.assertEqual(beside.install(True), ""); self.assertEqual(beside.installed(), len(beside.MOMENTS))
     def test_damaged_file_is_left_alone(self):
         for words in ('{"model": ', "[]", '{"hooks": []}', '{"hooks": {"Stop": {}}}'):
             h = self.at(words)
@@ -161,6 +178,47 @@ class Moments(unittest.TestCase):
         self.assertTrue(t.until(lambda: journal()["asked"] == "queued")); self.assertEqual(journal()["draft"], "")
         self.assertNotIn(b"133;A;", t.got)                 # Claude refuses this code from a hook: Return makes the mark
         t.send(b"words"); t.read(.2); t.send(b"\r"); self.assertTrue(t.until(lambda: t.got.count(b"133;A;") == 1))
+    def test_receipt_needs_a_copy(self):
+        import moments, watch
+        with probe.Home() as h, mock.patch.object(states, "DIR", h.at + "/state/"):
+            w = watch.Watch.__new__(watch.Watch)
+            w.claude, w.local, w.tty, w.set, w.folder, w.book = True, True, "/dev/test", {}, h.at, {}
+            w.core, w.mark, w.turn = mock.Mock(), mock.Mock(), mock.Mock()
+            for result in ("off", 1, None, 0):              # disabled, failed, still copying, copied
+                w.core.guard.copy.return_value = None if result == "off" else mock.Mock(**{"poll.return_value": result})
+                w.sent("same words")
+                with states.pane(w.tty) as d:
+                    self.assertEqual(d.get("copied", []), [moments.receipt("same words")] if result == 0 else [])
+
+    def test_busy_prompt_lock(self, **how):
+        h, t = self.start(**how)
+        fd = os.open(h.at + "/.cache/leet-blocks/state", os.O_RDONLY); self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.tell(h, t, "UserPromptSubmit", "busy", "before the change")
+        self.assertEqual(self.said, {})
+        self.assertIn("before the change", [x[2] for x in self.copies(h)])
+
+    def test_busy_prompt_lock_wrapped(self):
+        self.test_busy_prompt_lock(settings="")
+
+    def test_busy_prompt_lock_failure(self):
+        h, t = self.start()
+        os.makedirs(h.at + "/.local/state/leet-terminal", exist_ok=True); h.put(".local/state/leet-terminal/snaps", "no folder")
+        fd = os.open(h.at + "/.cache/leet-blocks/state", os.O_RDONLY); self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.tell(h, t, "UserPromptSubmit", "busy", "a prompt")
+        self.assertIn("could not remember", self.said.get("systemMessage", ""))
+        self.assertIn(b"\tundo\t", h.read(".cache/leet-blocks/faults"))
+
+    def test_busy_prompt_lock_copy_unconfirmed(self):
+        h, t = self.start()
+        h.broken("beside.py", "")                      # load moments from this home beside the script
+        h.broken("moments.py", "def remember(*a): return quietly(base.PY, '-c', 'import time; time.sleep(0.2); exit(1)')")
+        fd = os.open(h.at + "/.cache/leet-blocks/state", os.O_RDONLY); self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.tell(h, t, "UserPromptSubmit", "busy", "a prompt")
+        self.assertIn("undo", self.said.get("systemMessage", ""))
+
     def test_handoff_on_return(self):
         h, t = self.start(settings="")
         # The watch can read these last letters on Return, before the first hook has run.
@@ -184,7 +242,9 @@ class Moments(unittest.TestCase):
         for words in ("first queued", "second queued", "second queued"):
             self.tell(h, t, "UserPromptSubmit", "busy", words)
         listed = self.copies(h)
-        self.assertCountEqual([x[2] for x in listed if x[3] == "prompt"], ["first queued", "second queued", "second queued"])
+        # Never one too few. One more is right where a copy took over two seconds: then the hook makes its own (test_receipt_needs_a_copy).
+        for words, want in (("first queued", 1), ("second queued", 2)):
+            self.assertIn(sum(x[2] == words and x[3] == "prompt" for x in listed), (want, want + 1))
     def test_outside_leet(self):
         h, t = self.start(launch=False); self.tell(h, t, "UserPromptSubmit", "busy", "not ours")
         self.assertFalse(glob.glob(h.at + "/.cache/leet-blocks/state/*"))
@@ -196,6 +256,31 @@ class Moments(unittest.TestCase):
     def test_without_a_person(self):
         h, t = self.start(env={"KIND": "sdk"})
         self.assertEqual(self.tell(h, t, "UserPromptSubmit", "", "a prompt"), "")
+    def test_launch_under_lock(self):
+        for simple in (True, False):
+            with self.subTest(simple=simple), probe.Home(settings="simple on\n" if simple else "") as h:
+                folder = h.at + "/.cache/leet-blocks/state"
+                os.mkdir(folder); fd = os.open(folder, os.O_RDONLY)
+                h.put("claude", f"#!{probe.PY}\nimport os\nprint('STARTED', os.getenv('LEET_CHAT', 'alone'))\n", 0o755)
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", h.at + "/claude"], h.env, cwd=h.at)
+                try:
+                    self.assertTrue(t.until(lambda: b"STARTED alone" in t.got, 6), t.got)
+                    self.assertEqual(os.listdir(folder), [])
+                finally:
+                    os.close(fd); t.close()
+    def test_interrupted_pane(self):
+        import relay, time
+        with probe.Home() as h, mock.patch.object(states, "DIR", h.at + "/state/"), mock.patch.object(relay, "FAULTS", h.at + "/faults"):
+            def stalled():
+                with states.pane("tty1") as d:
+                    d["seen"] = True
+                    time.sleep(1)
+            guard = relay.Guard(.05); guard.start(); guard.ask("watch", stalled)
+            self.assertEqual(os.listdir(states.DIR), [])
+            with states.pane("tty1") as d:                  # a fresh fd can take the interrupted writer's lock
+                self.assertEqual(d, {})
+            self.assertFalse(guard.off("watch"))
     def test_invitation(self):
         with probe.Home() as h, mock.patch.object(states, "DIR", h.at + "/state/"), mock.patch.object(beside, "HOME", h.at):
             child, outer = os.getppid(), "/dev/outer"

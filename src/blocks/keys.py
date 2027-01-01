@@ -32,7 +32,7 @@ class Keys(Page):
     def buttons(self):
         return [("Change them", "edit")]
     def lines(self, w):
-        rows, head, two = [], "", w >= 96
+        rows, head = [], ""
         for h, key, command, what in self.rows:
             if h != head:
                 rows += [([], None)] * bool(head) + [([(h, "1;" + BOLD)], None)]
