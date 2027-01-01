@@ -2,7 +2,7 @@
 computer), and the watch (names on tabs, alerts, snapshots for undo, recovery). relay.py asks them, and does
 without any that fails. None of them may stand between you and the program: they answer, relay.py passes on."""
 import base64, fcntl, glob, json, os, re, select, shlex, struct, subprocess, sys, tarfile, termios, threading, time
-import recover, states, textbox
+import base, moments, recover, states, textbox
 from relay import FOCUS, unfinished
 
 HOME = os.path.expanduser("~")
@@ -13,45 +13,35 @@ NOTICE = re.compile(rb"\x1b\](?:777;notify;|9;(?!4;))[^\x07\x1b]*(?:\x07|\x1b\\)
 DOTS = {"working": "🔵 ", "waiting": "🟠 ", "done": "🟢 "}
 PASTE = re.compile(rb"\x1b\[200~(.*?)\x1b\[201~", re.S)
 
-def settings():
-    try:
-        return dict(l.strip().split(" ", 1) for l in open(HOME + "/.config/ghostty/leet-settings") if " " in l.strip() and l[0] != "#")
-    except OSError:
-        return {}
-
-def project(folder):
-    """The name of the project a folder is in."""
-    p = folder
-    while p not in ("/", HOME, ""):
-        if os.path.exists(p + "/.git"):
-            return os.path.basename(p)
-        p = os.path.dirname(p)
-    return "Home" if folder == HOME else os.path.basename(folder) or "/"
-
 class Watch:
     """Follows what the AI in this terminal is doing: names the tab, tells you when it needs you, and
     remembers the project's files before each prompt."""
     def __init__(self, core, box):
         self.core, self.box, self.tty, self.folder = core, box, os.ttyname(0), os.getcwd()
         self.app = {"claude": "Claude", "kiro-cli": "Kiro", "gemini": "Gemini", "codex": "Codex"}.get(os.path.basename(core.command[0]), os.path.basename(core.command[0]))
-        self.name, self.topic = project(self.folder), ""
+        self.name, self.topic = moments.project(self.folder), ""
         self.state, self.since, self.seen, self.focused, self.shown = "", time.time(), True, True, None
-        self.last_out, self.looked, self.set, self.stamp = time.time(), 0, settings(), 0
+        self.last_out, self.looked, self.set, self.stamp = time.time(), 0, base.settings(), 0
         self.local = not core.to and not core.host
         self.book = dict(pid=os.getpid(), app=self.app, folder=self.folder, tty=self.tty, command=" ".join(shlex.quote(c) for c in core.command), started=time.time(), asked="", draft="", id="", state="", t=time.time())
         self.count = 0                                     # letters typed since the last Return
         self.booked, self.typed, self.ready = None, 0, os.environ.pop("LEET_DRAFT", "")
-        self.mine = ""
+        self.mine, self.taking = "", None
         self.snap("When you started " + self.app, "start")
 
-    def on(self, name, first="on"):
-        return self.set.get(name, first) == "on"
-
     def snap(self, words, kind="prompt"):
-        if self.local and self.on("snapshots"):
-            code = "import sys; sys.path.insert(0, sys.argv[1]); sys.dont_write_bytecode = True\nimport snap\ntry: snap.Snap(sys.argv[2]).take(sys.argv[3], sys.argv[4])\nexcept OSError: pass"
-            subprocess.Popen(["/usr/bin/python3", "-c", code, os.path.dirname(os.path.abspath(__file__)), self.folder, words, kind], start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self.local:
+            self.taking = moments.remember(self.set, self.folder, words, kind)
+
+    def taken(self):
+        """Did the last snapshot work? If not, the tab says so until one does."""
+        if self.taking and self.taking.poll() is not None:
+            failed, self.taking = self.taking.returncode, None
+            if failed:
+                self.core.guard.bad["undo"] = 1
+                self.core.lost("undo")
+            elif self.core.guard.bad.pop("undo", 0):
+                self.core.out(self.title())
 
     def sent(self, words):
         """You pressed Return with words in the text box."""
@@ -80,7 +70,7 @@ class Watch:
             pass
 
     def title(self):
-        if not self.on("tab-names"):
+        if not moments.on(self.set, "tab-names"):
             return b""
         name = self.mine or self.name + (" · " + self.topic if self.topic else "" if self.name == self.app else " · " + self.app)
         return ("\x1b]2;" + DOTS.get(self.state if self.state != "done" or not self.seen else "", "") + name + "\x07").encode()
@@ -89,9 +79,9 @@ class Watch:
         """What the program writes, with our name on the tab and without its own alerts."""
         if b"\x1b]" not in d:
             return d
-        if self.on("alerts"):
+        if moments.on(self.set, "alerts"):
             d = NOTICE.sub(b"", d)
-        if self.on("tab-names"):
+        if moments.on(self.set, "tab-names"):
             def named(m):
                 t = re.sub(r"^[^\w(]+", "", m[1].decode("utf-8", "replace")).strip()
                 self.topic = "" if not t or t.lower() in (self.app.lower(), self.name.lower(), "claude code", "kiro-cli") else t if len(t) <= 32 else t[:31] + "…"
@@ -111,14 +101,10 @@ class Watch:
         long, self.state, self.since = time.time() - self.since, state, time.time()
         self.seen = state == "working" or self.focused
         self.save()
-        if state in ("waiting", "done") and not self.focused and self.on("alerts") and (state == "waiting" or long > 8):
-            says = "needs an answer from you" if state == "waiting" else "has finished" if self.app == "Claude" else "has finished, or asks you something"
-            clean = lambda s: re.sub(r"[\x00-\x1f\x7f;]+", " ", s)
-            self.core.out(f"\x1b]777;notify;{clean(self.name)};{self.app} {says}{': ' + clean(self.topic) if self.topic else ''}\x07".encode())
-        if state == "done" and self.local:                 # the project's tests, if you turned them on
-            subprocess.Popen(["/usr/bin/python3", os.path.dirname(os.path.abspath(__file__)) + "/finish.py", "_after", self.folder], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if state == "done" and self.on("review-auto", "off") and self.local:
-            subprocess.Popen([HOME + "/.local/bin/leet", "review", "--if-changed"], env={**os.environ, "LEET_TTY": self.tty}, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if state in ("waiting", "done") and not self.focused and (state == "waiting" or long > 8):
+            self.core.out(moments.alert(self.set, self.app, self.name, self.topic, state).encode())
+        if state == "done" and self.local:
+            moments.finished(self.set, self.folder, self.tty)
 
     def save(self):
         states.save(self.tty, pid=os.getpid(), app=self.app, project=self.name, topic=self.topic, folder=self.folder, state=self.state, t=self.since, seen=self.seen)
@@ -177,12 +163,13 @@ class Watch:
         try:
             t = os.stat(HOME + "/.config/ghostty/leet-settings").st_mtime_ns
             if t != self.stamp:
-                self.stamp, self.set = t, settings()
+                self.stamp, self.set = t, base.settings()
         except OSError:
             pass
         if self.shown is None:
             self.shown = True
             self.save()
+        self.taken()
         self.journal(now)
         if self.app == "Claude" and self.local:            # it says so itself
             try:
@@ -419,7 +406,7 @@ class Extras:
     def on_arrow(self, col, row):
         """Is this the little arrow at the start of the text box?"""
         if sys.platform == "darwin" and os.environ.get("TERM_PROGRAM") == "ghostty":
-            return False                                   # there it is a button of its own (closer.swift), not the arrow
+            return False                                   # there it is a button of its own (closer/clips.swift), not the arrow
         if col > 3 or self.core.to or self.core.host:                # a program on another computer: its files are there
             return False
         s = self.follow()

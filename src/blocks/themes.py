@@ -362,7 +362,7 @@ def apply(save):
         f"selection-background = #{L['select']}\nselection-foreground = #{L['text']}\nsplit-divider-color = #{L['line']}\n"
         f"font-family = \"\"\nfont-family = {L['font']}\nwindow-theme = {look.split('-')[1]}\n" + (f"custom-shader = {halo}\ncustom-shader-animation = {moving}\n" if sys.platform == "darwin" and not calm else "")
         + "".join(f"palette = {i}=#{c}\n" for i, c in enumerate(L["palette"].split())))
-    if sys.platform == "linux":                             # the lines between the blocks; leet-shell has tmux read it
+    if sys.platform == "linux":                             # the lines between the blocks; shell.py has tmux read it
         write(DIR + "theme-tmux.conf", f"# Written by: leet theme ({look}).\nset -g pane-border-style \"fg=#{L['line']}\"\nset -g pane-active-border-style \"fg=#{L['accent']}\"\n"
               f"set -g status-style \"bg=#{L['back']},fg=#{L['text']}\"\nset -g window-status-current-format \"#[bg=#{L['accent']},fg=#{L['ink']},bold] #{{=24:#{{E:@tabname}}}} \"\n")
     if new and sys.platform == "darwin" and not os.environ.get("LEET_CHECKING"):

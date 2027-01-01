@@ -105,9 +105,9 @@ def says(d):
     """In a few words."""
     if not d:
         return ""
-    import blocks
+    from ui import ago
     took = f" in {d['took']} s" if d.get("took", 0) >= 1 else ""
-    return {"running": "Its tests are running…", "pass": f"✓ Tests pass{took} · {blocks.ago(d['t'])}", "fail": f"✗ Tests fail · {blocks.ago(d['t'])}",
+    return {"running": "Its tests are running…", "pass": f"✓ Tests pass{took} · {ago(d['t'])}", "fail": f"✗ Tests fail · {ago(d['t'])}",
             "long": "✗ The tests took over 10 minutes and were stopped", "lacks": "The tests can't run: pytest is not installed"}.get(d.get("state"), "")
 
 def run(folder, show=False):

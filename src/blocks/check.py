@@ -74,7 +74,7 @@ def understood(L, words):
 
 # ---------------------------------------------------------------- the checks: each yields (level, words, what to do)
 def scripts(o):
-    files = sorted(set(glob.glob(B + "*.py") + [BIN + n for n in ("leet", "ai-usage", "crossover", "leet-picture", "agents", "leet-shell", "tools")] + glob.glob(B + "*.bash") + glob.glob(G + "*.bash") + glob.glob(G + "*.zsh") + glob.glob(G + "*.sh") + [G + "web.mjs"] + glob.glob(G + "linux/*") + glob.glob(G + "termux/*") + glob.glob(G + "closer/*.swift")))
+    files = sorted(set(glob.glob(B + "*.py") + [BIN + n for n in ("leet", "ai-usage", "crossover", "leet-picture", "agents", "leet-shell", "tools")] + glob.glob(B + "*.bash") + glob.glob(G + "*.bash") + glob.glob(G + "*.zsh") + glob.glob(G + "*.sh") + [G + "web.mjs"] + glob.glob(G + "linux/*") + glob.glob(G + "termux/*") + glob.glob(G + "closer/**/*.swift", recursive=True)))
     files = [f for f in files if os.path.isfile(f) and ".before" not in f]
     def one(f):
         first = read(f)[:80].split("\n")[0]
@@ -139,8 +139,8 @@ def menu(o):
 
 def keys(o):
     L, seen, bad, n = o["leet"], {}, 0, 0
-    codes = set(re.findall(r'"([^"]+|\\\\)": kVK_', read(G + "closer/closer.swift")))
-    file = "leet-keys" if MAC else "leet-keys-linux"       # there it is a list to look at: the keys are set in leet-shell and tmux.conf
+    codes = set(re.findall(r'"([^"]+|\\\\)": kVK_', read(G + "closer/closer/keys.swift")))
+    file = "leet-keys" if MAC else "leet-keys-linux"       # there it is a list to look at: the keys are set in tmux.conf
     for l in read(G + file).split("\n"):
         m = re.match(r"(\S+) = (.*?) \| (.+)", l)
         if not m:
@@ -188,14 +188,14 @@ for m, names in ((os, "replace rename unlink remove mkdir makedirs symlink chmod
             try: return _f(*a, **k)
             except OSError: pass
         setattr(m, f, quiet)
-import ui, blocks
+import ui, blocks, page
 ui.UI.__enter__ = lambda self: self
 ui.UI.__exit__ = lambda self, *a: False
 def once(self):
     self.draw(); shown = "".join(c for r in self.ui.cells for c, _ in r).strip()
     self.lines(self.ui.w - 3); self.buttons()
     end("ok" if len(shown) > 5 else "it is empty")
-blocks.Page.run = once
+page.Page.run = once
 try:
     blocks.main(); end("it did not draw")
 except SystemExit as e: end("it stopped: %s" % e)
@@ -292,7 +292,7 @@ def linux(o):
                 code, said = run("tmux", "-L", "check", "source-file", G + "tmux.conf", env=env)
                 if code or said:
                     bad += 1
-                    yield BAD, "tmux doesn't accept its settings: " + said.replace(HOME, "~").split("\n")[0][:200], AGAIN + ". Leet needs tmux 3.3 or newer; you have " + run("tmux", "-V")[1]
+                    yield BAD, "tmux doesn't accept its settings: " + said.replace(HOME, "~").split("\n")[0][:200], AGAIN + ". Leet needs tmux 3.4 or newer; you have " + run("tmux", "-V")[1]
         finally:
             run("tmux", "-L", "check", "kill-server", env=env)
             shutil.rmtree(tmp, ignore_errors=True)
@@ -347,6 +347,11 @@ def layers(o):
     if faults:
         when, part, what = faults[-1]
         yield WARN, f"{len(faults)} time{'s' * (len(faults) > 1)} in the last 7 days an extra failed and was left out; your keys went on. The last: {part}, {what}, {when}", "Show Claude this line. To do without the extras in an AI: leet toggle simple"
+    import beside
+    simple, hooks = o["leet"].settings().get("simple") == "on" if o.get("leet") else None, beside.installed()
+    if simple is not None and hooks != len(beside.MOMENTS) * simple:
+        bad_ = beside.install(simple) if o["fix"] else "not mended"
+        yield (OK, "Claude's hooks for simple mode are in order again", "") if not bad_ else (WARN, "Simple mode is on, but Claude doesn't tell us when you send a prompt, so undo and alerts are off" if simple else "Simple mode is off, but its hooks are still in Claude's settings (harmless)", "Run: leet check --fix")
     missed = read(C + "box-unread").strip().split("\n")
     if len(missed) >= 3:
         yield WARN, f"The words in Claude's text box could not be read {len(missed)} times in a row, last on {missed[-1]}. An update of Claude may draw it in a new way", "Your chats go on, but recover and undo won't show those words. Show Claude this line"
@@ -386,14 +391,14 @@ def helper(o):
     """The program that draws the x, the title bar buttons and the running line, and listens for keys."""
     if not MAC:
         return
-    exe, src = BIN + "leet-closer", G + "closer/closer.swift"
+    exe, src = BIN + "leet-closer", glob.glob(G + "closer/closer/*.swift")
     if not os.path.exists(exe):
         yield BAD, "The helper isn't installed, so keys and the x don't work", "Run: leet update back, or ask Claude to build it"
         return
-    code, said = run("/bin/ps", "-axo", "pid=,etime=,comm=")
+    code, said = run("/bin/ps", "-axo", "pid=,etime=,args=")
     rows = [l.split(None, 2) for l in said.split("\n") if re.search(r"/(leet|wave)-closer$", l)]
     fresh = os.path.getmtime(exe)
-    behind = os.path.exists(src) and os.path.getmtime(src) > fresh + 1
+    behind = any(os.path.getmtime(p) > fresh + 1 for p in src)
     if behind:
         yield WARN, "The helper is older than its source: the newest changes aren't in it", "Ask Claude to build and install the helper"
     if not rows:
@@ -412,12 +417,15 @@ def helper(o):
         for x in t.split(":"):
             s = s * 60 + int(x)
         return s + int(d or 0) * 86400
+    off = [p for p in ("wallpaper", "buttons") if f"-closer --part {p}\n" not in said + "\n"]      # programs of their own
     old = min(seconds(r[1]) for r in rows) > time.time() - fresh + 30
     if old and o["fix"]:
         os.utime(exe)                                      # it sees this, stops by itself, and the next prompt starts the new one
         yield OK, "The helper was an old one. It changes to the new one in half a minute", ""
     elif old:
         yield WARN, "The helper that is running is older than the installed one", "Press Enter in a terminal and wait half a minute, or run: leet check --fix"
+    elif off:
+        yield WARN, f"Part of the helper isn't running: {few(off)}. The keys go on without it", "Run: leet reload   (why it stopped is in ~/Library/Logs/leet-closer.log)"
     else:
         yield OK, "The helper is running" + ("" if behind else ", up to date,") + " and has the Accessibility permission", ""
 
@@ -448,7 +456,7 @@ def clicks(o):
         yield OK, f"Clicks reach all {len(front)} open terminals", ""
 
 def arrow(o):
-    """The paperclip where you type: closer.swift works out its row from the words on the screen."""
+    """The paperclip where you type: clips.swift works out its row from the words on the screen."""
     if not MAC:
         return
     rule = "─" * 60
@@ -721,7 +729,8 @@ def count(got):
     return n, ("Everything works." if not n[0] + n[1] else f"{n[0]} broken, {n[1]} to look at, {n[2]} fine.")
 
 try:
-    from blocks import Page, GREEN, AMBER, DIM, TEXT, BOLD, RED
+    from page import Page
+    from ui import GREEN, AMBER, DIM, TEXT, BOLD, RED
 except Exception:                                          # blocks.py itself is broken: the text version still works
     Page = object
 

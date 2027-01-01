@@ -1,5 +1,5 @@
 # Leet Terminal's keys on Windows and Linux. KEYS = what it runs (leet ...) | what it does
-# This is a list to look at. The keys themselves are set in leet-shell, tmux.conf and leet-linux.conf.
+# This is a list to look at. The keys themselves are set in tmux.conf and leet-linux.conf.
 # Find and go
 alt+p = find | Find anything: chats, projects, files, notes, commands
 alt+shift+o = projects | Open a project with its layout

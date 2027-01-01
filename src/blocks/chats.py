@@ -59,8 +59,8 @@ READ = {"Claude": claude, "Kiro": kiro, "Codex": codex}
 def about(ai, path, id_):
     """(title, folder, id) as the AI itself keeps them."""
     if ai == "Claude":
-        import blocks
-        return (*(blocks.chat(path) or ("", "")), id_)
+        import saved
+        return (*(saved.chat(path) or ("", "")), id_)
     if ai == "Kiro":
         d = json.load(open(os.path.dirname(path) + "/session.json"))
         if d.get("parentSessionId") or (d.get("title") or "").startswith("Subagent"):
@@ -182,8 +182,8 @@ def ask(text):
 
 def command(ai, id_):
     if ai == "Claude":
-        import blocks
-        return blocks.chat_command(id_)
+        import saved
+        return saved.chat_command(id_)
     return {"Kiro": "kiro-cli chat --resume-id ", "Codex": "codex resume ", "Gemini": "gemini --resume "}[ai] + shlex.quote(id_)
 
 def search(text, most=20, db=None, again=True):
@@ -222,8 +222,8 @@ def search(text, most=20, db=None, again=True):
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         return print(__doc__)
-    import blocks
-    from ui import clean, cut
+    import programs
+    from ui import ago, clean, cut
     if not os.path.exists(DB) and sys.stderr.isatty():
         print("Reading your chats for the first time…", file=sys.stderr)
     found = search(" ".join(a), 12, fill())
@@ -234,7 +234,7 @@ def main(a):
     c = lambda code, s: f"\x1b[{code}m{s}\x1b[0m" if tty else s
     for i, f in enumerate(found, 1):
         line = clean(f["line"].replace("\x01", "⟦").replace("\x02", "⟧"))
-        print(f"{c('1;32', f'{i:>2}')} {c('1', cut(clean(f['title']), w - 40))}  {c('2', os.path.basename(f['folder']) + ' · ' + f['ai'] + ' · ' + blocks.ago(f['t']))}")
+        print(f"{c('1;32', f'{i:>2}')} {c('1', cut(clean(f['title']), w - 40))}  {c('2', os.path.basename(f['folder']) + ' · ' + f['ai'] + ' · ' + ago(f['t']))}")
         print("   " + ("you: " if f["me"] else f["ai"] + ": ") + re.sub("⟦(.*?)⟧", lambda m: c("1;33", m[1]), line))
     if not (tty and sys.stdin.isatty()):
         return
@@ -246,7 +246,7 @@ def main(a):
         f = found[int(n) - 1]
         os.chdir(f["folder"])
         if sys.platform != "darwin":
-            blocks.become(f["command"])
+            programs.become(f["command"])
         shell = os.environ.get("SHELL", "/bin/bash")
         os.execv(shell, [shell, "-lic", f["command"]])
 

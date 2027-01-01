@@ -1,5 +1,5 @@
 """wrap.py: every key you type in an AI goes through it, and everything the AI draws."""
-import json, os, random, re, shutil, time, unittest
+import json, os, random, re, shutil, subprocess, time, unittest
 import common, extras, probe, relay
 
 OURS = re.compile(rb"\x1b\[\?1004[hl]|\x1b\]12;[^\x07]*\x07|\x1b\]112\x07|\x1b\[6n|\x1b\]2;[^\x07]*\x07")       # what wrap.py adds itself: focus, the cursor's colour, the tab's name
@@ -168,9 +168,11 @@ class Broken(unittest.TestCase):
                 t.close()
 
     def one(self, name):
-        notes, _ = self.broken(f"def bad(*a): raise KeyError('secret')\nExtras.{name} = bad")
+        notes, got = self.broken(f"def bad(*a): raise KeyError('secret')\nExtras.{name} = bad")
         self.assertIn("KeyError", notes); self.assertNotIn("secret", notes)
         self.assertEqual(len(notes.splitlines()), 1, notes)              # off after the first time
+        if name not in ("leave", "ended"):                               # those come when it is over
+            self.assertEqual(got.count("are off: leet check".encode()), 1)
     def test_cannot_load(self):
         self.assertIn("start", self.broken("this is not Python")[0])
         self.assertIn("start", self.broken("import no_such_file")[0])
@@ -189,6 +191,37 @@ class Broken(unittest.TestCase):
 
 for _n in ("rest", "quiet", "drawn", "tick", "filter", "heard", "typed", "leave", "ended"):
     setattr(Broken, "test_" + _n, lambda self, n=_n: self.one(n))
+
+class Mark(unittest.TestCase):
+    """The name on the tab tells you that something is off."""
+    def chat(self, extra="", settings="tab-names off\nalerts off\nreview-auto off\n", store=True):
+        """An AI that names its tab each time you press a key, in a project."""
+        h = probe.Home(settings=settings); h.__enter__(); self.addCleanup(h.__exit__)
+        shutil.copytree(probe.BLOCKS, h.at + "/blocks")
+        with open(h.at + "/blocks/extras.py", "a") as f:
+            f.write("\n" + extra + "\n")
+        h.put("ai.py", "import os, tty\ntty.setraw(0)\nos.write(1, b'ready')\nwhile os.read(0, 9): os.write(1, b'\\x1b]0;its name\\x07')\n")
+        subprocess.run(["git", "init", "-q", h.at + "/shop"], check=True); h.put("shop/a.txt", "one\n")
+        os.makedirs(h.at + "/.local/state/leet-terminal", exist_ok=True)
+        store or h.put(".local/state/leet-terminal/snaps", "a file where the folder should be")
+        t = probe.Terminal([probe.PY, h.at + "/blocks/wrap.py", probe.PY, h.at + "/ai.py"], h.env, cwd=h.at + "/shop"); self.addCleanup(t.close)
+        self.assertTrue(t.until(lambda: b"ready" in t.got, 30))
+        return h, t
+    def name(self, t):
+        t.got = b""; t.send(b"a"); self.assertTrue(t.until(lambda: b"its name\x07" in t.got, 30))
+        return re.search(rb"\x1b\][02];([^\x07]*its name)\x07", t.got)[1].decode()
+    def test_all_well(self):
+        h, t = self.chat()
+        self.assertEqual(self.name(t), "its name"); self.assertEqual(h.read(".cache/leet-blocks/faults"), b"")
+    def test_extra_off(self):
+        h, t = self.chat("def bad(*a): raise KeyError\nExtras.tick = bad")
+        self.assertTrue(t.until(lambda: "⚠ Undo and alerts are off".encode() in t.got, 30)); self.assertEqual(self.name(t), "⚠ its name")
+    def test_undo_fails_and_works_again(self):
+        h, t = self.chat("Extras.again = lambda self, d: (d == b'z' and self.watch.snap('again'), old(self, d))[1]\nold = Extras.heard\nExtras.heard = Extras.again", store=False)
+        self.assertTrue(t.until(lambda: "⚠ Undo is not working".encode() in t.got, 30), t.got); self.assertEqual(self.name(t), "⚠ its name")
+        self.assertIn(b"\tundo\t", h.read(".cache/leet-blocks/faults"))
+        os.unlink(h.at + "/.local/state/leet-terminal/snaps"); t.send(b"z")
+        self.assertTrue(t.until(lambda: self.name(t) == "its name", 30))
 
 class Simple(unittest.TestCase):
     def test_nothing_between(self):

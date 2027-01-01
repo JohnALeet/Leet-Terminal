@@ -1,11 +1,23 @@
 """The one layer between you and an AI. It passes your keys to the program, and what the program draws to you.
 Nothing else belongs here. The extras (extras.py) are asked through a Guard: if one fails or hangs, your key
-goes on as you typed it, that part stays off, and `leet check` tells you."""
+goes on as you typed it, that part stays off, the name on the tab gets a ⚠, and `leet check` tells you why."""
 import fcntl, os, pty, re, select, signal, struct, sys, termios, threading, time, traceback, tty
 
 FAULTS = os.path.expanduser("~/.cache/leet-blocks/faults")
 SUSPEND = (b"\x1a", b"\x1b[122;5u")                        # Ctrl Z
 FOCUS = re.compile(rb"\x1b\[[IO]")                         # you came to this terminal, or left it
+NAME = re.compile(rb"\x1b\][02];(?!\xe2\x9a\xa0)")           # a new name for the tab starts, without a ⚠ yet
+LOST = {"box": "Paperclip and select all are off", "watch": "Undo and alerts are off", "undo": "Undo is not working", "start": "The extras are off"}
+
+def note(part, e):
+    """A line for leet check: where and what kind, never what you typed."""
+    try:
+        at = traceback.extract_tb(e.__traceback__)[-1:]
+        where = f"{os.path.basename(at[0].filename)} line {at[0].lineno}" if at else "?"
+        with open(FAULTS, "a") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t{part}\t{type(e).__name__} in {where}\n")
+    except OSError:
+        pass
 
 class Slow(BaseException):
     """An extra took too long. Not an Exception, so that the extra can't catch it by accident."""
@@ -41,13 +53,7 @@ class Guard:
 
     def fault(self, part, e):
         self.bad[part] = self.bad.get(part, 0) + 1
-        try:
-            at = traceback.extract_tb(e.__traceback__)[-1:]
-            where = f"{os.path.basename(at[0].filename)} line {at[0].lineno}" if at else "?"
-            with open(FAULTS, "a") as f:                   # where and what kind; never what you typed
-                f.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t{part}\t{type(e).__name__} in {where}\n")
-        except OSError:
-            pass
+        note(part, e)
 
 def unfinished(d):
     """Where a code starts that this output breaks off in the middle of (a picture is one long code), or -1."""
@@ -73,6 +79,8 @@ class Relay:
         self.guard, self.extras = Guard(), None
 
     def write(self, d):
+        if self.guard.bad and b"\x1b]" in d:               # an extra is off: every name of the tab says so
+            d = NAME.sub(b"\\g<0>" + "⚠ ".encode(), d)
         while d:
             d = d[os.write(1, d):]
 
@@ -82,6 +90,10 @@ class Relay:
             self.held += d
         else:
             self.write(d)
+
+    def lost(self, part):
+        """Say on the tab what is off, until the tab gets its next name."""
+        self.out(f"\x1b]2;{LOST.get(part, 'An extra is off')}: leet check\x07".encode())
 
     def send(self, d):
         """Keys, to the program."""
@@ -102,6 +114,8 @@ class Relay:
         if not self.extras or self.guard.off(part):
             return other
         said = self.guard.ask(part, lambda: getattr(self.extras, name)(*a), other=other)
+        if self.guard.off(part) and part in LOST:
+            self.lost(part)
         if part == "watch" and self.guard.off(part):       # it can't follow this chat any more: then the lists shouldn't show an old state
             self.guard.ask("leave", self.extras.leave)
         return said
@@ -180,6 +194,8 @@ class Relay:
             signal.signal(s, self.cut)
         tty.setraw(0)
         self.guard.ask("start", self.load)
+        if self.guard.off("start"):
+            self.lost("start")
         self.out(b"\x1b[?1004h")                           # tell us when you come and go
         try:
             while True:

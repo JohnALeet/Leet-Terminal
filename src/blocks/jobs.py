@@ -251,17 +251,18 @@ def back(i):
 
 # ------------------------------------------------------------- the page
 def page():
-    import textwrap, blocks, wishes
-    from blocks import Attach, ago
+    import textwrap, programs, projects, wishes
+    from attach import Attach
+    from ui import ago
     from ui import cut, clean, GREEN, TEXT, DIM, BOLD, AMBER
 
     class Queue(Attach):
         title, every, words, folder, look, reset = "Job queue: Claude does these when your limit has room", 3, "", None, False, False
 
         def load(self):
-            import more
+            import opener
             if self.folder is None:
-                self.folder = wishes.project_of(more.folder_now())
+                self.folder = wishes.project_of(opener.folder_now())
             try:
                 self.data, self.bad = read(), ""
             except (OSError, ValueError) as e:
@@ -342,7 +343,7 @@ def page():
                 with change() as d:
                     d["items"] = [i for i in d["items"] if i["state"] != "done"]
             elif a[0] == "for":
-                found = [p for _, p in blocks.projects()[:12]]
+                found = [p for _, p in projects.projects()[:12]]
                 self.folder = self.ui.choose("Which project is it for?", [(wishes.name(p), p) for p in found]) or self.folder
             elif a[0] in ("look", "reset"):
                 setattr(self, a[0], not getattr(self, a[0]))
@@ -351,7 +352,7 @@ def page():
                 if not i:
                     return self.load()
                 if a[0] == "open":
-                    self.after = () if blocks.tab(back(i), i["folder"]) else (back(i), i["folder"])
+                    self.after = () if programs.tab(back(i), i["folder"]) else (back(i), i["folder"])
                     return
                 no = {"now": lambda: again(i, True), "again": lambda: again(i), "stop": lambda: stop(i), "drop": lambda: drop(i)}[a[0]]()
                 no and self.say(no)
@@ -399,8 +400,8 @@ def main(a):
                 sys.exit("It has not started yet.")
             os.chdir(i["folder"])
             if sys.platform != "darwin":
-                import blocks
-                blocks.become(back(i))
+                import programs
+                programs.become(back(i))
             os.execvp("claude", shlex.split(back(i)))
         if what == "delete" and i["state"] == "running":
             sys.exit("It is working. Stop it first:  leet queue stop " + a[1])

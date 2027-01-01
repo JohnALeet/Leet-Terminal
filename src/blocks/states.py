@@ -1,4 +1,4 @@
-"""What each AI in a terminal is doing: working, waiting for you, or finished. wrap.py writes it,
+"""What each AI in a terminal is doing: working, waiting for you, or finished. extras.py or beside.py writes it,
 a small file for each terminal; the bar, the alerts and "leet next" read it."""
 import glob, json, os, sys, time
 
@@ -89,9 +89,13 @@ def all_():
             pass
     return found
 
+def still(d):
+    """Does Claude itself still say that it waits? You may have answered since. (Its number is in the file only if nothing is in between.)"""
+    return d.get("state") != "waiting" or read(f"{HOME}/.claude/sessions/{d['pid']}.json").get("status", "waiting") == "waiting"
+
 def waiting():
     """The ones that need you, the longest wait first: they asked something, or finished and you have not looked."""
-    return sorted((d for d in all_() if not d.get("seen") and d.get("state") in ("waiting", "done")), key=lambda d: (d["state"] != "waiting", d.get("t", 0)))
+    return sorted((d for d in all_() if not d.get("seen") and d.get("state") in ("waiting", "done") and still(d)), key=lambda d: (d["state"] != "waiting", d.get("t", 0)))
 
 def go():
     need = waiting()

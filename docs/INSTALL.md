@@ -155,6 +155,8 @@ The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Wi
 ## Changing the code
 
 `python3 tests/run.py` tests the parts that every key passes through, in pretend terminals with home folders of their own. Run it before and after a change.
-`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar), `wrap.py` (starts an AI), `relay.py` (passes its keys on, and nothing else), `extras.py` (everything around it), `probe.py` (tries the layers).
+`src/bin/leet` reads the command; `src/blocks` has the rest: `tabs.py` (blocks), `looks.py` (themes, wallpapers), `toolbar.py` (the bar), `wrap.py` (starts an AI), `relay.py` (passes its keys on, and nothing else), `extras.py` (everything around it), `beside.py` (the same for Claude in simple mode, started by Claude itself), `moments.py` (what both do when a prompt is sent or an AI is done), `probe.py` (tries the layers).
+On Linux and Windows `src/linux/leet-shell` passes your keys to tmux, and nothing else; `src/linux/tmux.conf` has the keys and the look; `shell.py`, `clicks.py` and `startpage.py` in `src/blocks` are the extras around it.
+Every page you can click is a file of its own, such as `git.py`, `settings.py` or `find.py`; `blocks.py` has the list and opens one. What they share: `page.py` (what every page has), `ui.py` (drawing, keys, questions), `programs.py` (run something, open a tab), `opener.py` (the block a page came from), `projects.py`, `saved.py` (Claude's chats) and `disk.py` (files and folders).
 
 Back to the [README](../README.md).

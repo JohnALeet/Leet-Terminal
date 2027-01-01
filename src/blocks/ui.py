@@ -1,6 +1,6 @@
 """A small toolkit for clickable terminal blocks: buttons, questions, menus.
-Used by notes.py and blocks.py. Plain Python 3.8, nothing to install."""
-import codecs, os, re, select, shutil, signal, sys, termios, textwrap, tty, unicodedata
+Used by notes.py and every page (page.py). Plain Python 3.8, nothing to install."""
+import codecs, os, re, select, shutil, signal, sys, termios, textwrap, time, tty, unicodedata
 try:
     from themes import recolor, stamp
 except ImportError:                                      # a computer without the themes
@@ -15,6 +15,7 @@ KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "en
         "3~": "delete", "5~": "pageup", "6~": "pagedown", "9005~": "selectall", "1~": "home", "4~": "end"}
 CTRL = {"\r": "enter", "\n": "enter", "\t": "tab", "\x7f": "backspace", "\x08": "backspace", "\x1b": "esc"}
 
+HOME = os.path.expanduser("~")
 KEYBOARD = "No keyboard? Tap its key below."
 
 def wide(ch):
@@ -30,6 +31,16 @@ def width(s):
 def clean(s):
     """No control characters: text from a file must never steer the terminal."""
     return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", s.replace("\t", "    "))
+
+def ago(t):
+    s = max(0, time.time() - t)
+    for n, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if s >= n:
+            return f"{int(s // n)} {unit}{'s' if s >= 2 * n else ''} ago"
+    return "just now"
+
+def short(p):
+    return p.replace(HOME, "~", 1)
 
 def local(s):
     """The keys and words of this computer: on Windows and Linux, Alt stands in for Cmd."""

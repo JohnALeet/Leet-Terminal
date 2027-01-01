@@ -38,7 +38,7 @@ def of(row):
 
 def write(row):
     import ask, recent
-    from more import talk
+    from ais import talk
     t, ai, title, folder, said, command = row
     id_, hide = recent.ident(command), secrets(folder)
     all_ = [x for x in talk(ai, id_) or [(True, s) for s in said] if not any(p in x[1] for p in hide)]

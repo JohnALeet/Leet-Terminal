@@ -124,17 +124,18 @@ def name(project):
 # ------------------------------------------------------------- the page
 def page():
     """Made only when it is needed: adding by typing should be quick."""
-    from blocks import Attach, ago
+    from attach import Attach
+    from ui import ago
     from ui import width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER
 
     class Requests(Attach):
         title, every, words, view, done_too, fresh = "Your requests. Click one to put it in your text box.", 3, "", "all", False, None
 
         def load(self):
-            import more
+            import opener
             if self.fresh is None:
                 self.target = sys.argv[2] if len(sys.argv) > 2 else ""
-                self.fresh = project_of(more.folder_now())  # new ones are for this project
+                self.fresh = project_of(opener.folder_now())  # new ones are for this project
                 self.here = self.fresh
             try:
                 self.items, self.bad = order(read()["items"]), ""
@@ -207,8 +208,8 @@ def page():
             elif a[0] == "when":
                 edit(a[1], when=a[2])
             elif a[0] == "edit":
-                import more
-                text = more.many_lines(self.ui.ask("The request (↵ is a new line)", more.one_line(item["text"])) or "")
+                import prompts
+                text = prompts.many_lines(self.ui.ask("The request (↵ is a new line)", prompts.one_line(item["text"])) or "")
                 if text and text != item["text"]:
                     edit(a[1], text=text)
             elif a[0] == "move":

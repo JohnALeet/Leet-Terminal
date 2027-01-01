@@ -17,6 +17,7 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Find chats, projects, files, notes and commands | `Cmd P` |
 | Your day: done, open and next | `Cmd Shift Y` |
 | Open a project with its layout | `leet projects` |
+| Make, rename or delete a file or folder in any folder of a project. Deleted things go to the Trash, and **Undo** puts the last one back | **+ New** beside the project in `leet projects`, or **+ New file or folder** above the list. Then **Rename** and **Delete** beside each name |
 | Keep an idea for later, and see the list | `leet ask "the idea"`, `leet requests` |
 | Saved prompts | `leet prompts` |
 | Jobs that Claude does one at a time, when your limit has room. It may change files in that project, unless you choose *look only* | `Cmd Opt Y`, or `leet queue` |
@@ -95,7 +96,8 @@ The keys here are the Mac's, and **(Mac)** means only there. On Linux and Window
 | Change the shortcut keys (Mac) | Edit `~/.config/ghostty/leet-keys` |
 | On a phone: the menu says so when the computer it needs is asleep | Open Termux |
 | Shorter lists of tools and settings | `leet menu simple` |
-| Simple mode: an AI you start runs by itself, with nothing between you and it. No paperclip, select all, undo snapshots, alerts or unsent words back | `leet toggle simple` |
+| If an extra around an AI fails, it is left out and your keys go on. The name on the tab then starts with ⚠, also when undo could not remember your files | By itself; `leet check` says what and why |
+| Simple mode: an AI you start runs by itself, with nothing between you and it. Claude still has undo, alerts and recovery, as it tells Leet itself when you send a prompt. Not there: `Cmd A` for only your words, unsent words back, and dropping files on another computer | `leet toggle simple` |
 | Every setting, shortcut and command | `leet settings`, `Cmd /`, `leet help` |
 
 ## Keys on Linux and Windows
@@ -113,6 +115,8 @@ They work in every terminal, and can't be changed in a file yet. `Alt /` lists t
 | `Ctrl Alt ]`, `Ctrl Alt Q`, `Ctrl Alt K` | Next wallpaper, keep this one, next kind |
 
 An AI you start at the prompt (`claude`, `codex`, `gemini` and others) runs inside Leet's helper, a small program that passes your keys on; if one of its extras fails, that extra is left out and your keys go on. Unsent words come back, changes can be undone, and you hear when it needs you. `NO_WRAP=1 claude` starts it without.
+
+On a Mac, the shortcuts, the wallpaper and the buttons on the windows are three small programs. If the wallpaper or the buttons fail, they start again by themselves, and your shortcuts go on.
 
 ## Pictures
 

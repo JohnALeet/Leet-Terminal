@@ -122,11 +122,13 @@ P
   # leet update sends these to your other computers, whatever kind this one is
   for f in "$SRC"/linux/*; do put "$f" "$CONF/linux/$(basename "$f")"; done
   put "$SRC/linux/leet.bash" "$CONF/linux/bashrc-add"
-  for f in "$SRC"/mac/*.swift; do put "$f" "$CONF/closer/$(basename "$f")"; done
+  for f in "$SRC"/mac/*.swift "$SRC"/mac/closer/*.swift; do put "$f" "$CONF/closer/${f#"$SRC/mac/"}"; done
+  old=$CONF/closer/closer.swift                            # the helper was one file: now it is the folder closer/closer
+  if [ -e "$old" ]; then mkdir -p "$KEEP$CONF/closer"; mv "$old" "$KEEP$old"; fi
   if [ "$OS" = mac ]; then
     say "The Mac helper (wallpaper, close buttons, tab menu)"
     if have swiftc; then
-      swiftc -O "$SRC/mac/closer.swift" -o "$BIN/leet-closer.new" 2>/dev/null && mv "$BIN/leet-closer.new" "$BIN/leet-closer" || warn "The wallpaper helper didn't build; the old one stays. Try: swiftc -O src/mac/closer.swift"
+      swiftc -O -wmo "$SRC"/mac/closer/*.swift -o "$BIN/leet-closer.new" 2>/dev/null && mv "$BIN/leet-closer.new" "$BIN/leet-closer" || warn "The wallpaper helper didn't build; the old one stays. Try: swiftc -O -wmo src/mac/closer/*.swift -o leet-closer"
       swiftc -O "$SRC/mac/drop.swift" -o "$BIN/leet-drop.new" 2>/dev/null && mv "$BIN/leet-drop.new" "$BIN/leet-drop" || warn "The drop helper didn't build; the old one stays."
       mkdir -p "$KEEP"; cp "$SRC/mac/agents.swift" "$KEEP/main.swift"
       swiftc -O "$KEEP/main.swift" -o "$BIN/leet-agents.new" 2>/dev/null && mv "$BIN/leet-agents.new" "$BIN/leet-agents" || warn "The agents panel didn't build; the old one stays."; rm "$KEEP/main.swift"

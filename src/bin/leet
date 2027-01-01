@@ -70,28 +70,28 @@ from toolbar import bar
 def last_chat():
     """Back into the last chat, in a new tab; or go to it, if it is still open."""
     sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-    import blocks, recent, recover, states
+    import programs, recent, recover, states
     lost = recover.lost()
     typed = not os.environ.get("LEET_TTY") and os.isatty(0)    # without tabs it can open right here
     if lost:
         words, d, command = "Back in the chat that was cut off", lost[0], recover.back(lost[0])
-        if not blocks.tab(command, d["folder"]):
+        if not programs.tab(command, d["folder"]):
             if not typed:
                 return "This terminal has no tabs, so it is still waiting for you. Type there:  leet recover last"
             print(words, flush=True)
             recover.dismiss(recover.key(d))
-            blocks.become(command, d["folder"])
+            programs.become(command, d["folder"])
         recover.dismiss(recover.key(d))
         return words
     open_ = recover.claudes()
     row = next((r for r in recent.sessions(6) if recent.ident(r[5]) not in open_ and (r[1], r[3]) not in {(d["app"], d["folder"]) for d in states.all_()}), None)
     if not row:
         return "Your last chats are all open" if recent.sessions(6) else "There are no chats yet"
-    if not blocks.tab(row[5], row[3]):
+    if not programs.tab(row[5], row[3]):
         if not typed:
             return "This terminal has no tabs. Type there:  leet continue"
         print("Back in: " + row[2][:40], flush=True)
-        blocks.become(row[5], row[3])
+        programs.become(row[5], row[3])
     return "Back in: " + row[2][:40]
 
 SWITCHES = {  # name in the settings: (in words, on at first?)
@@ -171,6 +171,10 @@ def toggle(what, tty_=""):
         words, first = SWITCHES[what]
         now = "off" if s.get(what, first) == "on" else "on"
         save_setting(what, now)
+        if what == "simple":
+            import beside
+            bad = beside.install(now == "on")              # Claude then tells us itself what we no longer see
+            words += (". " + bad) if bad else ""
         if what == "reading":
             t.apply(save_setting); background()
             bars = []

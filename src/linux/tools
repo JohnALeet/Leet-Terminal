@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """The list shown at the top of a new terminal on Linux. In Leet Terminal a click
-on a name starts it: leet-shell reads the "row" lines below."""
+on a name starts it: startpage.py reads the "row" lines below."""
 import os, shutil, sys
 LIST = """
 # AI
@@ -43,12 +43,12 @@ row tools     "Show this list again"
 """
 G, S, H, O = "\x1b[1;38;2;110;214;88m", "\x1b[38;2;176;188;176m", "\x1b[1;38;2;240;245;238m", "\x1b[0m"
 cols, rows = shutil.get_terminal_size()
-ghostty = "/leet," in os.environ.get("TMUX", "")               # in Leet Terminal's own tmux: only there does a click do something
+ghostty = "/" + os.environ.get("LEET_SOCKET", "leet") + "," in os.environ.get("TMUX", "")      # in Leet Terminal's own tmux: only there does a click do something
 MAIN = "claude codex gemini kiro-cli find today recover requests queue projects files notes attach git computers settings leet".split()
 OWN = "usage notes attach resume recover computers git today requests queue find projects summary review undo prompts handover agents files web sysinfo processes settings keys check".split()
 
 def page():
-    """The start page: Continue, your projects, and the tools as buttons. Where each is, for the mouse (leet-shell), goes in a file."""
+    """The start page: Continue, your projects, and the tools as buttons. Where each is, for the mouse (startpage.py), goes in a file."""
     import re, subprocess
     pane = os.environ.get("TMUX_PANE", "").lstrip("%")
     folder = os.path.expanduser("~/.cache/leet-blocks/list/")
@@ -99,7 +99,7 @@ def page():
     text = r.stdout + themes.recolor("\x1b[38;2;176;188;176m" + says + "\x1b[0m") + "\n"
     with open(kept + ".text", "w") as f:
         f.write(re.sub(r"\x1b\[[0-9;]*[mK]", "", text))
-    with open(kept + ".size", "w") as f:                    # leet-shell draws it again when the block is no longer this size
+    with open(kept + ".size", "w") as f:                    # startpage.py draws it again when the block is no longer this size
         f.write(f"{cols}x{high}")
     with open(kept + ".live", "w") as f:                    # which list it was: drawn again the same way
         f.write(" ".join(sys.argv[1:2]))

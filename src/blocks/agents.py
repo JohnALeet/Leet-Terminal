@@ -402,8 +402,8 @@ def report(a):
                 return words
         return ""
     try:
-        import more
-        return next((w for me, w in reversed(more.talk(a["ai"], a["chat"])) if not me), "") if a["chat"] else ""
+        import ais
+        return next((w for me, w in reversed(ais.talk(a["ai"], a["chat"])) if not me), "") if a["chat"] else ""
     except Exception:
         return ""
 
@@ -448,7 +448,7 @@ def options(a, words=None):
 
 def ideas(a, words):
     """Three more, written by an AI for this very answer. Only parts that no project marks as private."""
-    import ask, more, themes
+    import ask, themes
     if (more_settings().get("context-ai", "on") != "on") or not words.strip():
         return []
     secret = [p for f, v in themes.projects().items() if (a["folder"] + "/").startswith(f + "/") for p in v.get("private", [])]
@@ -486,7 +486,10 @@ def take(a, option):
 
 # ---- its answer, set as a page
 def page():
-    from blocks import Page, ago, cut, width, tab, chat_command, BIN
+    from page import Page
+    from programs import BIN, tab
+    from saved import chat_command
+    from ui import ago, cut, width
     from ui import GREEN, TEXT, DIM, BOLD, AMBER, RED, BLUE, TILE, PANEL, PHONE
     fancy = not PHONE
     CODE, CODE_BACK = "38;2;200;222;190", "48;2;24;30;27"
@@ -735,9 +738,9 @@ def page():
         def whole_chat(self, w):
             key = (self.chat["id"], self.chat["time"], w)
             if not self.talk or self.talk[0] != key:
-                import more
+                import ais
                 out = []
-                for me, said in more.talk(self.chat["ai"].replace(" Code", ""), self.chat["chat"])[-40:]:
+                for me, said in ais.talk(self.chat["ai"].replace(" Code", ""), self.chat["chat"])[-40:]:
                     out += [([("You" if me else self.chat["ai"], "1;" + (AMBER if me else GREEN))], None)] + markdown(said, w) + [([], None)]
                 self.talk = key, out
             return self.talk[1]
@@ -960,9 +963,9 @@ def page():
 
         def change(self, a):
             """Another model, or another AI that takes the work over."""
-            import more, recent, shutil
+            import ais, handover, recent, shutil
             me = a["ai"].replace(" Code", "")
-            others_ = [(f"{name}: takes the work over in a new tab", ("ai", i)) for i, (exe, name, firm, _) in enumerate(more.AIS) if name != me and shutil.which(exe)]
+            others_ = [(f"{name}: takes the work over in a new tab", ("ai", i)) for i, (exe, name, firm, _) in enumerate(ais.AIS) if name != me and shutil.which(exe)]
             models = [(f"{n}: the same chat, another Claude model", ("model", n.lower())) for n in ("Opus", "Sonnet", "Haiku")] if me == "Claude" and a["state"] not in (WAIT, SEEN) else []
             pick = self.ui.choose("Who should do this?", others_ + models)
             if not pick:
@@ -970,7 +973,7 @@ def page():
             if pick[0] == "model":
                 return self.after_sending(a, tell(a, "/model " + pick[1]))
             row = next((r for r in recent.sessions(40) if a["chat"] and recent.ident(r[5]) == a["chat"]), None) or (a["time"], me, a["name"], a["folder"], [], chat_command(a["chat"]) if me == "Claude" else a["ai"].lower())
-            h = more.Handover(self.ui)                     # it shows what will be told, and asks before anything leaves
+            h = handover.Handover(self.ui)                     # it shows what will be told, and asks before anything leaves
             h.do(("chat", row))
             h.draw()
             h.do(("to", pick[1]))

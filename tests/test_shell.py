@@ -1,6 +1,6 @@
 """leet-shell and tmux.conf: the blocks on Linux and Windows. A tmux of its own, in a folder of its own."""
-import shutil, subprocess, unittest
-import common, probe
+import re, shutil, unittest
+import common, clicks, probe, shell
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux isn't installed")
 class Shell(unittest.TestCase):
@@ -8,7 +8,7 @@ class Shell(unittest.TestCase):
         self.assertEqual(probe.check_shell(common.SHELL, common.TOOLS, common.CONF), [])
 
     def buttons(self, w):
-        """tmux.conf draws the buttons and leet-shell knows by itself where they are: the two must agree."""
+        """tmux.conf draws the buttons and clicks.py knows by itself where they are: the two must agree."""
         with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
             t = probe.shell(h, w=w)
             try:
@@ -78,7 +78,7 @@ class Shell(unittest.TestCase):
                 t.close()
 
     def test_a_fault_is_found(self):
-        """Other words on a button in tmux.conf than leet-shell looks for: the check must say so."""
+        """Other words on a button in tmux.conf than clicks.py looks for: the check must say so."""
         with probe.Home() as h:
             h.put("tmux.conf", open(common.CONF).read().replace(" widgets #[default]", " tools #[default]"))
             said = probe.check_shell(common.SHELL, common.TOOLS, h.at + "/tmux.conf")
@@ -87,12 +87,9 @@ class Shell(unittest.TestCase):
     def test_broken_extras(self):
         """The buttons, Cmd A and what it does once a second all fail: the window stays, and keys arrive."""
         with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
-            p = h.at + "/.local/bin/leet-shell"
-            with open(p) as f:
-                words = f.read()
-            bad = "def bad(*a): raise KeyError\non_mouse = keep_bar = refit = colours = dropped = bad\nkeep_bar.__name__ = 'keep_bar'\n"
-            with open(p, "w") as f:
-                f.write(words.replace('if __name__ == "__main__":', bad + 'if __name__ == "__main__":'))
+            h.broken("clicks.py", "Clicks.mouse = bad")
+            h.broken("startpage.py", "Page.refit = bad")
+            h.broken("shell.py", "Extras.keep_bar = Extras.colours = dropped = bad")
             t = probe.shell(h)
             try:
                 t.send(b"exec %s far.py got\r" % probe.PY.encode())
@@ -100,7 +97,75 @@ class Shell(unittest.TestCase):
                 probe.click(t, 5, 5)
                 self.assertEqual(probe.press(t, h, probe.KEYS), [])
                 self.assertIsNone(t.p.poll())
-                self.assertIn(b"KeyError", h.read(".cache/leet-blocks/faults"))
+                faults = h.read(".cache/leet-blocks/faults").decode()
+                for part in ("clicks", "start page", "the bar's width", "colours", "dropped files"):
+                    self.assertIn(f"\t{part}\tKeyError", faults)
+            finally:
+                t.close()
+
+    def test_no_extras_at_all(self):
+        """The extras can't even be loaded: keys arrive, and the window closes as it should."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.broken("shell.py", "raise KeyError")
+            t = probe.shell(h)
+            t.send(b"exec %s far.py got\r" % probe.PY.encode())
+            self.assertTrue(t.until(lambda: h.read("got"), 5))
+            self.assertEqual(probe.press(t, h, probe.KEYS), [])
+            self.assertIn(b"\tstart\tKeyError", h.read(".cache/leet-blocks/faults"))
+            t.close()
+            self.assertEqual(probe.panes(h), [])
+
+    def test_alt_keys(self):
+        """Alt B as other terminals send it, as programs with exact keys get it, and as Ghostty's settings send it. Also while you are scrolled back."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            t = probe.shell(h)
+            def does(d, words):
+                was = len(h.read("asked"))
+                t.send(d)
+                self.assertTrue(t.until(lambda: h.read("asked")[was:].decode().strip() == words, 3), (d, h.read("asked")[was:]))
+            try:
+                for d, words in ((b"\x1bb", "bar"), (b"\x1b[27;3;98~", "bar"), (b"\x1b[98;3u", "bar"), (b"\x1b[9003~", "bar"), (b"\x1b[27;4;73~", "next"), (b"\x1bO", "projects"), (b"\x1bR", "review"), (b"\x1b;", "prompts"), (b"\x1b\x1a", "undo"),
+                                 (b"\x1b\x13", "toggle fast"), (b"\x1br", "reload"), (b"\x1b\x1d", "background next")):
+                    does(d, words)
+                t.send(b"\x1b[<64;9;9M"); t.read(0.3)
+                for d, words in ((b"\x1bb", "bar"), (b"\x1bR", "review"), (b"\x1br", "reload"), (b"\x1b\x02", "toggle prompt-buttons")):
+                    does(d, words)
+            finally:
+                t.close()
+
+    def test_two_terminals(self):
+        """A window in Ghostty beside one in another terminal, with the same tmux: a key runs leet as in its own terminal."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            h.put(".local/bin/leet", probe.LEET.replace('" ".join(sys.argv[1:])', '" ".join(sys.argv[1:] + ["in", os.environ.get("GHOSTTY_RESOURCES_DIR", "another")])'), 0o755)
+            one = probe.shell(h, 60)
+            h.env["GHOSTTY_RESOURCES_DIR"] = "/ghostty"
+            two = probe.shell(h, 60)
+            try:
+                for t, where in ((one, "another"), (two, "/ghostty")):
+                    was = len(h.read("asked"))
+                    t.send(b"\x1b\x13")
+                    self.assertTrue(t.until(lambda: h.read("asked")[was:].decode() == f"toggle fast in {where}\n", 3), h.read("asked")[was:])
+            finally:
+                one.close(); two.close()
+
+    def test_locked_blocks(self):
+        """Blocks that you locked in place are asked for once, when the window opens."""
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF, "start on\nplace-notes right 40 locked\n") as h:
+            t = probe.shell(h)
+            try:
+                t.until(lambda: b"_start" in h.read("asked"), 4); t.read(2.2)
+                self.assertEqual(h.read("asked").decode().split().count("_start"), 1)
+            finally:
+                t.close()
+
+    def test_bar_keeps_its_width(self):
+        with probe.Home(common.SHELL, common.TOOLS, common.CONF) as h:
+            t = probe.shell(h)
+            wide = lambda: [l.split()[0] for l in probe.tmux(h, "list-panes", "-F", "#{pane_width} #{pane_title}").splitlines() if l.endswith(" widgets")]
+            try:
+                for w, want in ((200, "13"), (90, "13"), (45, "13")):
+                    t.size(w, 36)
+                    self.assertTrue(t.until(lambda: probe.tmux(h, "display-message", "-p", "#{window_width}").strip() == str(w) and wide() == [want], 3), (w, wide()))
             finally:
                 t.close()
 
@@ -112,21 +177,23 @@ class Shell(unittest.TestCase):
             self.assertEqual(probe.panes(h), [])
 
 class Parts(unittest.TestCase):
-    """The parts of leet-shell that need no window."""
-    @classmethod
-    def setUpClass(cls):
-        cls.s = common.load(common.SHELL, "leet_shell")
-    def test_new_key_codes(self):
-        for new, old in ((b"\x1b[27;3;98~", b"\x1bb"), (b"\x1b[98;3u", b"\x1bb"), (b"\x1b[114;4u", b"\x1bR"), (b"\x1b[116;7u", b"\x1b\x14"), (b"\x1b[13;2u", b"\x1b[13;2u"), (b"abc", b"abc")):
-            self.assertEqual(self.s.older(new), old, new)
+    """The parts of the extras that need no window."""
     def test_signs_cut_in_two(self):
         d = "a ⏺ b ⚠ c é 你".encode()
         for k in range(len(d) + 1):
-            self.assertEqual(self.s.plain(d[:k]) + self.s.plain(d[k:]), "a ● b ▲ c é 你".encode(), k)
+            s = shell.Signs()
+            self.assertEqual(s.drawn(d[:k]) + s.drawn(d[k:]), "a ● b ▲ c é 你".encode(), k)
     def test_words_match_tmux(self):
         conf = open(common.CONF).read()
-        for word in ("menu", "+ terminal", "widgets", "+", "bar"):
-            self.assertIn(f" {word} #[default]", conf)
+        for word in clicks.WIDE.split("  ") + clicks.SMALL.split("  "):
+            word.strip() and self.assertIn(f" {word.strip()} #[default]", conf)
+    def test_no_key_is_shadowed(self):
+        """tmux's own keys for scrolling back would take Alt B before we get it: tmux.conf must take each of those away."""
+        with open(common.CONF) as f:
+            conf = f.read()
+        ours, away = set(re.findall(r"(?m)^bind -n (\S*M-\S+)", conf)), set(re.findall(r"(?m)^unbind -q -T copy-mode (\S+)", conf))
+        taken = {"M-R", "M-b", "M-l", "M-m", "M-r", "M-v", "M-w", "M-x", "M-f", "M-<", "M->", "M-Up", "M-Down", "C-M-b", "C-M-f", "C-M-Up", "C-M-Down"}      # of tmux 3.4 to 3.8
+        self.assertEqual(ours & taken, away)
 
 if __name__ == "__main__":
     unittest.main()

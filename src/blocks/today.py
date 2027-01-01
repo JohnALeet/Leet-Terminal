@@ -8,8 +8,9 @@ The facts come from files on this computer: the chats of Claude, Kiro, Codex and
 The rest is written by one AI, once for each day, and kept in ~/.local/state/leet-terminal/today/."""
 import contextlib, datetime, fcntl, glob, json, os, re, subprocess, sys, textwrap, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import ask, blocks, more, recent, snap, themes, wishes
-from blocks import Attach, HOME
+import ask, opener, programs, recent, saved, snap, themes, wishes
+from attach import Attach
+from base import HOME
 from ui import width, cut, clean, GREEN, TEXT, DIM, BOLD, AMBER, BLUE
 
 KEEP = HOME + "/.local/state/leet-terminal/today/"
@@ -60,7 +61,7 @@ def usable(folder):
 
 def claude(a, b):
     for p in touched(HOME + "/.claude/projects/*/*.jsonl", a):
-        known = blocks.chat(p)                             # None: started by a program
+        known = saved.chat(p)                             # None: started by a program
         if not known or not usable(known[1]):
             continue
         c = dict(ai="Claude", title=known[0], folder=known[1], id=os.path.basename(p)[:-6], talk=[], files=[])
@@ -489,11 +490,11 @@ class Today(Attach):
             self.day, self.why = Day(self.day.day), ""
             threading.Thread(target=self.find, args=(self.day, True), daemon=True).start()
         elif a == "requests":
-            more.later("requests")
+            opener.later("requests")
             self.after = ()
         elif a[0] == "recover":                            # in a tab of its own, with your words in the text box
             import recover
-            if blocks.tab(recover.back(a[1]), a[1]["folder"]):
+            if programs.tab(recover.back(a[1]), a[1]["folder"]):
                 recover.dismiss(recover.key(a[1]))
                 self.say("Opened in a new tab.")
             else:

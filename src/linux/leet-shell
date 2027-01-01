@@ -1,14 +1,25 @@
 #!/usr/bin/python3
-"""What Ghostty runs in each tab on Linux: a tmux session whose panes are the
-blocks. tmux cannot tell when a block's x is clicked, so the mouse passes through
-here first: the x closes its block, and turns red under the pointer."""
-import collections, fcntl, os, pty, re, select, shlex, signal, struct, subprocess, sys, termios, time, tty
+"""What opens in each window on Linux and Windows: tmux, whose panes are the blocks. This passes your keys to tmux, and
+what tmux draws to you. Nothing else belongs here. The extras (shell.py) are asked through a Guard, as in relay.py:
+if one fails or hangs, your key goes on as you typed it, that part stays off, and `leet check` tells you."""
+import fcntl, os, pty, re, select, shlex, signal, struct, subprocess, sys, termios, time, tty
 
 HOME = os.path.expanduser("~")
+sys.path.insert(0, HOME + "/.local/share/leet-blocks")
+from relay import Guard
 os.environ["PATH"] = HOME + "/.local/bin:" + os.environ["PATH"]
-TMUX = ["tmux", "-L", "leet"]
+TMUX = ["tmux", "-L", os.environ.get("LEET_SOCKET", "leet")]      # the tests have a socket of their own
 SESSION = f"leet-{os.getpid()}"
-GHOSTTY = bool(os.environ.get("GHOSTTY_RESOURCES_DIR"))      # its settings (config.ghostty) send codes of their own for the keys
+
+def ask(*args):
+    """What tmux says to this, or nothing."""
+    r = subprocess.run(TMUX + list(args), capture_output=True, text=True)
+    return "" if r.returncode else r.stdout
+
+def write(f, d):
+    while d:
+        d = d[os.write(f, d):]
+
 def known(term):
     """Does this computer know that kind of terminal? Over ssh from Kitty or Ghostty it may not, and then tmux can't start."""
     try:
@@ -17,404 +28,95 @@ def known(term):
         return True
     except Exception:
         return False
-if os.environ.get("TERM") != "dumb" and not known(os.environ.get("TERM", "")):
-    os.environ["TERM"] = "xterm-256color"
-MOUSE = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
-panes, looked, hot = [], 0, None
 
-def ask(*args):
-    r = subprocess.run(TMUX + list(args), capture_output=True, text=True)
-    return "" if r.returncode else r.stdout
-
-def x_at(x, y, age):
-    """The pane whose x is at this place (counted from 1), if any."""
-    global panes, looked
-    if time.time() - looked > age:
-        panes = [l.split() for l in ask("list-panes", "-t", SESSION, "-F", "#{pane_id} #{pane_right} #{pane_top} #{window_zoomed_flag} #{pane_active}").splitlines()]
-        looked = time.time()
-    for p, right, top, zoomed, active in panes:
-        if (zoomed == "0" or active == "1") and y == int(top) and int(right) - 3 <= x <= int(right) + 1:
-            return p
-
-# Buttons in the top line of the blocks at the top (tmux.conf draws them, where @buttons is set). Keep the words the same there.
-WIDE, SMALL = " menu   + terminal   widgets  ", " menu   +   bar  "
-def top_button(x, y):
-    """(what leet does, the block's tty) for the button at this place, or None."""
-    for l in ask("list-panes", "-t", SESSION, "-F", "#{pane_right} #{pane_top} #{pane_width} #{pane_at_top} #{window_zoomed_flag} #{pane_active} #{pane_tty} #{pane_title}").splitlines():
-        right, top, wide, first, zoomed, on, tty_, title = l.split(" ", 7)
-        if title == "widgets" or y != int(top) or (on if zoomed == "1" else first) != "1" or int(wide) < 24:
-            continue
-        words = WIDE if int(wide) >= 62 else SMALL
-        at = x - (int(right) - 1 - len(words))             # the x has the last three columns
-        for m in re.finditer(r" (menu|\+(?: terminal)?|widgets|bar) ", words):
-            if m.start() <= at < m.end():
-                return {"menu": "back", "+": "terminal", "+ terminal": "terminal"}.get(m[1], "bar"), tty_
-
-try:
-    TOOLS = dict(re.findall(r'^row (\S+)\s+"(.*)"', open(HOME + "/.local/bin/tools").read(), re.M))
-except OSError:
-    TOOLS = {}                                             # no list to click on; the rest works
-
-LIST = HOME + "/.cache/leet-blocks/list/"
-FIELDS = "#{pane_id} #{pane_tty} #{pane_left} #{pane_right} #{pane_top} #{pane_bottom} #{pane_current_command} #{pane_active} #{window_zoomed_flag} #{pane_in_mode} #{scroll_position}"
-spot = {"at": 0, "panes": [], "base": {}, "lit": None}
-
-def list_at(x, y, age, back_too=False):
-    """The start page under the mouse: (pane, its tty, row and column in the page, columns of the block), or None. back_too: also while you are scrolled back."""
-    if time.time() - spot["at"] > age:
-        spot.update(at=time.time(), panes=[(l.split(" ") + ["0"])[:11] for l in ask("list-panes", "-t", SESSION, "-F", FIELDS).splitlines()], base={})
-    for p, tty_, left, right, top, bottom, running, active, zoomed, mode, back in spot["panes"]:
-        if zoomed == "1" and active == "0" or not (int(left) < x <= int(right) + 1 and int(top) < y <= int(bottom) + 1):
-            continue
-        if running != "bash" or mode != "0" and not back_too:
-            return None
-        up, high = int(back or 0) if mode != "0" else 0, int(bottom) - int(top)
-        if p not in spot["base"]:                          # where the page is on the screen now: most of its lines agree on that
-            try:
-                page = open(LIST + p[1:] + ".text").read().split("\n")
-            except OSError:
-                return None
-            places = collections.defaultdict(list)
-            for i, l in enumerate(page):
-                if l.strip():
-                    places[l.rstrip()].append(i)
-            votes = collections.Counter(r - i for r, l in enumerate(ask("capture-pane", "-p", "-t", p, "-S", str(-up), "-E", str(high - up)).split("\n")) for i in places.get(l.rstrip(), []))
-            best = votes.most_common(1)
-            spot["base"][p] = best[0][0] if best and best[0][1] >= 3 else None
-        base = spot["base"][p]
-        return None if base is None else (p, tty_, y - 1 - int(top) - base, x - int(left), base, int(bottom) - int(top) + 1)
-
-def hits(p, ending=""):
-    try:
-        return open(LIST + p[1:] + ending).read().split("\n")
-    except OSError:
-        return []
-
-def light(at):
-    """The button under the mouse lights up, and says what it does."""
-    now = None
-    if at:
-        p, tty_, row, col, base, high = at
-        for l in hits(p, ".hot"):
-            if l[:2] == "G ":
-                _, r, a, b, name = l.split(" ", 4)
-                if int(r) == row and int(a) <= col <= int(b):
-                    now = (p, tty_, name, base, high)
-                    break
-    if now == spot["lit"]:
-        return
-    for one, kind in ((spot["lit"], "C"), (now, "H")):
-        if one:
-            p, tty_, name, base, high = one
-            out = ""
-            for l in hits(p, ".hot"):
-                if l.startswith(f"{kind} {name} "):
-                    _, _, r, a, text = l.split(" ", 4)
-                    if 0 <= int(r) + base < high:
-                        out += f"\x1b[{int(r) + base + 1};{a}H{text}"
-            try:
-                f = os.open(tty_, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
-                os.write(f, ("\x1b7" + out + "\x1b8").encode())
-                os.close(f)
-            except OSError:
-                pass
-    spot["lit"] = now
-
-BESIDE = re.compile(r"leet (?!recover|browser|recent|theme|fast|check|update|last|continue)")
-
-def press(x, y):
-    """Do what the button that was clicked says. False if there is no start page here."""
-    lit, spot["lit"] = spot["lit"], None
-    if lit:
-        spot["lit"] = lit; light(None)
-    at = list_at(x, y, 0, True)
-    if not at:
-        return False
-    p, tty_, row, col = at[:4]
-    for l in hits(p)[1:]:
-        r, a, b, command = (l.split(" ", 3) + ["", "", "", ""])[:4]
-        if not command or int(r) != row or not int(a) <= col <= int(b):
-            continue
-        env = {**os.environ, "LEET_TTY": tty_}
-        ask("send-keys", "-t", p, "-X", "cancel")          # scrolled back: down to the prompt again
-        if re.match(r"leet (recent (hide|pin)|recover off) ", command):
-            subprocess.run([HOME + "/.local/bin/leet"] + shlex.split(command)[1:], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            ask("send-keys", "-t", p, "-l", "\x1b[9103~")
-        elif BESIDE.match(command):
-            subprocess.Popen([HOME + "/.local/bin/leet"] + shlex.split(command)[1:], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            ask("send-keys", "-t", p, "C-u")
-            ask("send-keys", "-t", p, "-l", " clear; ~/.local/bin/" + command if command.startswith("tools") else command)
-            ask("send-keys", "-t", p, "Enter")
-        return True
-    return True
-
-def keep_bar():
-    """tmux shares a new width between the blocks, which stretches the bar or squashes it until it takes no clicks: 13 columns again."""
-    for l in ask("list-panes", "-s", "-t", SESSION, "-F", "#{pane_id} #{window_panes} #{window_width} #{window_zoomed_flag} #{pane_width} #{pane_title}").splitlines():
-        p, n, wide, zoomed, now, title = l.split(" ", 5)
-        if title == "widgets" and int(n) > 1 and int(wide) >= 40 and zoomed == "0" and now != "13":
-            ask("resize-pane", "-t", p, "-x", "13")
-
-# Keys that Ghostty's settings (config.ghostty) don't have, or that only they have: a terminal sends these codes for them.
-def active():
-    return ask("display-message", "-p", "-t", SESSION, "#{pane_id} #{pane_tty}").split()
-def run(*what):
-    p = active()
-    subprocess.Popen([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": p[1] if p else ""}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-MOVE = {b"A": "-U", b"B": "-D", b"C": "-R", b"D": "-L"}
-KEYS = {b"\x1b[1;%d%s" % (m, k): (lambda way=way: ask("select-pane", way, "-t", SESSION)) for m in (3, 6) for k, way in MOVE.items()}      # Alt or Ctrl Shift, and an arrow
-KEYS.update({b"\x1bt": lambda: ask("new-window", "-t", SESSION + ":", "-c", HOME), b"\x1b]": lambda: ask("next-window", "-t", SESSION), b"\x1bW": lambda: ask("kill-window", "-t", SESSION),
-             b"\x1be": lambda: ask("split-window", "-v", "-t", SESSION, "-c", ask("display-message", "-p", "-t", SESSION, "#{pane_current_path}").strip() or HOME),
-             b"\x1b\x1d": lambda: run("background", "next"), b"\x1br": lambda: run("reload"), b"\x1bI": lambda: run("next"), b"\x1bM": lambda: run("back")})
-KEYS.update({b"\x1b" + bytes([ord(k) - 96]): (lambda w=w: run(*w.split())) for k, w in dict(s="toggle fast", r="toggle reading", l="toggle light", t="toggle theme", b="toggle prompt-buttons",
-             c="toggle context", o="toggle motion", e="toggle effect", n="toggle alerts", y="queue", q="toggle pin", k="toggle kind").items()})                # Ctrl Alt and a letter
-
-# Windows shows these signs as coloured pictures, too wide for their place: plain ones of the same meaning
-SIGNS = {a.encode(): b.encode() for a, b in zip("⏺✳⏸⏹▶◀✔✖⚠☑✴❇◼◻⏩⏪", "●✱‖■►◄✓✕▲✓✶✱■□»«")}
-SIGN, rest = re.compile(b"(" + b"|".join(SIGNS) + rb")(?!\xef\xb8\x8f)"), [b""]
-def plain(d):
-    d, rest[0] = rest[0] + d, b""
-    for k in (1, 2):                                       # a sign cut in two: wait for the rest
-        if len(d) >= k and d[-k] >= 0xe0:
-            d, rest[0] = d[:-k], d[-k:]
-            break
-    return SIGN.sub(lambda m: SIGNS[m[1]], d)
-
-NEWER = re.compile(rb"\x1b\[(?:27;(?P<m1>\d+);(?P<c1>\d+)~|(?P<c2>\d+)(?::\d*)*;(?P<m2>\d+)(?::1)?u)")
-def older(d):
-    """Alt and a letter, also as Ghostty writes it for programs that ask for exact keys, in the old way: Esc and the letter."""
-    m = NEWER.fullmatch(d)
-    if not m:
-        return d
-    code, held = int(m["c1"] or m["c2"]), int(m["m1"] or m["m2"]) - 1 & 7      # held: 1 Shift, 2 Alt, 4 Ctrl
-    if not held & 2 or not 32 < code < 127:
-        return d
-    c = chr(code).upper() if held & 1 else chr(code)
-    return b"\x1b" + (bytes([ord(c.upper()) & 31]) if held & 4 else c.encode())
-
-sizes, settling, asked = {}, {}, {}
-def refit():
-    """The start page is drawn for another size than its block has now: draw it again, or its lines wrap and no click fits."""
-    for l in ask("list-panes", "-s", "-t", SESSION, "-F", "#{pane_id} #{pane_width}x#{pane_height} #{pane_current_command}").splitlines():
-        p, size_, running = l.split(" ", 2)
-        if running == "bash" and os.path.exists(LIST + p[1:] + ".live"):
-            try:
-                drawn = open(LIST + p[1:] + ".size").read()
-            except OSError:
-                drawn = size_
-            if sizes.get(p) == "" or drawn != size_ and asked.get(p) != size_:
-                if settling.get(p) != size_:               # tmux tells the shell a little later: draw at the next look, once the size stays
-                    settling[p] = size_
-                    continue
-                ask("send-keys", "-t", p, "-l", "\x1b[9103~")
-                asked[p], spot["at"], spot["lit"] = size_, 0, None
-            elif drawn == size_:
-                asked.pop(p, None)
-        settling.pop(p, None)
-        sizes[p] = size_
-
-# Windows Terminal knows nothing of the theme, so its colours are sent to it. Ghostty reads them itself.
-PLAIN = not os.environ.get("GHOSTTY_RESOURCES_DIR") and os.environ.get("TERM") != "xterm-ghostty"
-THEME, colours_at = HOME + "/.config/ghostty/theme-now.conf", [0]
-def colours():
-    """The theme's colours for this terminal, if they changed."""
-    try:
-        t = os.stat(THEME).st_mtime_ns
-        if t == colours_at[0]:
-            return
-        words = open(THEME).read()
-    except OSError:
-        return
-    first, colours_at[0] = not colours_at[0], t
-    if not first:                                          # and the start pages are drawn again: their words have colours of their own
-        sizes.update(dict.fromkeys(sizes, "")); settling.clear()
-        ask("source-file", "-q", HOME + "/.config/ghostty/theme-tmux.conf")
-    if PLAIN:
-        rgb = lambda c: f"rgb:{c[:2]}/{c[2:4]}/{c[4:]}"
-        out = "".join(f"\x1b]{n};{rgb(m[1])}\x1b\\" for n, key in ((10, "foreground"), (11, "background"), (12, "cursor-color")) for m in [re.search(rf"(?m)^{key} = #(\w{{6}})", words)] if m)
-        out += "".join(f"\x1b]4;{i};{rgb(c)}\x1b\\" for i, c in re.findall(r"(?m)^palette = (\d+)=#(\w{6})", words))
-        write_all(1, out.encode())
-
-DROP = re.compile(rb"(\x1b\[200~)?((?:[\"']?[A-Za-z]:\\[^\"'\r\n]+[\"']? ?)+)(\x1b\[201~)?")
-def dropped(d):
-    """Files dragged in from Windows arrive as C:\\...: the programs here need /mnt/c/..."""
-    m = DROP.fullmatch(d)
-    if not m or not os.path.isdir("/mnt/c/Windows"):
-        return d
-    found = re.findall(r"\"([^\"]+)\"|'([^']+)'|([A-Za-z]:\\.+?)(?= [A-Za-z]:\\| [\"']|\s*$)", m[2].decode("utf-8", "replace"))
-    paths = ["/mnt/" + p[0].lower() + p[2:].replace("\\", "/") for p in (a or b or c for a, b, c in found)]
-    if not paths or not all(map(os.path.exists, paths)):
-        return d
-    return (m[1] or b"") + (" ".join(map(shlex.quote, paths)) + " ").encode() + (m[3] or b"")
-
-def click_tool(x, y):
-    """Start the tool whose name in the list at the top of a terminal was clicked."""
-    if press(x, y):
-        return
-    f = "#{pane_id} #{pane_tty} #{pane_left} #{pane_right} #{pane_top} #{pane_bottom} #{pane_current_command} #{pane_active} #{window_zoomed_flag} #{pane_in_mode} #{scroll_position}"
-    for l in ask("list-panes", "-t", SESSION, "-F", f).splitlines():
-        p, tty_, left, right, top, bottom, running, active, zoomed, mode, back = (l.split(" ") + ["0"])[:11]
-        if zoomed == "1" and active == "0" or not (int(left) < x <= int(right) + 1 and int(top) < y <= int(bottom) + 1):
-            continue
-        if running != "bash":
-            return
-        row, col = y - 1 - int(top) - int(back or 0), x - 1 - int(left)
-        line = ask("capture-pane", "-p", "-t", p, "-S", str(row), "-E", str(row)).rstrip("\n")
-        cut = re.match(r"\s*↻ .*\[([\w-]{4,})\]\s*$", line)      # a chat that was cut off: go back into it
-        if cut:
-            if mode != "0":
-                ask("send-keys", "-t", p, "-X", "cancel")
-            ask("send-keys", "-t", p, "C-u")
-            ask("send-keys", "-t", p, "leet recover " + cut[1], "Enter")
-            return
-        short = line.split() and all(w.lstrip("/") in TOOLS for w in line.split())
-        for name, does in TOOLS.items():
-            m = re.search(rf"(?:^| )/?{re.escape(name)}(?= |$)" if short else rf"(?:^| )/?{re.escape(name)} +{re.escape(does[:12])}", line)
-            if m and m.start() <= col < m.start() + (11 if short else 38):
-                break
-        else:
-            return
-        if mode != "0":
-            ask("send-keys", "-t", p, "-X", "cancel")
-        if name in ("leet", "files", "web", "sysinfo", "processes", "usage", "attach", "notes", "resume", "computers", "git", "agents", "settings", "picture", "find", "projects", "summary", "review", "undo", "prompts", "handover", "keys", "today", "requests", "check"):
-            what = {"leet": ["bar"], "picture": ["background", "next"]}.get(name, [name])
-            subprocess.Popen([HOME + "/.local/bin/leet", *what], env={**os.environ, "LEET_TTY": tty_},
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            ask("send-keys", "-t", p, "C-u")
-            ask("send-keys", "-t", p, {"recover": "leet recover last"}.get(name, name), "Enter")
-        return
-
-def on_mouse(m):
-    """Handle one mouse event; True if tmux should not see it."""
-    global hot, looked
-    b, x, y, press = int(m[1]), int(m[2]), int(m[3]), m[4] == b"M"
-    if b == 0 and press:
-        on_mouse.taken = top_button(x, y)
-        if on_mouse.taken:
-            what, tty_ = on_mouse.taken
-            subprocess.Popen([HOME + "/.local/bin/leet", what], env={**os.environ, "LEET_TTY": tty_}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        p = x_at(x, y, 0)
-        if p:
-            on_mouse.closing = p
-            return True
-        on_mouse.down = (x, y)
-    elif b == 0 and on_mouse.taken:                        # let go of one of those buttons
-        on_mouse.taken = None
-        return True
-    elif b == 0 and on_mouse.closing:                      # let go on the same x: close
-        p, on_mouse.closing = on_mouse.closing, None
-        if x_at(x, y, 0) == p:
-            ask("kill-pane", "-t", p)
-            hot, looked = None, 0
-        return True
-    elif b == 0 and on_mouse.down == (x, y):               # a plain click, not a drag
-        click_tool(x, y)
-    elif b == 35:                                           # only moving
-        p = x_at(x, y, 1)
-        if p != hot:
-            if hot: ask("set-option", "-pu", "-t", hot, "@hot")
-            if p: ask("set-option", "-p", "-t", p, "@hot", "1")
-            hot = p
-        light(list_at(x, y, 0.7))
-    return False
-on_mouse.closing = on_mouse.down = on_mouse.taken = None
-
-def settings_text():
-    try:
-        return open(HOME + "/.config/ghostty/leet-settings").read()
-    except OSError:
-        return ""
-def starts():
+def bar_too(wide):
     """Should the widget bar open with this window? leet start off stops that."""
-    return not re.search(r"^start off", settings_text(), re.M)
-def write_all(f, d):
-    while d:
-        d = d[os.write(f, d):]
+    try:
+        return wide >= 70 and not re.search(r"^start off", open(HOME + "/.config/ghostty/leet-settings").read(), re.M)
+    except OSError:
+        return wide >= 70
 
-# Other terminals send Alt B as Esc b; Ghostty's settings give each of these keys a code of its own.
-ALT = {b"n": 9010, b"d": 9011, b"D": 9012, b"m": 9013, b"w": 9014, b"A": 9001, b"g": 9002, b"j": 9004, b"u": 9006, b"a": 9005, b"b": 9003,
-       b"p": 9040, b"O": 9041, b";": 9042, b"/": 9043, b"R": 9044, b"\x1a": 9045, b"H": 9046, b"S": 9047, b"T": 9048, b"Q": 9049, b"K": 9050, b"Z": 9051} if not GHOSTTY else {}
-
-def main():
-    """Start tmux, and stand between it and the terminal until it ends."""
-    if not (os.isatty(0) and os.isatty(1)):
-        sys.exit("leet-shell: this opens Leet Terminal, so it needs a terminal window to run in")
+def start():
+    """tmux, in a terminal of its own that has the size of yours: (process, file)"""
+    if os.environ.get("TERM") != "dumb" and not known(os.environ.get("TERM", "")):
+        os.environ["TERM"] = "xterm-256color"
     subprocess.run([HOME + "/.local/bin/leet", "background"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     size = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
     pid, fd = pty.fork()
     if pid == 0:
-        fcntl.ioctl(0, termios.TIOCSWINSZ, size)                # before tmux divides the window
+        fcntl.ioctl(0, termios.TIOCSWINSZ, size)           # before tmux divides the window
+        icons = os.environ.get("LEET_ICONS", "1" if os.environ.get("GHOSTTY_RESOURCES_DIR") else "")
         bar = ["sleep 0.3; exec bash", ";", "split-window", "-d", "-h", "-f", "-l", "13", "/usr/bin/python3 " + shlex.quote(HOME + "/.local/bin/leet") + " _bar"]
-        os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + os.environ.get("LEET_ICONS", "1" if os.environ.get("GHOSTTY_RESOURCES_DIR") else "")] +
-                  (bar if starts() and struct.unpack("HHHH", size)[1] >= 70 else []) + [";", "set-option", "@buttons", "1"])
+        os.execvp("tmux", TMUX + ["-f", HOME + "/.config/ghostty/tmux.conf", "new-session", "-s", SESSION, "-e", "LEET_ICONS=" + icons] +
+                  (bar if bar_too(struct.unpack("HHHH", size)[1]) else []) + [";", "set-option", "@buttons", "1"])
+    return pid, fd
 
-    resized = [False]
-    def resize(*_):
-        resized[0] = True
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
-    resize()
-    signal.signal(signal.SIGWINCH, resize)
-    for s in (signal.SIGHUP, signal.SIGTERM):
-        signal.signal(s, lambda *_: (ask("kill-session", "-t", SESSION), sys.exit(0)))
-    old = termios.tcgetattr(0)
-    tty.setraw(0)
-    held = b""
-    sys.path.insert(0, HOME + "/.local/share/leet-blocks")
-    from relay import Guard
-    guard = Guard(3, 5)                                        # an extra that fails never takes your keys or the window with it (relay.py)
-    def cmd_a():
-        from textbox import InTmux
-        return InTmux(ask, SESSION, lambda d: write_all(1, d))
-    select_all = guard.ask("select all", cmd_a)                # Cmd A, Alt A
-    try:
-        write_all(1, b"\x1b[?1003h\x1b[?1006h" + b"\x1b[?1036h" * bool(os.environ.get("XTERM_VERSION")))      # xterm: Alt B as Esc b, not as a letter with an accent
-        checked, locked = 0, bool(re.search(r"(?m)^place-.* locked$", settings_text()))
+class Shell:
+    def __init__(self, fd):
+        self.fd, self.held, self.due = fd, b"", 0          # half a mouse code: wait for the rest; when to ask the extras that look now and then
+        self.guard, self.extras = Guard(3, 5), None
+        self.extras = self.guard.ask("start", self.load)
+
+    def load(self):
+        import shell
+        return shell.Extras(ask, SESSION, lambda d: write(1, d))
+
+    def size(self, *_):
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8))
+        self.due = time.time() + 0.05                      # by then tmux has it too
+
+    def through(self, parts, d):
+        """What the extras make of these keys, or of this drawing. One that fails leaves it as it was."""
+        for part, f in getattr(self.extras, parts, {}).items():
+            d = self.guard.ask(part, f, d, other=d)
+        return d
+
+    def run(self):
         while True:
-            ready = select.select([0, fd], [], [], 0.03 if held else 1)[0]
-            if resized[0] or time.time() - checked > 1:         # a new theme, a new size
-                if resized[0]:
-                    time.sleep(0.05)                           # until tmux has it too
-                checked, resized[0] = time.time(), False
-                if locked and guard.ask("locked blocks", active):      # the blocks you locked in place; new tabs get them from tmux.conf
-                    locked = guard.ask("locked blocks", run, "_start")
-                for part in (keep_bar, colours, refit):
-                    guard.ask(part.__name__, part)
-            if fd in ready:
+            ready = select.select([0, self.fd], [], [], 0.03 if self.held else max(0, self.due - time.time()))[0]
+            if self.fd in ready:
                 try:
-                    d = os.read(fd, 65536)
+                    d = os.read(self.fd, 65536)
                 except OSError:
-                    break
+                    return
                 if not d:
-                    break
-                d = plain(d) if os.environ.get("WT_SESSION") else d
-                write_all(1, d.replace(b"\x1b[?1003l", b"").replace(b"\x1b[?1000l", b""))
+                    return
+                write(1, self.through("drawing", d))
             if 0 in ready:
                 d = os.read(0, 65536)
                 if not d:
-                    break
-                d = guard.ask("dropped files", dropped, d, other=d)
-                key = guard.ask("keys", older, d, other=d)
-                if key in KEYS and (not GHOSTTY or key != b"\x1b]"):      # Ghostty has Alt ] itself; there this is the start of an answer
-                    guard.ask("key actions", KEYS[key])
-                    continue
-                if d[:1] == b"\x1b" and d[1:] in ALT:
-                    d = b"\x1b[%d~" % ALT[d[1:]]
-                d = MOUSE.sub(lambda m: b"" if guard.ask("clicks", on_mouse, m) else m[0], held + d)
-                part = re.search(rb"\x1b\[<[\d;]*$", d)            # half a mouse event: wait for the rest
-                held = part[0] if part else b""
-                d = d[:len(d) - len(held)]
-                write_all(fd, guard.ask("select all", select_all.keys, d, other=d) if select_all else d)
-            elif held and not ready:
-                write_all(fd, held)
-                held = b""
+                    return
+                d = self.held + d
+                part = re.search(rb"\x1b\[<[\d;]*$", d)
+                self.held = part[0] if part else b""
+                write(self.fd, self.through("keys", d[:len(d) - len(self.held)]))
+            elif self.held and not ready:
+                write(self.fd, self.held)
+                self.held = b""
+            if time.time() >= self.due:
+                self.due = time.time() + 1
+                for part, f in getattr(self.extras, "often", {}).items():
+                    self.guard.ask(part, f)
+
+def main():
+    if not (os.isatty(0) and os.isatty(1)):
+        sys.exit("leet-shell: this opens Leet Terminal, so it needs a terminal window to run in")
+    pid, fd = start()
+    old = termios.tcgetattr(0)
+    for s in (signal.SIGHUP, signal.SIGTERM):              # the window was closed
+        signal.signal(s, lambda *_: sys.exit(0))
+    s = None
+    try:
+        tty.setraw(0)
+        s = Shell(fd)
+        signal.signal(signal.SIGWINCH, s.size)
+        s.size()
+        s.run()
     finally:
-        write_all(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\" * PLAIN)
-        termios.tcsetattr(0, termios.TCSADRAIN, old)
         ask("kill-session", "-t", SESSION)
-    try:                                                       # tmux could not start, or broke: say so, and the shell that asked stays open
+        write(1, b"\x1b[?1003l\x1b[?1006l\x1b[?1000l" + getattr(s and s.extras, "last", b""))
+        termios.tcsetattr(0, termios.TCSADRAIN, old)
+    try:                                                   # tmux could not start, or broke: say so, and the shell that asked stays open
         how = os.waitpid(pid, 0)[1]
     except OSError:
         how = 0

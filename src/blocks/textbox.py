@@ -210,7 +210,7 @@ def clearing(found):
 
 class InTmux:
     """Select all for the tmux block in use. Sits where leet-shell passes on the keys."""
-    KEYS = re.compile(rb"\x1b\[9005~|\x1b\[97;9u|\x1ba(?![\w])")
+    KEYS = re.compile(rb"\x1b\[9005~|\x1b\[97;9u|\x1b\[97;3u|\x1b\[27;3;97~|\x1ba(?![\w])")     # Cmd A, and Alt A in the ways that terminals write it
 
     def __init__(self, ask, session, out):
         self.ask, self.session, self.out, self.sel, self.above = ask, session, out, None, False

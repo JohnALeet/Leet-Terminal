@@ -8,6 +8,7 @@ import textbox
 
 PY = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
 BLOCKS = os.path.dirname(os.path.abspath(__file__))
+SOCKET = "leet-try"                                        # never the tmux that has your blocks
 
 # Takes the terminal as its own, as a real window does, and becomes the program.
 OWN = "import fcntl, os, sys, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execvp(sys.argv[1], sys.argv[1:])"
@@ -105,12 +106,22 @@ class Home:
         for src, dst in ((self.shell, ".local/bin/leet-shell"), (self.tools, ".local/bin/tools"), (self.conf, ".config/ghostty/tmux.conf")):
             src and shutil.copy(src, f"{self.at}/{dst}")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("LEET", "TMUX", "GHOSTTY", "WT_", "TERM_PROGRAM", "NO_WRAP", "CLAUDE"))}
-        self.env.update(HOME=self.at, TMUX_TMPDIR=self.at, TERM="xterm-256color", LC_ALL="C.UTF-8" if sys.platform == "linux" else "en_US.UTF-8", PYTHONDONTWRITEBYTECODE="1", BASH_SILENCE_DEPRECATION_WARNING="1", HISTFILE="/dev/null")
+        self.env.update(HOME=self.at, TMUX_TMPDIR=self.at, LEET_SOCKET=SOCKET, TERM="xterm-256color", LC_ALL="C.UTF-8" if sys.platform == "linux" else "en_US.UTF-8", PYTHONDONTWRITEBYTECODE="1", BASH_SILENCE_DEPRECATION_WARNING="1", HISTFILE="/dev/null")
         return self
     def put(self, name, words, mode=0o644):
         with open(f"{self.at}/{name}", "w") as f:
             f.write(words)
         os.chmod(f"{self.at}/{name}", mode)
+    def broken(self, file, words):
+        """Our copy of this part, with a fault in it: `bad` is a function that fails."""
+        parts = self.at + "/.local/share/leet-blocks"
+        if os.path.islink(parts):
+            os.unlink(parts); os.mkdir(parts)
+            for f in os.listdir(BLOCKS):
+                os.symlink(f"{BLOCKS}/{f}", f"{parts}/{f}")
+        os.path.lexists(f"{parts}/{file}") and os.unlink(f"{parts}/{file}")
+        with open(f"{BLOCKS}/{file}") as f:
+            self.put(f".local/share/leet-blocks/{file}", f.read() + "\ndef bad(*_): raise KeyError\n" + words + "\n")
     def read(self, name):
         try:
             with open(f"{self.at}/{name}", "rb") as f:
@@ -119,7 +130,7 @@ class Home:
             return b""
     def __exit__(self, *_):
         if self.shell:
-            subprocess.run(["tmux", "-L", "leet", "kill-server"], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["tmux", "-L", SOCKET, "kill-server"], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         shutil.rmtree(self.at, ignore_errors=True)
 
 def press(t, h, keys):
@@ -155,9 +166,11 @@ def shell(h, w=120, height=36):
     t.read(0.4)
     return t
 
+def tmux(h, *a):
+    return subprocess.run(["tmux", "-L", SOCKET, *a], env=h.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode()
+
 def panes(h):
-    r = subprocess.run(["tmux", "-L", "leet", "list-panes", "-a", "-F", "#{pane_id} #{pane_title}"], env=h.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    return [l.split(" ", 1) for l in r.stdout.decode().splitlines()]
+    return [l.split(" ", 1) for l in tmux(h, "list-panes", "-a", "-F", "#{pane_id} #{pane_title}").splitlines()]
 
 def click(t, x, y, button=0):
     """x and y are counted from 0."""

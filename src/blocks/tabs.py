@@ -48,7 +48,7 @@ def run_in_shell(cmd, title):
     # A login shell, so Homebrew and ~/.local/bin are on the PATH.
     return "/bin/zsh -lic " + shlex.quote(f"printf '\\e]2;{title}\\a'; {cmd}")
 
-PAGES = ("summary", "today", "requests", "queue", "check", "find", "review", "undo", "prompts", "handover", "projects", "keys")   # more.py
+PAGES = ("summary", "today", "requests", "queue", "check", "find", "review", "undo", "prompts", "handover", "projects", "keys")   # each is a file of its own; blocks.py knows them
 COMMANDS = {
     "files": run_in_shell("YAZI_CONFIG_HOME=~/.config/ghostty/yazi yazi", "files"),
     "sysinfo": program("btop") + " -c " + CONF + "sysinfo.conf",
@@ -402,7 +402,7 @@ def helper_runs():
 def put(target, *paths):
     """Type the names of files into a terminal, and go back to it."""
     sys.path.insert(0, os.path.expanduser("~/.local/share/leet-blocks"))
-    from wrap import written
+    from extras import written
     osa("""on run argv
       tell application id "com.mitchellh.ghostty"
         repeat with x in terminals

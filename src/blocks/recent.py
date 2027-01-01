@@ -6,8 +6,8 @@ says what it was for; a click goes back into it, and its × takes it off the lis
 Settings (leet recent on|off|5..10) are kept in ~/.config/ghostty/leet-settings.
 """
 import contextlib, glob, hashlib, json, os, re, shlex, shutil, sys, time
-import blocks
-from ui import cut, width, clean, recolor
+import saved
+from ui import ago, cut, width, clean, recolor
 from themes import FRAME, HOT, PROJECT
 
 HOME = os.path.expanduser("~")
@@ -58,14 +58,14 @@ def claude(n):
         return
     for t, p in newest(HOME + "/.claude/projects/*/*.jsonl"):
         try:
-            known = blocks.chat(p)
+            known = saved.chat(p)
             if not known or not usable(known[1]):
                 continue
             said = rows_at_end(p, lambda d: words((d.get("message") or {}).get("content")) if d.get("type") == "user" and not d.get("isMeta") else "")
         except (OSError, ValueError, TypeError, AttributeError):
             continue                                       # a damaged chat: still show the others
         busy = time.time() - t < 120                       # perhaps still open: go on in a copy, as resume does
-        yield t, "Claude", known[0], known[1], said, blocks.chat_command(os.path.basename(p)[:-6], copy=busy)
+        yield t, "Claude", known[0], known[1], said, saved.chat_command(os.path.basename(p)[:-6], copy=busy)
 
 def kiro(n):
     if not shutil.which("kiro-cli"):
@@ -323,8 +323,8 @@ def toggle(id_):
         r = next((r for k, r in by_project(sessions(150)) if pid(k) == id_), None)
         return bool(r) and pin(r[1], r[2], r[3], r[5], r[0], id_)
     for p in [] if id_ in pinned() else glob.glob(f"{HOME}/.claude/projects/*/{glob.escape(id_)}.jsonl"):
-        title, folder = blocks.chat(p) or ("", "")         # a Claude chat: its file is named after it
-        return pin("Claude", title, folder, blocks.chat_command(id_), os.path.getmtime(p))
+        title, folder = saved.chat(p) or ("", "")         # a Claude chat: its file is named after it
+        return pin("Claude", title, folder, saved.chat_command(id_), os.path.getmtime(p))
     for r in [(p["t"], p["ai"], p["title"], p["folder"], [], p["command"]) for k, p in pinned().items() if k == id_] or sessions(10):
         if ident(r[5]) == id_:
             return pin(r[1], r[2], r[3], r[5], r[0])
@@ -439,7 +439,7 @@ def draw(cols, room, hot):
                 """Its five rows; under the mouse the frame is thick and says what a click does."""
                 a, h, v, b, d, e = "┏━┃┓┗┛" if lit and not ghost else "╭─│╮╰╯"
                 c_ = (ghost[1] if ghost else "\x1b[1;38;2;%d;%d;%dm" % FRAME) if lit else c
-                foot = cut("▶ click to open" if lit else (f"{ai} · {blocks.ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {blocks.ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
+                foot = cut("▶ click to open" if lit else (f"{ai} · {ago(t)}" + (f" · {CHATS[whole]} chats" if CHATS.get(whole, 0) > 1 else "") + tested(whole) if ai else f"last change {ago(t)} · click to start a chat") + (" · your last session" if i + j == 0 and settings().get("last-first", "on") == "on" else ""), w - 2)
                 yield f"{c_}{a}{h} {O}{c_ if lit else ink}{name}{O}{c_} " + h * (w - width(name) - 7) + f" {AMBER if star else S}{'★' if star else '☆'}{O}  {S}×{O}{c_} {b}{O} "
                 for style, text in body:
                     yield f"{c_}{v}{O} {style}{text}{O}{' ' * (w - width(text))} {c_}{v}{O} "
@@ -488,7 +488,7 @@ def cut_off(cols, hot):
             hits.append((y, x + w - 2, x + w, off_))
     for k, d in enumerate(rows[:3]):
         what = " ".join(clean(d.get("draft") or d.get("asked") or d.get("title") or "").split())
-        head = f"↻ {os.path.basename(d['folder']).replace('_', ' ')} · {d['app']} · {blocks.ago(d['t'])}  "
+        head = f"↻ {os.path.basename(d['folder']).replace('_', ' ')} · {d['app']} · {ago(d['t'])}  "
         more = "not sent yet: " if d.get("draft") else "last: "
         body = cut(more + "“" + what + "”", max(8, w - width(head) - 3))
         plain_ = head + body + " " * max(1, w - width(head) - width(body) - 1) + "×"
@@ -519,7 +519,7 @@ def go_on(cols, hot):
     name = "Home" if home_of(folder) == HOME else os.path.basename(home_of(folder)).replace("_", " ")
     head = cut(f"▶ Continue: {clean(name)}", w - 3)
     what = cut(f"Next: {clean(facts['next'])}" if facts.get("next") else clean(title), w)
-    foot = cut(f"{ai} · {blocks.ago(t)}" + (f" · {clean(title)}" if facts.get("next") else ""), w - 3)
+    foot = cut(f"{ai} · {ago(t)}" + (f" · {clean(title)}" if facts.get("next") else ""), w - 3)
     ghost = quiet()
     def look(lit):
         a, h, v, b, d, e = "┏━┃┓┗┛" if lit and not ghost else "╭─│╮╰╯"
@@ -550,7 +550,7 @@ def cards(text, shift, cols, hot):
                 continue
             for k, l in enumerate([x for x in wrap(facts[key], w - 20, 2) if x]):
                 out.append(f"{c}│ {name}{label if k == 0 else '':<20}{ink}{l}{' ' * (w - 20 - width(l))}{c} │")
-        foot = f"{chat[1]} · {blocks.ago(chat[0])} · click to go on with it"
+        foot = f"{chat[1]} · {ago(chat[0])} · click to go on with it"
         out.append(f"{c}╰─ {soft}{foot}{c} " + "─" * max(0, w - width(foot) - 1) + "╯")
         y = row + shift + high
         if y + len(out) > len(base):

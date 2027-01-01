@@ -84,8 +84,8 @@ def tree(kind, gone=None):
     if kind == "mac":
         for f in ("attach.zsh", "extras.zsh", "tools.zsh", "leet.zsh", "leet.conf", "quick-conda.zsh"):
             add(".config/ghostty/" + f, G + f, must=f != "quick-conda.zsh")
-        for f in ("closer", "agents", "drop"):
-            add(f".config/ghostty/closer/{f}.swift", G + f"closer/{f}.swift")
+        for f in ["agents.swift", "drop.swift"] + [f"closer/{os.path.basename(p)}" for p in helper_files() or ["main.swift"]]:
+            add(".config/ghostty/closer/" + f, G + "closer/" + f)
         add(".local/bin/leet-picture", HOME + "/.local/bin/leet-picture", True, False)
     else:
         for f in ("config.ghostty", "tmux.conf", "halo-linux.glsl", "shader_now.py"):
@@ -157,6 +157,7 @@ RENAMED = [(".local/share/wave-blocks", ".local/share/leet-blocks"), (".cache/wa
     + [(".config/ghostty/" + a, ".config/ghostty/" + b) for a, b in (("wave.conf", "leet.conf"), ("wave.zsh", "leet.zsh"), ("wave-settings", "leet-settings"), ("wave-keys", "leet-keys"), ("themes/Wave Dark", "themes/Leet Dark"))]
 APP = "Library/Application Support/com.mitchellh.ghostty/config.ghostty"
 AGENTS = "Library/LaunchAgents/local.%s-picture.plist"
+ONE = ".config/ghostty/closer/closer.swift"               # the Mac helper when it was one file; now it is a folder
 def sha(p):
     try: return hashlib.sha256(open(p, "rb").read()).hexdigest()
     except OSError: return ""
@@ -214,7 +215,7 @@ def apply(a):
     single = [p for p in a["files"] if not p.startswith((blocks, ".claude/skills/hover-explain", ".config/ghostty/btop/", ".config/ghostty/yazi/"))]
     paths = sorted(set(single + [x for pair in RENAMED if not pair[0].startswith(".cache") for x in pair] + [blocks, ".claude/skills/hover-explain", ".config/ghostty/btop", ".config/ghostty/yazi", ".zshrc", ".bashrc", VERSION, ".local/bin/agents"]
         + [".local/bin/" + n for n in ("attach", "changes", "computers", "resume", "notes")] + glob.glob(".config/ghostty/halo-*.glsl") + [".config/ghostty/" + n for n in ("theme-now.conf", "background.conf", "colours.zsh", "accent")]
-        + [".config/ghostty/backgrounds/" + n for n in a["lists"]] + ([APP, AGENTS % "wave", AGENTS % "leet"] if KIND == "mac" else [".config/xdg-terminals.list"] if KIND in ("linux", "wsl") else [".local/bin/tools", ".local/bin/crossover", ".config/ghostty/tmux.conf", ".termux/termux.properties"])))
+        + [".config/ghostty/backgrounds/" + n for n in a["lists"]] + ([APP, ONE, AGENTS % "wave", AGENTS % "leet"] if KIND == "mac" else [".config/xdg-terminals.list"] if KIND in ("linux", "wsl") else [".local/bin/tools", ".local/bin/crossover", ".config/ghostty/tmux.conf", ".termux/termux.properties"])))
     said.append("undo archive: %d files, %s" % (keep(paths, stamp), stamp))
     for o, n in RENAMED:
         if os.path.exists(o) and not os.path.islink(o) and not os.path.lexists(n):
@@ -230,6 +231,7 @@ def apply(a):
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p + ".new-file", "wb") as f: shutil.copyfileobj(z.extractfile(m), f)
             os.chmod(p + ".new-file", 0o755 if m.mode & 0o100 else 0o644); os.replace(p + ".new-file", p)
+    if KIND == "mac" and os.path.exists(ONE): os.unlink(ONE)       # it is in the archive
     if a["keep_keys"]: said.append("you changed the keys there, so they stay; ours are beside them in leet-keys.new")
     os.makedirs(".local/bin", exist_ok=True)
     if KIND != "phone":
@@ -259,6 +261,8 @@ def apply(a):
             said.append(r.stdout.strip() or "the default terminal could not be set: in Ghostty's menu, choose Make Ghostty the Default Terminal")
     elif KIND in ("linux", "wsl"):
         write(".config/xdg-terminals.list", "com.mitchellh.ghostty.desktop\n" + "".join(l + "\n" for l in read(".config/xdg-terminals.list").split("\n") if l and "ghostty" not in l))
+    if KIND in ("linux", "wsl") and not TEST and shutil.which("tmux"):       # a tmux that runs keeps its old keys until it reads them again
+        subprocess.run(["tmux", "-L", "leet", "source-file", HOME + "/.config/ghostty/tmux.conf"], capture_output=True, timeout=20)
     if KIND != "phone" and not TEST:
         r = subprocess.run([".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
         if r.returncode: bad.append("the colours could not be written: " + (r.stderr or r.stdout).strip()[-200:])
@@ -473,13 +477,17 @@ if now.lowercased() == "com.mitchellh.ghostty" { print("Leet Terminal (Ghostty) 
 else if LSSetDefaultRoleHandlerForContentType(kinds[0] as CFString, roles, id) == 0 { _ = LSSetDefaultRoleHandlerForContentType(kinds[1] as CFString, roles, id); print("Leet Terminal (Ghostty) is now the default terminal") }
 """
 
+def helper_files():
+    """leet-closer is one program made of these."""
+    return sorted(glob.glob(G + "closer/closer/*.swift"))
+
 def helpers(arch, say):
     """The Mac helpers, built here for that Mac's processor."""
     d, out, jobs = tempfile.mkdtemp(prefix="leet-build"), {}, []
     with open(d + "/default.swift", "w") as f:
         f.write(DEFAULT)
-    for n, src in (("leet-closer", G + "closer/closer.swift"), ("leet-agents", G + "closer/agents.swift"), ("leet-drop", G + "closer/drop.swift"), ("leet-default", d + "/default.swift")):
-        jobs.append((n, subprocess.Popen(["swiftc", "-O", "-target", f"{arch}-apple-macos14.0", src, "-o", f"{d}/{n}"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)))
+    for n, src in (("leet-closer", helper_files()), ("leet-agents", [G + "closer/agents.swift"]), ("leet-drop", [G + "closer/drop.swift"]), ("leet-default", [d + "/default.swift"])):
+        jobs.append((n, subprocess.Popen(["swiftc", "-O", "-wmo", "-target", f"{arch}-apple-macos14.0", *src, "-o", f"{d}/{n}"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)))
     for n, p in jobs:
         err = p.communicate()[1].decode("utf-8", "replace")
         if p.returncode:
