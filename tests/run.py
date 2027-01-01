@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """python3 tests/run.py [WORDS]   all tests, or those with one of these words in their name; several at a time, as they mostly wait."""
-import os, subprocess, sys, time, unittest
+import os, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
+pretend = tempfile.TemporaryDirectory(prefix="leet-test")        # before anything is loaded: no test may see or change your own files
+os.environ["HOME"] = pretend.name
 
 def names(suite):
     for t in suite:

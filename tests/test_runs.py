@@ -7,9 +7,13 @@ ASTRA = "kiro-cli chat --no-interactive --model gpt-6.2-astra --trust-tools=fs_r
 
 class Runs(unittest.TestCase):
     def setUp(self):
-        self.home = os.path.realpath(tempfile.mkdtemp(prefix="leet-test")); self.addCleanup(shutil.rmtree, self.home, True)
-        for where, name, what in ((runs, "HOME", self.home), (relay, "FAULTS", self.home + "/faults"), (agents, "FAILED", set()), (agents.states, "NAMES", self.home + "/names"), (runs, "folder", lambda pid: self.home + "/shop")):
-            p = mock.patch.object(where, name, what); p.start(); self.addCleanup(p.stop)
+        self.home = os.path.realpath(tempfile.mkdtemp(prefix="leet-test"))
+        self.addCleanup(shutil.rmtree, self.home, True)
+        for patch in (mock.patch.multiple(runs, HOME=self.home, folder=lambda pid: self.home + "/shop"),
+                      mock.patch.object(relay, "FAULTS", self.home + "/faults"),
+                      mock.patch.object(agents, "FAILED", set()),
+                      mock.patch.multiple(agents.states, NAMES=self.home + "/names", DIR=self.home + "/state/")):
+            patch.start(); self.addCleanup(patch.stop)
     def kiro(self, pid, chat, title):
         """What Kiro itself keeps about an open chat."""
         for path, d in ((f"session-leases/{chat}.lease", dict(pid=pid + 1, parentPid=pid)), (f"sessions/x/{chat}/session.json", dict(id=chat, title=title, modelId="gpt-6.2-astra", workspacePaths=["/shop"]))):
@@ -59,6 +63,21 @@ class Runs(unittest.TestCase):
             p = subprocess.Popen(["true"]); p.wait()           # it has ended: a shell would run the words
             self.assertIn("stopped", agents.tell({**run, "pid": p.pid}, "ls")); self.assertEqual(len(typed), 1)
             self.assertEqual(agents.options({**run, "parent": ""}), [])
+
+class Isolation(unittest.TestCase):
+    def test_listing_leaves_outside_panes_alone(self):
+        with tempfile.TemporaryDirectory() as outside:
+            sentinel = os.path.join(outside, "old-pane")
+            with open(sentinel, "w") as f:
+                json.dump({"pid": 123}, f)
+            with mock.patch.object(agents.states, "DIR", outside + "/"), mock.patch.object(os, "kill", side_effect=ProcessLookupError):
+                runs_test = Runs("test_in_the_list")
+                runs_test.setUp()
+                try:
+                    runs_test.listed()
+                finally:
+                    runs_test.doCleanups()
+            self.assertTrue(os.path.isfile(sentinel), "listing removed a pane outside the test home")
 
 if __name__ == "__main__":
     unittest.main()
