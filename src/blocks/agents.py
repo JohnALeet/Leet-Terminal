@@ -143,7 +143,7 @@ def wants(tool, waiting=""):
     return tidy(f"May it use {tool.get('name')}? {about}", 400)
 
 def claude(ps):
-    kept, live = states.read(states.KEEP), {d["tty"].replace("/dev/", ""): d for d in states.all_()}
+    kept, live = states.marks(), {d["tty"].replace("/dev/", ""): d for d in states.all_()}
     for f in glob.glob(CLAUDE + "/sessions/*.json"):
         try:
             s = json.load(open(f))

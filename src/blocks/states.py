@@ -67,13 +67,28 @@ def launch(tty, wrap=""):
         d.setdefault("state", "")
     os.environ["LEET_CHAT"] = f"{pid} {tty}"
 
+def valid_mark(mark):
+    return isinstance(mark, dict) and all(isinstance(t, (int, float)) for t in (mark.get("seen"), mark.get("answered", 0)))
+
+def marks():
+    """What you looked at and answered, by chat. A damaged file counts for nothing here; leet check names it."""
+    try:
+        return base.read_records(KEEP, valid_mark)[0]
+    except OSError:
+        return {}
+
 def see(ids=(), ttys=(), answered=False):
     """You looked at these chats, or answered them: they stop asking for you, here and on the widget bar."""
     if ids:
-        d, now = read(KEEP), time.time()
-        for i in ids:
-            d[i] = {**d.get(i, {}), "seen": now, **({"answered": now} if answered else {})}
-        write(KEEP, {k: v for k, v in d.items() if v.get("seen", 0) > now - 14 * 86400})
+        with contextlib.suppress(OSError), base.edit_records(KEEP, valid_mark) as kept:
+            now = time.time()
+            for chat in ids:
+                kept[chat] = {**kept.get(chat, {}), "seen": now}
+                if answered:
+                    kept[chat]["answered"] = now
+            for chat in list(kept):
+                if kept[chat]["seen"] <= now - 14 * 86400:
+                    del kept[chat]
     for t in ttys:
         with pane(t) as d:
             if d:

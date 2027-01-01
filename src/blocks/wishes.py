@@ -13,17 +13,21 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 HOME = os.path.expanduser("~")
 FILE = HOME + "/.config/ghostty/requests.json"
 
+def read_list(f):
+    d = json.load(f)
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list) or not isinstance(d.setdefault("gone", []), list):
+        raise ValueError("not a request list")
+    return d
+
 def read():
-    """{"items": [...], "gone": [...]}. A file that cannot be read is an error, not an empty list."""
+    """Only a missing file means no requests."""
     try:
         with open(FILE, encoding="utf-8") as f:
-            d = json.load(f)
+            return read_list(f)
     except FileNotFoundError:
+        if os.path.islink(FILE):
+            raise
         return {"items": [], "gone": []}
-    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
-        raise ValueError("not a request list")
-    d.setdefault("gone", [])
-    return d
 
 @contextlib.contextmanager
 def change():
@@ -37,7 +41,7 @@ def change():
             os.rename(FILE, f"{FILE}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}")
             try:
                 with open(FILE + ".bak", encoding="utf-8") as f:
-                    d = json.load(f)
+                    d = read_list(f)
             except (OSError, ValueError):
                 d = {"items": [], "gone": []}
         yield d
@@ -110,10 +114,7 @@ def order(items):
 
 def open_(project=None):
     """The ones still to do; with a project, only its own."""
-    try:
-        return [i for i in order(read()["items"]) if not i.get("done") and (project is None or i.get("project", "") == project)]
-    except (OSError, ValueError):
-        return []
+    return [i for i in order(read()["items"]) if not i.get("done") and (project is None or i.get("project", "") == project)]
 
 def i_folder(item):
     return bool(item.get("project")) and os.path.isdir(item["project"])
@@ -246,7 +247,11 @@ def main(a):
         i = add(text, "" if general else project_of(os.getcwd()), "later" if later else "now")
         if not i:
             sys.exit('Write it like this:  leet ask "Make the buttons bigger"')
-        return print(f"Written down for {name(i['project'])}{' (later)' if later else ''}. {len(open_())} open:  leet requests")
+        try:
+            count = f"{len(open_())} open:  leet requests"
+        except (OSError, ValueError):
+            count = "The request list could not be read."
+        return print(f"Written down for {name(i['project'])}{' (later)' if later else ''}. {count}")
     rows = order(read()["items"])
     if what == "back":
         return print("It is back." if back() else "Nothing was deleted.")

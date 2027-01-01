@@ -44,21 +44,26 @@ def locked(path):
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
+def read_records(path, valid):
+    """Read a record file and its permissions; only a missing file starts empty."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            records, mode = json.load(f), os.fstat(f.fileno()).st_mode
+        if not isinstance(records, dict) or not all(valid(v) for v in records.values()):
+            raise ValueError("unexpected contents")
+        return records, mode
+    except FileNotFoundError:
+        if os.path.islink(path):
+            raise OSError(f"{path} is a broken link; it was left alone")
+        return {}, 0o600
+    except (ValueError, OSError, RecursionError) as e:
+        raise OSError(f"{os.path.basename(path)} was left alone: {e}") from e
+
 @contextlib.contextmanager
 def edit_records(path, valid):
     """Change a JSON object without losing another window's edit or replacing a damaged file."""
     with locked(path + ".lock"):
-        try:
-            with open(path, encoding="utf-8") as f:
-                records, mode = json.load(f), os.fstat(f.fileno()).st_mode
-            if not isinstance(records, dict) or not all(valid(v) for v in records.values()):
-                raise ValueError("unexpected contents")
-        except FileNotFoundError:
-            if os.path.islink(path):
-                raise OSError(f"{path} is a broken link; it was left alone")
-            records, mode = {}, 0o600
-        except (ValueError, OSError, RecursionError) as e:
-            raise OSError(f"{os.path.basename(path)} was left alone: {e}") from e
+        records, mode = read_records(path, valid)
         new = records.copy()
         yield new
         if new != records:

@@ -182,12 +182,15 @@ class Day:
             for d in self.quietly(states.waiting):
                 if os.path.isdir(d.get("folder", "")):
                     self.project(d["folder"])["waiting"].append(d)
-        wanted = wishes.open_()
-        for i in wanted:
-            p = next((p for p in self.projects if p["folder"] == i.get("project")), None)
-            if p:
-                p["open"].append(i)
-        self.other = [i for i in wanted if not any(i in p["open"] for p in self.projects)]
+        try:
+            wanted = wishes.open_()
+        except (OSError, ValueError):
+            self.other = None
+        else:
+            self.other = []
+            for i in wanted:
+                p = next((p for p in self.projects if p["folder"] == i.get("project")), None)
+                (p["open"] if p else self.other).append(i)
         self.projects.sort(key=lambda p: -(sum(len(c["talk"]) for c in p["chats"]) + 3 * len(p["commits"])))
         self.step = "Comparing files…"
         for p in self.projects:
@@ -394,7 +397,9 @@ def facts(day, w, full=()):
         for i in p["open"]:
             rows.append(([(cut(f"  ○ {'later: ' if i.get('when') == 'later' else ''}{flat(i['text'])}", w), TEXT)], ("ask", i["text"])))
         rows.append(([], None))
-    if day.other:
+    if day.other is None:
+        rows.append(([("Requests could not be read.", AMBER)], None))
+    elif day.other:
         rows.append(([("Other requests", "1;" + GREEN)], None))
         rows += [([(cut(f"  ○ {wishes.name(i.get('project', ''))}: {flat(i['text'])}", w), TEXT)], ("ask", i["text"])) for i in day.other] + [([], None)]
     if not day.projects and not day.step:

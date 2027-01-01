@@ -590,6 +590,11 @@ def wallpapers(o):
             yield BAD, "The part that shares the wallpaper with Wave Terminal isn't loaded", f"Run: launchctl bootstrap gui/{os.getuid()} {plist.replace(HOME, '~')}"
 
 def ais(o):
+    import base, states
+    try:
+        base.read_records(states.KEEP, states.valid_mark)
+    except OSError as e:
+        yield WARN, str(e), "Repair the chat marks to remember which chats you have seen"
     known = (("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"), ("kiro-cli", "Kiro"))
     path = os.environ.get("PATH", "") + ":" + BIN + ":/opt/homebrew/bin:/usr/local/bin"
     have = [(shutil.which(c, path=path), n) for c, n in known if shutil.which(c, path=path)]
