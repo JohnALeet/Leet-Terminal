@@ -2,10 +2,17 @@
 from settings import Settings
 from ui import width, cut, GREEN, TEXT, DIM, BOLD, AMBER
 
+def split_size(total, remaining, percent, minimum):
+    if remaining <= minimum:                               # keep some space for the terminal, even in a crowded preview
+        return remaining // 2
+    return max(minimum, min(remaining - minimum, round(total * percent / 100)))
+
 class Layout(Settings):
     """Pick a block in the list, then click where it should open on the little screen."""
     title, chosen = "Shape of your tabs", "web"
-    AT = {"top-left": (0, 0), "top": (1, 0), "top-right": (2, 0), "left": (0, 1), "auto": (1, 1), "right": (2, 1), "bottom-left": (0, 2), "bottom": (1, 2), "bottom-right": (2, 2)}
+    AT = {"top-left": (0, 0), "top": (1, 0), "top-right": (2, 0),
+          "left": (0, 1), "auto": (1, 1), "right": (2, 1),
+          "bottom-left": (0, 2), "bottom": (1, 2), "bottom-right": (2, 2)}
 
     def buttons(self):
         return [("Undo all: every block automatic", "clear")]
@@ -13,36 +20,46 @@ class Layout(Settings):
     def names(self):
         return [n for n, _ in self.leet.WIDGETS + self.leet.MORE if n in self.leet.COMMANDS]
 
+    def boxes(self, wide, high):
+        """Carve the locked blocks and the chosen block out of the free space."""
+        if not wide:
+            return
+        area = main = (0, 0, wide, high)
+        order = self.leet.locked_blocks()
+        if self.chosen not in order and self.leet.layout(self.chosen)[0] != "auto":
+            order = order + [self.chosen]
+        for name in order:
+            place, size, locked = self.leet.layout(name)
+            side = self.leet.side(place, main, area)
+            x, y, cols, rows = main
+            if side in ("left", "right"):
+                take = split_size(wide, cols, size, 5)
+                box = (x if side == "left" else x + cols - take, y, take, rows)
+                main = (x + take if side == "left" else x, y, cols - take, rows)
+            else:
+                take = split_size(high, rows, size, 3)
+                box = (x, y if side == "top" else y + rows - take, cols, take)
+                main = (x, y + take if side == "top" else y, cols, rows - take)
+            if take:
+                yield name, box, locked
+        yield "", main, False
+
     def screen(self, w):
         """The new tab as it will look, drawn small: locked blocks, and the chosen one in green."""
-        W, wide, high = self.leet, min(w - 2, 54), 13
-        area, main, boxes = (0, 0, wide, high), (0, 0, wide, high), {}
-        order = W.locked_blocks() + [self.chosen] * (self.chosen not in W.locked_blocks() and W.layout(self.chosen)[0] != "auto")
-        for n in order:
-            place, size, _ = W.layout(n)
-            way, (x, y, a, b) = W.side(place, main, area), main
-            if way in ("left", "right"):
-                new = max(5, min(a - 5, round(wide * size / 100)))
-                boxes[n], main = (x if way == "left" else x + a - new, y, new, b), (x + new * (way == "left"), y, a - new, b)
-            else:
-                new = max(3, min(b - 3, round(high * size / 100)))
-                boxes[n], main = (x, y if way == "top" else y + b - new, a, new), (x, y + new * (way == "top"), a, b - new)
-        boxes[""] = main
+        wide, high = max(0, min(w - 2, 54)), 13
         cells = [[(" ", DIM)] * wide for _ in range(high)]
-        for n, (x, y, a, b) in boxes.items():
-            style = GREEN if n == self.chosen else AMBER if n else DIM
-            for i in range(a):
-                for j in range(b):
-                    edge = "╭" if (i, j) == (0, 0) else "╮" if (i, j) == (a - 1, 0) else "╰" if (i, j) == (0, b - 1) else "╯" if (i, j) == (a - 1, b - 1) else "─" if j in (0, b - 1) else "│" if i in (0, a - 1) else " "
-                    cells[y + j][x + i] = (edge, style)
-            label = cut((n + (" (locked)" if W.layout(n)[2] else "")) if n else "your terminal", a - 2)
-            for i, ch in enumerate(label):
-                cells[y + b // 2][x + (a - len(label)) // 2 + i] = (ch, "1;" + style)
-        out_, zone = [], {v: k for k, v in self.AT.items()}
-        for j, row in enumerate(cells):                    # nine zones to click on
-            parts, cuts = [(" ", DIM)], [0, wide // 3, wide * 2 // 3, wide]
-            out_.append((parts + [(ch, st) for ch, st in row], ("zone", tuple(cuts), zone, j * 3 // high)))
-        return out_
+        for name, (x, y, cols, rows), locked in self.boxes(wide, high):
+            style = GREEN if name == self.chosen else AMBER if name else DIM
+            for j in range(rows):
+                left, fill, right = "╭─╮" if j == 0 else "╰─╯" if j == rows - 1 else "│ │"
+                line = (left + fill * (cols - 2) + right)[:cols]
+                cells[y + j][x:x + cols] = [(ch, style) for ch in line]
+            label = cut((name or "your terminal") + (" (locked)" if locked else ""), cols - 2)
+            start = x + (cols - len(label)) // 2
+            cells[y + rows // 2][start:start + len(label)] = [(ch, "1;" + style) for ch in label]
+        zones = {point: place for place, point in self.AT.items()}
+        cuts = (0, wide // 3, wide * 2 // 3, wide)
+        return [([(" ", DIM)] + row, ("zone", cuts, zones, j * 3 // high)) for j, row in enumerate(cells)]
 
     def lines(self, w):
         W, rows = self.leet, []
@@ -62,8 +79,10 @@ class Layout(Settings):
         where = "opens in the biggest free space" if place == "auto" else f"opens at the {place.replace('-', ' ')}"
         rows += [([("3  Size and lock:  ", "1;" + BOLD), (f"{self.chosen} {where}", TEXT)], None)]
         if place != "auto":
-            rows += [([("−", GREEN, ("size", -5)), (f" {size}% ", "1;" + TEXT), ("+", GREEN, ("size", 5)), ("  ", TEXT)] + [(f"{n}%", BOLD if n == size else TEXT, ("exact", n)) for n in (25, 33, 50, 66, 75)], None),
-                     ([("● Locked" if locked else "○ Lock it here", AMBER if locked else GREEN, ("lock",)), ("  Locked: opens in every new tab, and other blocks never cut into it.", DIM)], None)]
+            sizes = [("−", GREEN, ("size", -5)), (f" {size}% ", "1;" + TEXT), ("+", GREEN, ("size", 5)), ("  ", TEXT)]
+            sizes += [(f"{n}%", BOLD if n == size else TEXT, ("exact", n)) for n in (25, 33, 50, 66, 75)]
+            lock = ("● Locked" if locked else "○ Lock it here", AMBER if locked else GREEN, ("lock",))
+            rows += [(sizes, None), ([lock, ("  Locked: opens in every new tab, and other blocks never cut into it.", DIM)], None)]
         rows += [([], None), ([("Changes count from the next block or tab you open.", DIM)], None)]
         return rows
 

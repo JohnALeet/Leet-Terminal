@@ -14,7 +14,8 @@ def leet(*a):
 def later(*a):
     """The same, a moment after this block has closed."""
     env = {**os.environ, **({"LEET_TTY": target_tty()} if target_tty() else {})}
-    subprocess.Popen(["/bin/sh", "-c", 'sleep 0.5; exec "$@"', "sh", BIN + "leet", *a], env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(["/bin/sh", "-c", 'sleep 0.5; exec "$@"', "sh", BIN + "leet", *a], env=env, start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 _target = []
 
@@ -39,10 +40,15 @@ def target_tty():
 
 def folder_now():
     """The folder of the AI in the block this one was opened from, or else this one's."""
-    import states
-    t = target_tty()
-    known = next((d["folder"] for d in states.all_() if d.get("tty") == t and os.path.isdir(d.get("folder", ""))), "")
-    if not known and len(sys.argv) > 2 and sys.platform == "darwin":
-        ok, at = out("/usr/bin/osascript", "-e", 'on run argv\ntell application id "com.mitchellh.ghostty"\nrepeat with x in terminals\nif (id of x) is (item 1 of argv) then return working directory of x\nend repeat\nend tell\nreturn ""\nend run', sys.argv[2])
-        known = at.strip() if ok and os.path.isdir(at.strip()) else ""
-    return known or os.getcwd()
+    tty = target_tty()
+    if tty:
+        import states
+        for record in states.all_():
+            if record.get("tty") == tty and os.path.isdir(record.get("folder", "")):
+                return record["folder"]
+    if len(sys.argv) > 2 and sys.platform == "darwin":
+        ok, at = out("/usr/bin/osascript", "-e", 'on run argv\ntell application id "com.mitchellh.ghostty"\nrepeat with x in terminals\n'
+                     'if (id of x) is (item 1 of argv) then return working directory of x\nend repeat\nend tell\nreturn ""\nend run', sys.argv[2])
+        if ok and os.path.isdir(at.strip()):
+            return at.strip()
+    return os.getcwd()

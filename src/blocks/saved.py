@@ -23,35 +23,42 @@ def this_chat(id_):
 
 def chat(path):
     """(title, folder it ran in) of a saved Claude chat, from its start and end only."""
-    name = folder = first = ""
+    folder = first = ""
     with open(path, "rb") as f:
         size = f.seek(0, 2)
         f.seek(0)
         head = f.read(300_000)
         f.seek(max(0, size - 400_000))
         tail = f.read()
-    for l in head.split(b"\n"):
+    for line in head.split(b"\n"):
         try:
-            d = json.loads(l)
+            entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(d, dict):
+        if not isinstance(entry, dict):
             continue
-        if d.get("entrypoint", "cli") not in ("cli", "claude-vscode", "claude-desktop"):   # started by a program
+        if entry.get("entrypoint", "cli") not in ("cli", "claude-vscode", "claude-desktop"):   # started by a program
             return None
-        folder = folder or d.get("cwd", "")
-        c = d["message"].get("content") if d.get("type") == "user" and not d.get("isMeta") and isinstance(d.get("message"), dict) else None
-        c = next((p.get("text") for p in c if isinstance(p, dict) and p.get("type") == "text"), "") if isinstance(c, list) else c
-        if isinstance(c, str) and c and not first and c[0] != "<":
-            first = c.strip().split("\n")[0]
-    for kind in (b'"customTitle":', b'"aiTitle":'):         # the last one is the newest
-        i = max(tail.rfind(kind), -1)
-        text = tail if i >= 0 else head
-        i = text.rfind(kind)
-        if i >= 0:
-            try:
-                name = json.JSONDecoder().raw_decode(text[i + len(kind):].decode("utf-8", "ignore").lstrip())[0]
-                break
-            except ValueError:
-                pass
-    return (name or first, folder) if (name or first) and folder else None
+        folder = folder or entry.get("cwd", "")
+        message = entry.get("message")
+        if first or entry.get("type") != "user" or entry.get("isMeta") or not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            content = next((part.get("text") for part in content if isinstance(part, dict) and part.get("type") == "text"), "")
+        if isinstance(content, str) and content and content[0] != "<":
+            first = content.strip().split("\n")[0]
+    if not folder:
+        return None
+    for key in (b'"customTitle":', b'"aiTitle":'):
+        for chunk in (tail, head):
+            end = len(chunk)
+            while (start := chunk.rfind(key, 0, end)) >= 0:
+                value = chunk[start + len(key):end].decode("utf-8", "ignore").lstrip()
+                try:
+                    title = json.JSONDecoder().raw_decode(value)[0] or first
+                except ValueError:
+                    end = start                            # the last title may still be coming in
+                    continue
+                return (title, folder) if title else None
+    return (first, folder) if first else None
