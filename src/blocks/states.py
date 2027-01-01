@@ -30,6 +30,7 @@ def write(path, d):
 @contextlib.contextmanager
 def pane(tty):
     """Change a pane's record without losing a hook or a focus change arriving at the same time."""
+    tty = tty if tty.startswith("/dev/") else "/dev/" + tty    # the agents page says ttys003: the chat's hooks know it by its whole name
     os.makedirs(DIR, mode=0o700, exist_ok=True)
     fd = os.open(DIR, os.O_RDONLY)
     try:

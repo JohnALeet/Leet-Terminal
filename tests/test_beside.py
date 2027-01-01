@@ -188,6 +188,11 @@ class Moments(unittest.TestCase):
     def test_outside_leet(self):
         h, t = self.start(launch=False); self.tell(h, t, "UserPromptSubmit", "busy", "not ours")
         self.assertFalse(glob.glob(h.at + "/.cache/leet-blocks/state/*"))
+    def test_read_on_agents_page(self):
+        """That page knows a terminal as ttys003 or pts/3. The chat must go on having undo and alerts after you looked at it there."""
+        h, t = self.start(settings=""); self.tell(h, t, "UserPromptSubmit", "busy", "one"); t.send(b"\x1b[O"); t.read(.2); self.tell(h, t, "Notification", "waiting")      # it asks, and you are elsewhere
+        self.ask(h, "import glob, json, states; [states.see(ttys=[json.load(open(p))['tty'][5:]], answered=True) for p in glob.glob(states.DIR + '*')]")
+        self.tell(h, t, "UserPromptSubmit", "busy", "two"); self.assertIn("two", [x[2] for x in self.copies(h)])
     def test_without_a_person(self):
         h, t = self.start(env={"KIND": "sdk"})
         self.assertEqual(self.tell(h, t, "UserPromptSubmit", "", "a prompt"), "")
