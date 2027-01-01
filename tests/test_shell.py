@@ -132,6 +132,15 @@ with open('got', 'ab', 0) as f:
         with self.window(early=b"early\n") as (h, t):
             self.assertTrue(t.until(lambda: h.read("got") == b"early\n", .5), h.read("got"))
 
+    def test_old_tmux(self):
+        """It would show an error and eat every key: say so, and leave the shell that asked."""
+        for says, runs in (("tmux 3.2a", False), ("tmux 3.3a", False), ("tmux 3.4", True), ("tmux next-3.6", True), ("tmux master", True)):
+            with self.subTest(says=says), probe.Home() as h:
+                h.put(".local/bin/tmux", f'#!/bin/sh\n[ "$1" = -V ] && echo "{says}" || echo RUNS\n', 0o755)
+                t = probe.Terminal([probe.PY, common.SHELL], h.env, cwd=h.at)
+                try: self.assertTrue(t.until(lambda: (b"RUNS" if runs else b"3.4 or newer") in t.got, 5), t.got); self.assertEqual(b"RUNS" in t.got, runs)
+                finally: t.close()
+
     def test_half_mouse_during_draws(self):
         with self.window() as (h, t):
             t.send(b"a\x1b[<0;")

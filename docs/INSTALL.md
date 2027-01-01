@@ -26,7 +26,7 @@ Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/
 ## Linux
 
 1. Install [Ghostty](https://ghostty.org/docs/install/binary). Leet Terminal is made for it. Other terminals work too, with fewer looks. Web pages in a block also need Chrome, Chromium, Brave or Edge.
-2. On Ubuntu or Debian:
+2. On Ubuntu 24.04 or newer, or another Linux with tmux 3.4 or newer (`tmux -V`):
 
    ```sh
    sudo apt update
@@ -135,7 +135,7 @@ desktop  | desktop  | wsl
 | Agents: what it is doing, files changed | yes | no | no |
 | Cards and prompt buttons | yes | no | no |
 
-The installer was tested on a Mac, Ubuntu 24.04, Debian 12, and Ubuntu inside Windows 11. An iPhone connection and a second person's Mac are not yet tried.
+The installer was tested on a Mac, Ubuntu 24.04, and Ubuntu inside Windows 11. An iPhone connection and a second person's Mac are not yet tried.
 
 ## Common problems
 

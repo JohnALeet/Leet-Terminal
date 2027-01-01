@@ -105,9 +105,21 @@ class Shell:
                 for part, f in list(getattr(self.extras, "often", {}).items()):
                     self.guard.ask(part, f)
 
+def too_old():
+    """An older tmux doesn't know all of tmux.conf: it shows that, and eats every key."""
+    try:
+        said = subprocess.run(["tmux", "-V"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+    except OSError:
+        return "tmux isn't installed. On Ubuntu: sudo apt install tmux"
+    m = re.search(r"(\d+)\.(\d+)", said)
+    return f"Leet's blocks need tmux 3.4 or newer (Ubuntu 24.04 has it); this is {said}. You have your ordinary shell." if m and (int(m[1]), int(m[2])) < (3, 4) else ""
+
 def main():
     if not (os.isatty(0) and os.isatty(1)):
         sys.exit("leet-shell: this opens Leet Terminal, so it needs a terminal window to run in")
+    why = too_old()
+    if why:
+        sys.exit("leet-shell: " + why)
     pid, fd = start()
     old = termios.tcgetattr(0)
     for s in (signal.SIGHUP, signal.SIGTERM):              # the window was closed

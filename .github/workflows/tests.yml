@@ -6,8 +6,9 @@ permissions:
 jobs:
   tests:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest]
+        os: [ubuntu-24.04, macos-latest]                    # the oldest Ubuntu with a tmux new enough
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

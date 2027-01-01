@@ -105,7 +105,7 @@ Then quit and reopen Ghostty, and say yes if macOS asks about *Accessibility*.
 
 ### Linux
 
-Install [Ghostty](https://ghostty.org/docs/install/binary) first. Then, on Ubuntu or Debian:
+Install [Ghostty](https://ghostty.org/docs/install/binary) first. Then, on Ubuntu 24.04 or newer:
 
 ```sh
 sudo apt update
@@ -115,7 +115,7 @@ cd Leet-Terminal
 ./install.sh
 ```
 
-Close the terminal and open it again. On another Linux, install the same programs your system's way.
+Close the terminal and open it again. On another Linux, install the same programs your system's way; tmux must be 3.4 or newer.
 
 ### Windows (WSL)
 

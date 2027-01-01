@@ -35,6 +35,9 @@ if [ "$OS" = mac ] && [ -n "$FULL" ]; then
   ls ~/Library/Fonts /Library/Fonts 2>/dev/null | grep -qi HackNerdFont || missing+=("The font: brew install --cask font-hack-nerd-font")
 elif [ "$OS" = linux ] && [ -n "$FULL" ]; then
   for c in tmux git; do have $c || missing+=("$c: sudo apt install $c   (or your system's way)"); done
+  if have tmux && ! tmux -V | awk '{split($2, v, "."); gsub(/[^0-9]/, "", v[1]); exit !(v[1] == "" || v[1] * 100 + v[2] >= 304)}'; then
+    missing+=("tmux 3.4 or newer, for blocks and tabs (Ubuntu 24.04 has it; this is $(tmux -V))")
+  fi
   have btop || optional+=("btop, for the sysinfo block: sudo apt install btop")
   have node || optional+=("Node, for the web block: sudo apt install nodejs")
   have yazi || optional+=("yazi, for the files block: https://yazi-rs.github.io/docs/installation")
