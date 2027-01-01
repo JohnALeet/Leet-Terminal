@@ -18,8 +18,9 @@ class Watch:
     remembers the project's files before each prompt."""
     def __init__(self, core, box):
         self.core, self.box, self.tty, self.folder = core, box, os.ttyname(0), os.getcwd()
-        self.app = {"claude": "Claude", "kiro-cli": "Kiro", "gemini": "Gemini", "codex": "Codex"}.get(os.path.basename(core.command[0]), os.path.basename(core.command[0]))
-        self.name, self.topic = moments.project(self.folder), ""
+        label = os.environ.pop("LEET_NAME", "")            # what opened here, where the program only leads to another computer
+        self.app = label or {"claude": "Claude", "kiro-cli": "Kiro", "gemini": "Gemini", "codex": "Codex"}.get(os.path.basename(core.command[0]), os.path.basename(core.command[0]))
+        self.name, self.topic = label or moments.project(self.folder), ""
         self.state, self.since, self.seen, self.focused, self.shown = "", time.time(), True, True, None
         self.last_out, self.looked, self.set, self.stamp = time.time(), 0, base.settings(), 0
         self.local = not core.to and not core.host

@@ -53,6 +53,13 @@ class Keys(unittest.TestCase):
     def test_name_with_codes(self):
         w = extras.Watch.__new__(extras.Watch); w.set, w.mine, w.name, w.topic, w.app, w.state, w.seen = {}, "", "a\x07\x1b[31mb", "", "Claude", "", False
         self.assertEqual(w.title(), b"\x1b]2;a [31mb \xc2\xb7 Claude\x07")
+    def test_name_given(self):
+        """A program that only leads to another computer is called after what opens there, not "python"."""
+        with probe.Home() as h:
+            t = probe.Terminal([probe.PY, probe.BLOCKS + "/wrap.py", probe.PY, "-c", "print('READY')"], {**h.env, "LEET_NAME": "Projects"}, cwd=h.at)
+            t.until(lambda: b"READY" in t.got, 10); t.close()
+        self.assertIn(b"\x1b]2;Projects\x07", t.got)
+
     def test_long_paste(self):
         d = b"\x1b[200~" + "".join(random.Random(1).choice("abc é你\n") for _ in range(60000)).encode() + b"\x1b[201~"
         with probe.Home(settings=QUIET) as h:
