@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" width="1200" height="650" role="img" aria-label="What you type goes from you, through the window and one thin layer, to the AI and your files. Undo, alerts, recovery and the pages are helpers beside that path." font-family="-apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"><defs><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#f4f7fa"/></marker><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#a9b8c6"/></marker><marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#7fe06a"/></marker></defs><rect width="1200" height="650" rx="10" fill="#10161b"/><text x="30" y="44" font-size="23" fill="#f4f7fa" font-weight="600" text-anchor="start">The path: what you type goes straight to the AI</text>
+<path d="M30 72H212L226 86V200H44L30 186Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="46" y="110" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">You</text>
+<text x="46" y="144" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">type a question</text>
+<text x="46" y="170" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">and read the answer</text>
+<path d="M266 72H448L462 86V200H280L266 186Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="282" y="110" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">The window</text>
+<text x="282" y="144" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">Ghostty draws</text>
+<text x="282" y="170" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">the text</text>
+<path d="M502 72H684L698 86V200H516L502 186Z" fill="#17331a" stroke="#7fe06a" stroke-width="2.6"/>
+<text x="518" y="110" font-size="21.5" fill="#7fe06a" font-weight="600" text-anchor="start">Leet’s thin layer</text>
+<text x="518" y="144" font-size="19" fill="#f4f7fa" font-weight="400" text-anchor="start">passes your keys</text>
+<text x="518" y="170" font-size="19" fill="#f4f7fa" font-weight="400" text-anchor="start">on to the AI</text>
+<path d="M738 72H920L934 86V200H752L738 186Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="754" y="110" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">The AI</text>
+<text x="754" y="144" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">Claude, Codex,</text>
+<text x="754" y="170" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">Gemini, Kiro…</text>
+<path d="M974 72H1156L1170 86V200H988L974 186Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="990" y="110" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">Your files</text>
+<text x="990" y="144" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">the project the</text>
+<text x="990" y="170" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">AI works on</text>
+<path d="M230 122H259" stroke="#f4f7fa" stroke-width="2.4" marker-end="url(#w)"/>
+<path d="M262 150H233" stroke="#a9b8c6" stroke-width="2.4" marker-end="url(#m)"/>
+<path d="M466 122H495" stroke="#f4f7fa" stroke-width="2.4" marker-end="url(#w)"/>
+<path d="M498 150H469" stroke="#a9b8c6" stroke-width="2.4" marker-end="url(#m)"/>
+<path d="M702 122H731" stroke="#f4f7fa" stroke-width="2.4" marker-end="url(#w)"/>
+<path d="M734 150H705" stroke="#a9b8c6" stroke-width="2.4" marker-end="url(#m)"/>
+<path d="M938 122H967" stroke="#f4f7fa" stroke-width="2.4" marker-end="url(#w)"/>
+<path d="M970 150H941" stroke="#a9b8c6" stroke-width="2.4" marker-end="url(#m)"/>
+<path d="M600 206V290" stroke="#7fe06a" stroke-width="2.4" stroke-dasharray="3 7" stroke-linecap="round" marker-end="url(#g)"/>
+<path d="M836 206V290" stroke="#7fe06a" stroke-width="2.4" stroke-dasharray="3 7" stroke-linecap="round" marker-end="url(#g)"/>
+<text x="580" y="254" font-size="20" fill="#7fe06a" font-weight="400" text-anchor="end">“A question was sent. It needs you. It is done.”</text>
+<rect x="30" y="300" width="1140" height="226" rx="4" fill="#141c22" stroke="#5d6f7f" stroke-width="1.5" stroke-dasharray="8 7"/>
+<text x="52" y="338" font-size="23" fill="#f4f7fa" font-weight="600" text-anchor="start">The helpers: they stand beside the path, not in it</text>
+<path d="M52 360H301L315 374V504H66L52 490Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<path transform="translate(68 374)" d="M4 9H17A7 7 0 0 1 17 23H8M9 3L3 9L9 15" fill="none" stroke="#7fe06a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="106" y="395" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">Undo</text>
+<text x="68" y="440" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">remembers your files</text>
+<text x="68" y="468" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">before each question</text>
+<path d="M329 360H578L592 374V504H343L329 490Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<path transform="translate(345 374)" d="M5 20H23C20 17 21 9 19 7A6.5 6.5 0 0 0 9 7C7 9 8 17 5 20M12 24H16" fill="none" stroke="#7fe06a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="383" y="395" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">Alerts</text>
+<text x="345" y="440" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">tell you which AI</text>
+<text x="345" y="468" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">waits for an answer</text>
+<path d="M606 360H855L869 374V504H620L606 490Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<path transform="translate(622 374)" d="M4 4V11H11M4.5 11A10 10 0 1 1 5 18M14 9V15L18 17" fill="none" stroke="#7fe06a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="660" y="395" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">Recover</text>
+<text x="622" y="440" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">saves your words if</text>
+<text x="622" y="468" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">a chat is cut off</text>
+<path d="M883 360H1132L1146 374V504H897L883 490Z" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<path transform="translate(899 374)" d="M4 4H24V23H4ZM4 10H24M12 10V23" fill="none" stroke="#7fe06a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="937" y="395" font-size="21.5" fill="#f4f7fa" font-weight="600" text-anchor="start">Pages</text>
+<text x="899" y="440" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">projects, search,</text>
+<text x="899" y="468" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">jobs, all your AIs</text>
+<rect x="30" y="554" width="6" height="66" fill="#7fe06a"/>
+<text x="54" y="581" font-size="23" fill="#f4f7fa" font-weight="600" text-anchor="start">A helper breaks? It is left out, and your keys still reach the AI.</text>
+<text x="54" y="613" font-size="20" fill="#a9b8c6" font-weight="400" text-anchor="start">Each part is its own file with its own job, so it is easier to read, test and fix.</text></svg>

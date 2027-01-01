@@ -4,11 +4,34 @@
 
 ![Leet Terminal: nine projects, the tools and the tool bar](docs/hero.jpg)
 
-Work with AI for a week and you have chats everywhere: one waits for an answer, one got cut off, one changed files you didn't expect. Ghostty is the terminal; Leet Terminal adds what you need to keep track of all that. It works with Claude Code, Codex, Gemini, Kiro and others.
+Work with AI for a week and you have chats everywhere: one waits for an answer, one got cut off, one changed files you didn't expect. Ghostty is the terminal; Leet Terminal adds what you need to keep track of all that.
+
+## Why use it
+
+- **All your AIs in one place.** Claude Code, Codex, Gemini and Kiro each keep to themselves. Here they share one list, one search and one undo, and you can hand a chat from one to another.
+- **You can let an AI work without watching it.** You hear when one needs you, and can take back what it did, also what a command it ran did to your project, and also when you never committed.
+- **A crash doesn't lose your place.** Go back into the chat, with the words you hadn't sent.
+- **It stays out of your way.** If one of its extras breaks, you can keep typing. You can also go without it at any time: your AIs and their chats stay as they are.
+- **Nothing new to sign up for.** It uses the AIs you already have. No account, no tracking, and nothing is sent to the makers of Leet Terminal.
+
+## How it works
+
+Think of a road with helpers beside it. What you type takes the road, straight to the AI. The helpers watch from the side.
+
+![What you type goes from you, through the window and one thin layer, to the AI and your files. Undo, alerts, recovery and the pages are helpers beside that path.](docs/layout.svg)
+
+**Why build it like this?** If every feature stood *in* the road, each one could slow you down, and one mistake could block everything. Here only one small part is in the road, and it has one job: pass your keys on. Programmers call this *separation of concerns*: each part has one job and can be changed, tested or fail without taking the others with it.
+
+Two examples:
+
+- **You send a question.** Undo hears about it and remembers your files. Then the AI starts.
+- **Undo breaks.** You see a warning, and the chat simply goes on.
+
+Leet Terminal is not a new terminal and not a fork. [Ghostty](https://ghostty.org) draws the text, tabs and splits, fast, on Mac and Linux. On Windows, Windows Terminal does that, with fewer looks.
 
 ## Pick up where you left off
 
-A new terminal shows your projects: what each one is, where you stopped and what comes next, as in the picture above. One click and you are back in that chat.
+A new terminal shows your projects: what each one is, where you stopped and what comes next, as in the first picture. One click and you are back in that chat.
 
 ## See which AI needs you
 
@@ -18,7 +41,7 @@ Running several at once? They are all in one list. Answer the one that waits, re
 
 ## Undo what an AI changed
 
-Your project's files are remembered before each prompt, also when you haven't committed them. See before and now side by side, and put back one file or all of them. `leet review` · `leet undo`
+Your project's files are remembered before each prompt, for 14 days, apart from your own git. What `.gitignore` leaves out is not. See before and now side by side, and put back one file or all of them. `leet review` · `leet undo`
 
 ![Four files an AI changed, each with Keep and Undo, and one open to show before and now](docs/review.jpg)
 
@@ -48,12 +71,6 @@ Line up jobs, and Claude does them one at a time while you do something else. `l
 - **Find any command:** type `/` at the prompt.
 
 **[Every feature and its keys](docs/FEATURES.md)**
-
-## How it's built
-
-Leet Terminal is not a new terminal and not a fork. [Ghostty](https://ghostty.org) does what it is good at: drawing text, tabs and splits, fast. Leet Terminal runs on top of it as a set of small parts, each in its own file. One thin layer passes your keys to the AI and its answer back to you; if an extra fails, it is left out and your keys still arrive.
-
-Ghostty runs on Mac and Linux. On Windows, Leet Terminal runs in Windows Terminal, with fewer looks. No account, no tracking.
 
 ![The same start page, light](docs/steel.jpg)
 
