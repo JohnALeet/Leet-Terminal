@@ -65,6 +65,15 @@ t.bar()"""
             self.assertEqual(count(), 2)
             t.close()
 
+class HelperRefused(unittest.TestCase):
+    def test_what_to_do(self):
+        """The helper works with Ghostty's permission: nobody can find a line of its own in the settings."""
+        import check
+        with probe.Home() as h, mock.patch.multiple(check, MAC=True, HOME=h.at, BIN=h.at + "/", G=h.at + "/", run=lambda *a, **k: (0, "")):
+            h.put("leet-closer", ""); os.makedirs(h.at + "/Library/Logs"); h.put("Library/Logs/leet-closer.log", "[2] started by pid 1\n[2] stopped: no Accessibility permission\n")
+            (level, what, todo), = check.helper({"fix": False})
+            self.assertEqual(level, check.BAD); self.assertIn("refused", what); self.assertTrue(todo.startswith("Open a new tab in Ghostty")); self.assertNotIn("leet-closer", todo)
+
 class Plates(unittest.TestCase):
     def test_names_of_ais_can_be_read(self):
         """The name of every AI stands out from its plate, in every look."""

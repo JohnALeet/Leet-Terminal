@@ -411,7 +411,8 @@ def helper(o):
     if not rows:
         log = read(HOME + "/Library/Logs/leet-closer.log").strip().split("\n")[-1]
         if "no Accessibility" in log:
-            yield BAD, "The helper isn't allowed to work", "System Settings, Privacy & Security, Accessibility: turn on Ghostty and leet-closer"
+            # It has no line of its own there: macOS counts it as Ghostty, if Ghostty started it. An update may have tried from outside.
+            yield BAD, "The helper isn't running: macOS refused it the last time it started", "Open a new tab in Ghostty and check again. If this stays: System Settings, Privacy & Security, Accessibility, turn on Ghostty"
         elif o["fix"]:
             subprocess.Popen([exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             yield OK, "The helper had stopped. It is started again", ""
