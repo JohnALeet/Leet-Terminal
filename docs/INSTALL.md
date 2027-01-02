@@ -21,7 +21,7 @@ macOS 14 or newer, about 10 minutes.
 3. Optional: [more wallpapers](#more-wallpapers).
 4. Quit and reopen Ghostty. Say yes if macOS asks about *Accessibility*: the close buttons, the Tools button and the tab menu need it.
 
-Ghostty's Dock icon becomes the Leet Terminal icon. To use your own, replace `~/.config/ghostty/leet-icon.png` (1024 x 1024) and run `./install.sh` again. Ghostty updates itself as usual.
+In the Dock, Ghostty gets the Leet Terminal icon. On Linux it gets it in the menu and the dock, and in Windows Terminal the Leet Terminal profile has it. To use your own on a Mac, replace `~/.config/ghostty/leet-icon.png` (1024 x 1024) and run `./install.sh` again. Ghostty updates itself as usual.
 
 ## Linux
 

@@ -11,7 +11,7 @@ const reasons = atom({ plugin: 'hover-explain', key: 'reasons' } as const, {} as
 const turns = atom({ plugin: 'hover-explain', key: 'turns' } as const, {} as Turns, { shape: 'turns-1' })
 const terms = atom({ plugin: 'hover-explain', key: 'terms' } as const, {} as Terms, { shape: 'terms-1' })
 const panel = atom({ plugin: 'hover-explain', key: 'panel' } as const, { stack: [] } as Panel, { shape: 'panel-1' })
-const conf = atom({ plugin: 'hover-explain', key: 'conf' } as const, { on: true, ai: true, buttons: true, ticker: true, look: 'pixel-dark' } as Conf, { shape: 'conf-4' })
+const conf = atom({ plugin: 'hover-explain', key: 'conf' } as const, { on: true, ai: true, buttons: true, ticker: true, look: 'steel-dark' } as Conf, { shape: 'conf-4' })
 const live = atom({ plugin: 'hover-explain', key: 'live' } as const, { key: '' } as Live, { shape: 'live-1' })
 const tick = atom({ plugin: 'hover-explain', key: 'tick' } as const, 0)
 const jump = atom({ plugin: 'hover-explain', key: 'jump' } as const, -1)
@@ -29,7 +29,7 @@ export const PAINTS: Record<string, [string, string, string, string, string, str
 export const MOVING = '#fcffd6'                                     // halo.glsl makes this colour shimmer (FRAME in themes.py)
 // The bright colours can't be read on a light background: these are the same ones, darker.
 export const DARKER: Record<string, string> = { '#6cb6ff': '#1f5f9e', '#6ed658': '#2c6e1c', '#f5c446': '#7a5600', '#c792ea': '#7a3aa3', '#ff9e64': '#96470f', '#ff685c': '#b3261e' }
-let [INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS['pixel-dark']!, isLight = false
+let [INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS['steel-dark']!, isLight = false
 const seen = (c: string): string => (isLight ? DARKER[c] ?? c : c)
 
 let home = '', cwd = ''
@@ -72,8 +72,8 @@ async function settings($: EngineInterface): Promise<void> {
   let text = ''
   try { text = await $.fs.read(`${home}/.config/ghostty/leet-settings`) } catch { /* no settings yet: everything on */ }
   const is = (name: string) => !new RegExp(`^${name} off\\s*$`, 'm').test(text)
-  const next: Conf = { on: is('context'), ai: is('context-ai'), buttons: is('prompt-buttons'), ticker: is('ticker') && !/^\/(home|root)/.test(home), look: /^look (\S+)/m.exec(text)?.[1] ?? 'pixel-dark' }
-  ;[INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS[next.look] ?? PAINTS[/-light$/.test(next.look) ? 'pixel-light' : 'pixel-dark']!
+  const next: Conf = { on: is('context'), ai: is('context-ai'), buttons: is('prompt-buttons'), ticker: is('ticker') && !/^\/(home|root)/.test(home), look: /^look (\S+)/m.exec(text)?.[1] ?? 'steel-dark' }
+  ;[INK, SOFT, BRIGHT, GREEN, LINK, GROUND] = PAINTS[next.look] ?? PAINTS[/-light$/.test(next.look) ? 'steel-light' : 'steel-dark']!
   isLight = /-light$/.test(next.look)
   if (next.ticker && cells.length === 0) {
     const names: Record<string, string> = { cmd: 'Cmd', opt: 'Option', shift: 'Shift', ctrl: 'Ctrl', up: '↑', down: '↓' }

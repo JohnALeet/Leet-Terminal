@@ -22,7 +22,14 @@ def of_windows(path):
         return m[1].upper() + ":\\" + m[2].replace("/", "\\")
     return subprocess.run(["wslpath", "-w", path], capture_output=True, text=True).stdout.strip()
 
-def profile(distro, picture="", strength=0.0):
+def copy(file, to):
+    """A file for Windows Terminal to read, whole or not at all."""
+    if not os.path.exists(to) or os.path.getsize(to) != os.path.getsize(file):
+        shutil.copyfile(file, to + ".new")
+        os.replace(to + ".new", to)
+    return of_windows(to)
+
+def profile(distro, picture="", strength=0.0, icon=""):
     s = open(G + "theme-now.conf").read()
     c = lambda k: "#" + re.search(rf"(?m)^{k} = #(\w{{6}})", s)[1]
     names = "black red green yellow blue purple cyan white".split()
@@ -31,6 +38,8 @@ def profile(distro, picture="", strength=0.0):
     scheme.update({names[int(i)]: "#" + v for i, v in re.findall(r"(?m)^palette = (\d+)=#(\w{6})", s) if int(i) < 16})
     p = {"guid": "{5b1d1e57-1ee7-4c0d-9a51-7e2f0c1ee700}", "name": "Leet Terminal", "commandline": f'wsl.exe -d {distro} --cd ~ -- bash -lc "LEET_ICONS=1 ~/.local/bin/leet-shell || exec bash -l"',
          "font": {"face": "Hack Nerd Font Mono", "size": 12, "cellHeight": "1.35"}, "colorScheme": "Leet Terminal", "scrollbarState": "hidden", "padding": "8", "pathTranslationStyle": "wsl"}
+    if icon:
+        p["icon"] = icon
     if picture:
         p.update(backgroundImage=picture, backgroundImageOpacity=round(float(strength), 2), backgroundImageStretchMode="uniformToFill")
     return {"profiles": [p], "schemes": [scheme]}
@@ -45,10 +54,9 @@ def put(picture, strength):
         name = ""
         if picture and float(strength) > 0:
             name = f"{folder}/wallpaper-{os.path.basename(picture)}"
-            if not os.path.exists(name) or os.path.getsize(name) != os.path.getsize(picture):
-                shutil.copyfile(picture, name + ".new")
-                os.replace(name + ".new", name)
-        new = json.dumps(profile(distro, name and of_windows(name), strength), indent=2)
+            shown = copy(picture, name)
+        icon = os.path.exists(G + "leet-icon.png") and copy(G + "leet-icon.png", folder + "/leet-icon.png")
+        new = json.dumps(profile(distro, name and shown, strength, icon), indent=2)
         try:
             old = open(folder + FILE, encoding="utf-8").read()
         except OSError:

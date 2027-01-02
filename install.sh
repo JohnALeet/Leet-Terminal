@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 MODE=${1:-all}; SRC=$PWD/src
-BIN=$HOME/.local/bin BLOCKS=$HOME/.local/share/leet-blocks CONF=$HOME/.config/ghostty
+ICONS=$HOME/.local/share/icons/hicolor BIN=$HOME/.local/bin BLOCKS=$HOME/.local/share/leet-blocks CONF=$HOME/.config/ghostty
 KEEP=$HOME/.leet-terminal-backup/$(date +%Y%m%d-%H%M%S)
 say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!  \033[0m %s\n' "$*"; }
@@ -138,7 +138,10 @@ P
     else warn "Skipped: install Apple's command line tools, then run this again."; fi
     if [ -d /Applications/Ghostty.app ]; then
       say "The Leet Terminal icon for Ghostty's Dock"
-      [ -e "$CONF/leet-icon.png" ] || cp "$SRC/mac/leet-icon.png" "$CONF/leet-icon.png"       # an icon you chose stays
+      # An icon you chose stays; the first Leet icon (this sum) makes way for the new one.
+      if [ ! -e "$CONF/leet-icon.png" ] || [ "$(shasum -a 256 <"$CONF/leet-icon.png" | cut -c1-64)" = 4d4ead7f56a513bf89a8a450cb38c01c9e61ee6f6490968875f989c83f954483 ]; then
+        put "$SRC/icons/1024.png" "$CONF/leet-icon.png"
+      fi
       # Ghostty shows ~/.config/ghostty/Ghostty.icns while it runs (leet.conf: macos-icon = custom).
       # Make it from the picture, at every size macOS asks for.
       set_=$(mktemp -d)/Leet.iconset; mkdir -p "$set_"
@@ -163,6 +166,12 @@ P
       line "$HOME/.zshrc" '[ -f ~/.config/ghostty/leet-start.zsh ] && . ~/.config/ghostty/leet-start.zsh' ;;
     esac
     put "$SRC/linux/config.ghostty" "$CONF/leet-linux.conf"
+    put "$SRC/icons/256.png" "$CONF/leet-icon.png"     # for Windows Terminal: windows.py
+    # Your own icons go before the system's: the menu and the dock show this one for Ghostty.
+    for s in 16 32 128 256 512; do
+      put "$SRC/icons/$s.png" "$ICONS/${s}x$s/apps/com.mitchellh.ghostty.png"
+      put "$SRC/icons/$((s*2)).png" "$ICONS/${s}x$s@2/apps/com.mitchellh.ghostty.png"
+    done
     line "$CONF/config" "config-file = leet-linux.conf"
   fi
   want=$(PYTHONPATH="$BLOCKS" "$PY" - <<'P'

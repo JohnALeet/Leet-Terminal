@@ -332,7 +332,7 @@ TIMERS = ".config/systemd/user/"
 def look(a):
     """The look of the main computer. What was here is kept once, so that "back" gives this computer's own look."""
     if KIND == "phone":                                    # Termux can't show wallpaper behind text: its list has the pictures
-        flag, want = ".config/ghostty/pixel", a["look"].get("theme", "pixel") != "silk"
+        flag, want = ".config/ghostty/pixel", a["look"].get("theme", "steel") != "silk"
         if not os.path.exists(MINE): write(MINE, json.dumps(dict(pixel=os.path.exists(flag))))
         if want: write(flag, "")
         elif os.path.exists(flag): os.unlink(flag)

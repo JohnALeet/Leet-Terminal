@@ -143,17 +143,17 @@ def choose(s):
     mode = ("dark" if mac_is_dark() else "light") if mode == "auto" else mode
     return f"{name}-{mode if mode in MODES[name] else 'dark'}"
 
-_seen = [None, "pixel-dark", None]                         # when the settings changed, the look, the wallpaper's hue
+_seen = [None, "steel-dark", None]                         # when the settings changed, the look, the wallpaper's hue
 def now():
     """The look in use. apply() keeps it in the settings; read again only when they change."""
     try:
         t = os.stat(SETTINGS).st_mtime_ns
     except OSError:
-        return "pixel-dark"
+        return "steel-dark"                                # no settings yet
     if t != _seen[0]:
         s = settings()
-        look, hue = s.get("look", "pixel-dark"), s.get("scheme-hue", "-")
-        _seen[:] = [t, look if look in LOOKS else "pixel-dark", int(hue) if hue.isdigit() and s.get("scheme", "auto") == "auto" else None]
+        look, hue = s.get("look"), s.get("scheme-hue", "-")
+        _seen[:] = [t, look if look in LOOKS else choose(s), int(hue) if hue.isdigit() and s.get("scheme", "auto") == "auto" else None]
         _made.clear()
     return _seen[1]
 

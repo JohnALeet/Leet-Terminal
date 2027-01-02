@@ -1,5 +1,5 @@
 """leet and its parts, the themes, and the lists of effects and wallpapers."""
-import ast, fcntl, glob, json, os, subprocess, unittest
+import ast, fcntl, glob, json, os, shutil, subprocess, unittest
 from unittest import mock
 import common, effects, probe, textbox, themes
 
@@ -64,6 +64,16 @@ t.bar()"""
             probe.click(t, *at); t.read(1)
             self.assertEqual(count(), 2)
             t.close()
+
+class Windows(unittest.TestCase):
+    def test_icon(self):
+        """Windows Terminal shows the Leet icon beside the profile's name."""
+        import windows
+        with probe.Home() as h, mock.patch.object(windows, "G", h.at + "/"), mock.patch.object(windows, "WHERE", h.at + "/where"), mock.patch.object(windows, "of_windows", lambda p: "W:" + p):
+            os.mkdir(h.at + "/f"); h.put("where", h.at + "/f\nUbuntu\n"); h.put("leet-icon.png", "picture")
+            h.put("theme-now.conf", "".join(f"{k} = #111111\n" for k in ("background", "foreground", "cursor-color", "selection-background")))
+            self.assertTrue(windows.put("", "0")); self.assertEqual(h.read("f/leet-icon.png"), b"picture")
+            self.assertEqual(json.loads(h.read("f/leet-terminal.json"))["profiles"][0]["icon"], f"W:{h.at}/f/leet-icon.png")
 
 class HelperRefused(unittest.TestCase):
     def test_what_to_do(self):
@@ -185,6 +195,28 @@ class Installer(unittest.TestCase):
         self.assertEqual(json.loads(h.read(self.p)), {"model":"mine"})
         self.assertEqual(h.read(".bashrc") + h.read(".config/ghostty/config"), b"")
         self.assertEqual(h.read(".zshrc"), b'export PATH="$HOME/.local/bin:$PATH"\n')
+    def test_first_look(self):
+        """A new user starts with Steel and the Leet icon. What you chose yourself stays, and uninstalling gives Ghostty its icon back."""
+        h, icon = self.h, ".local/share/icons/hicolor/%s/apps/com.mitchellh.ghostty.png"
+        shutil.copytree(common.SRC, h.at + "/src"); shutil.copy(common.SRC + "/../install.sh", h.at)
+        h.put("src/bin/leet", "#!/usr/bin/python3\nimport os, sys\nopen(os.path.expanduser('~/asked'), 'a').write(' '.join(sys.argv[1:]) + '\\n')\n", 0o755)      # don't apply a theme to the desktop
+        ours = lambda n: open(f"{common.SRC}/{n}", "rb").read()
+        os.unlink(h.at + "/.config/ghostty/leet-settings"); self.script(h.at + "/install.sh")
+        self.assertEqual(h.read("asked"), b"theme steel dark\n")
+        self.assertEqual([h.read(icon % n) for n in ("32x32", "512x512", "512x512@2")], [ours("icons/32.png"), ours("icons/512.png"), ours("icons/1024.png")])
+        self.assertEqual(h.read(".config/ghostty/leet-icon.png"), ours("icons/256.png"))
+        h.put(".config/ghostty/leet-settings", "theme pixel\n"); self.script(h.at + "/install.sh")
+        self.assertEqual(h.read("asked"), b"theme steel dark\ntheme again\n"); self.assertIn(b"theme pixel", h.read(".config/ghostty/leet-settings"))
+        h.put(icon % "32x32", "mine"); self.script("uninstall.sh")
+        self.assertEqual(h.read(icon % "32x32"), b"mine"); self.assertFalse(os.path.exists(h.at + "/" + icon % "512x512"))
+    def test_no_settings(self):
+        """No settings, or damaged ones: the pages are in Steel, not in another theme."""
+        import themes
+        for words, look in ((None, "steel-dark"), ("look nonsense\n", "steel-dark"), ("theme clean\ntheme-mode light\n", "clean-light"), ("look pixel-dark\n", "pixel-dark")):
+            p = self.h.at + "/settings"
+            if words: self.h.put("settings", words)
+            with mock.patch.object(themes, "SETTINGS", p), mock.patch.object(themes, "settings", lambda: dict(l.split() for l in (words or "").splitlines())), mock.patch.object(themes, "_seen", [None, "", None]):
+                self.assertEqual(themes.now(), look, words)
     def test_settings_install(self):
         h = self.h
         self.script("install.sh", "--tools"); self.script("install.sh", "--tools")

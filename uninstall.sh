@@ -27,6 +27,12 @@ clean(".config/ghostty/config", "config-file = leet-linux.conf")
 for file in ("config", "config.ghostty"):
     clean("Library/Application Support/com.mitchellh.ghostty/" + file, *(f"config-file = {HOME}/.config/ghostty/{name}.conf" for name in ("leet", "wave")))
 P
+# Ghostty gets its own icon back, unless you put another one there.
+for f in "$HOME"/.local/share/icons/hicolor/*/apps/com.mitchellh.ghostty.png; do
+  for ours in src/icons/*.png; do
+    if cmp -s "$f" "$ours"; then rm -f "$f" || failed+=("the icon"); break; fi
+  done
+done
 beside=src/blocks/beside.py
 python3 "$beside" meter off || failed+=("Claude's usage line")
 python3 "$beside" off || failed+=("Claude's hooks")
