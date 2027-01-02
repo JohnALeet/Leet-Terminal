@@ -267,9 +267,6 @@ def apply(a):
     if KIND != "phone":                                    # there Claude runs in a Linux of its own, without these files' Python
         r = subprocess.run([sys.executable, blocks + "/beside.py", "on"], capture_output=True, text=True)
         if r.returncode: bad.append(r.stderr.strip() or "Claude's hooks could not be added")
-    if KIND != "phone" and not TEST:
-        r = subprocess.run([".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
-        if r.returncode: bad.append("the colours could not be written: " + (r.stderr or r.stdout).strip()[-200:])
     return dict(check(a, said, bad), said=said)
 def check(a, said, bad):
     import ast
@@ -286,6 +283,9 @@ def check(a, said, bad):
     return dict(bad=bad)
 def finish(a):
     """The last step: only a computer that has everything gets the version."""
+    if KIND != "phone" and not TEST:                       # not before: on a new computer the lists of wallpapers came only now
+        r = subprocess.run([sys.executable, ".local/bin/leet", "theme", "again"], capture_output=True, text=True, timeout=60)
+        if r.returncode: return dict(said=[], bad=["the colours could not be written: " + (r.stderr or r.stdout).strip()[-200:]])
     write(VERSION, json.dumps(dict(version=a["version"], when=time.strftime("%Y-%m-%d %H:%M"), undo=a["stamp"], keys=a["keys"])))
     return dict(said=["version " + a["version"]], bad=[] if known().get("version") == a["version"] else ["the version could not be written"])
 def unpack(a):

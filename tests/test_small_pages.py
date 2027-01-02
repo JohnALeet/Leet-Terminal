@@ -1,10 +1,19 @@
 """The layout preview, opening folder, Projects and saved chats, without opening a terminal."""
-import json, os, shlex, sys, unittest
+import json, os, shlex, subprocess, sys, unittest
 from contextlib import ExitStack, redirect_stdout
 from io import StringIO
 from types import SimpleNamespace
 from unittest import mock
 import common, base, layout, probe, project_list, projects, saved, states, tabs, themes
+
+class Started(unittest.TestCase):
+    def test_finds_your_ai(self):
+        """A tool bar starts pages with a short PATH; they said there was no AI on this computer."""
+        with probe.Home() as h:
+            h.put(".local/bin/claude", "", 0o755)
+            code = "import sys; sys.path.insert(0, sys.argv.pop(1)); import ask, blocks; blocks.page = lambda _: sys.exit(print([a[0] for a in ask.have()])); blocks.main()"
+            r = subprocess.run([sys.executable, "-c", code, probe.BLOCKS, "today"], env={**h.env, "PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertIn("'claude'", r.stdout)
 
 class LayoutPreview(unittest.TestCase):
     def setUp(self):

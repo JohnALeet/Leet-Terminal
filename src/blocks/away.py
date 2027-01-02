@@ -3,7 +3,7 @@ Each time both are on, it fetches a short list from there. This page shows the l
   away.py give          the list, on the computer that has the chats
   away.py fetch HOST    get it from there and keep it here"""
 import json, os, subprocess, sys, textwrap
-from base import HOME
+from base import HOME, find_programs
 from page import Page
 from ui import cut, clean, ago, GREEN, TEXT, DIM, AMBER
 
@@ -12,7 +12,7 @@ SHOWS = {"git": "projects", "queue": "jobs"}               # every other page is
 
 def give():
     """Names and times only, nothing of what was said."""
-    os.environ["PATH"] += ":" + ":".join((HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"))      # over ssh it is short
+    find_programs()
     import jobs, projects
     from recent_sessions import sessions
     name = os.path.basename

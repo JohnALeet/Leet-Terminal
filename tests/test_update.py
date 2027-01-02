@@ -33,6 +33,15 @@ class There(unittest.TestCase):
         hooks = json.loads(self.read(".claude/settings.json"))["hooks"]
         self.assertEqual(hooks["Stop"][0]["hooks"], [{"command": "mine"}]); self.assertIn("UserPromptSubmit", hooks)
         self.run_there('back(A)'); self.assertEqual(self.read(".claude/settings.json"), before)
+    def test_new_computer(self):
+        """It gets its theme when the lists of wallpapers are there, which is after the files; and the version only if that worked."""
+        for f in ("blocks", "notes", "beside"): self.put(".local/share/leet-blocks/" + f + ".py", "")
+        lists = ".config/ghostty/backgrounds/pictures.txt"
+        self.put(".local/bin/leet", f"#!{sys.executable}\nimport sys\nif sys.argv[1:] == ['theme', 'again']: open('{lists}'); open('themed', 'w')\n"); os.chmod(self.home + "/.local/bin/leet", 0o755)
+        apply = 'TEST = False; os.makedirs(IN, exist_ok=True); tarfile.open(IN + "files.tgz", "w:gz").close(); shutil.which = lambda *_: None; r = apply(dict(stamp="1", files={}, lists=[], keep_keys=False)); assert not r["bad"], r'
+        finish = 'TEST = False; r = finish(dict(stamp="1", version="v", keys=""));'
+        self.run_there(apply); self.run_there(finish + 'assert "pictures.txt" in r["bad"][0] and not known().get("version"), r')
+        self.put(lists, ""); self.run_there(finish + 'assert not r["bad"] and known()["version"] == "v", r'); self.assertTrue(os.path.exists(self.home + "/themed"))
     def test_back_damaged(self):
         """The archive can't be read to its end: then nothing has changed."""
         self.put("rc", "old" * 9999); self.run_there('keep(["rc"], "1")'); self.put("rc", "new"); p = self.home + "/.config/leet-undo/1.tgz"

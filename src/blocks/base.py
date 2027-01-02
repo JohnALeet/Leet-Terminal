@@ -5,6 +5,11 @@ HOME = os.path.expanduser("~")
 SELF = os.path.realpath(HOME + "/.local/bin/leet")
 PY = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
 
+def find_programs():
+    """A tool bar, or ssh, starts us with a short PATH: the AIs and Homebrew's programs are in these folders."""
+    have = os.environ.get("PATH", os.defpath).split(":")
+    os.environ["PATH"] = ":".join(have + [d for d in (HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin") if d not in have])
+
 def program(name):
     """Where Homebrew, or you, put this program."""
     places = ("/opt/homebrew/bin/", "/usr/local/bin/", HOME + "/.local/bin/")
