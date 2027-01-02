@@ -1,75 +1,77 @@
-<h1 align="center">Leet Terminal</h1>
+<p align="center"><img src="docs/banner.jpg" alt="Leet Terminal: your projects, and in front of them a list of AIs at work, one of which needs you"></p>
 
-<p align="center"><b>Built on top of <a href="https://ghostty.org">Ghostty</a>, for people who work with AI in the terminal.</b></p>
+<h3 align="center">Run several AIs at once, know which one needs you, and take back what they got wrong.</h3>
 
-<p align="center"><a href="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml"><img src="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a></p>
+<p align="center">Built on top of <a href="https://ghostty.org">Ghostty</a>, for people who work with Claude Code, Codex, Gemini and Kiro in the terminal.</p>
 
-![Leet Terminal: nine projects, the tools and the tool bar](docs/hero.jpg)
+<p align="center">
+<a href="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml"><img src="https://github.com/JohnALeet/Leet-Terminal/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests"></a>
+<img src="https://img.shields.io/badge/runs%20on-Mac%20%C2%B7%20Linux%20%C2%B7%20Windows%20(WSL)-3b82f6" alt="Runs on Mac, Linux and Windows (WSL)">
+<img src="https://img.shields.io/badge/Python-standard%20library%20only-3776ab?logo=python&logoColor=white" alt="Python, standard library only">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7fe06a" alt="MIT license"></a>
+</p>
 
-Work with AI for a week and you have chats everywhere: one waits for an answer, one got cut off, one changed files you didn't expect. Ghostty is the terminal; Leet Terminal adds what you need to keep track of all that.
+<p align="center"><a href="#why-its-useful"><b>Why it's useful</b></a> · <a href="#what-it-does-well"><b>What it does well</b></a> · <a href="#how-it-works"><b>How it works</b></a> · <a href="#install"><b>Install</b></a> · <a href="docs/FEATURES.md"><b>Every feature</b></a></p>
 
-## Why use it
+## Why it's useful
 
-- **All your AIs in one place.** Claude Code, Codex, Gemini and Kiro each keep to themselves. Here they share one list, one search and one undo, and you can hand a chat from one to another.
-- **You can let an AI work without watching it.** You hear when one needs you, and can take back what it did, also what a command it ran did to your project, and also when you never committed.
-- **A crash doesn't lose your place.** Go back into the chat, with the words you hadn't sent.
-- **It stays out of your way.** If one of its extras breaks, you can keep typing. You can also go without it at any time: your AIs and their chats stay as they are.
-- **Nothing new to sign up for.** It uses the AIs you already have. No account, no tracking, and nothing is sent to the makers of Leet Terminal.
+Work with AI for a week and you have chats everywhere. One waits for an answer, one got cut off, one changed files you didn't expect. An ordinary terminal shows you text; it doesn't know that an AI is working in it. Leet Terminal does.
 
-## How it works
+| What happens | In an ordinary terminal | In Leet Terminal |
+| --- | --- | --- |
+| Five AIs work in five tabs | You look through the tabs to see who is waiting | **One list** shows who needs you |
+| An AI breaks a file you never committed | You repair it by hand | **Click Undo**, for one file or all of them |
+| The window closes in the middle of a chat | You look for the chat, and type your message again | **Go back in**, with the words you hadn't sent |
+| "Which chat was that in?" | You search each AI's chats separately | **One search** through all of them |
+| Your AI limit is used up | You wait, and come back later | **Queue the work**: it starts when there is room |
 
-Think of a road with helpers beside it. What you type takes the road, straight to the AI. The helpers watch from the side.
+Some AIs can do a part of this for their own chats. Leet Terminal does it for all of them together, and uses the AIs you already have. There is no account and no tracking.
 
-![What you type goes from you, through the window and one thin layer, to the AI and your files. Undo, alerts, recovery and the pages are helpers beside that path.](docs/layout.svg)
+## What it does well
 
-**Why build it like this?** If every feature stood *in* the road, each one could slow you down, and one mistake could block everything. Here only one small part of Leet is in the road to an AI, and its job is to pass your keys on. All the extras together may hold a key for about a second (sending a question may take two more, while undo copies your files); one that fails, or keeps being slow, is switched off. Programmers call this *separation of concerns*: each part has one job and can be changed, tested or fail without taking the others with it.
+### See which AI needs you
 
-Two examples:
-
-- **You send a question.** Undo hears about it and remembers your files. Then the AI starts.
-- **Undo breaks.** You see a warning, and the chat simply goes on.
-
-Two additions, to be exact. On Linux and Windows, blocks and tabs come from [tmux](https://github.com/tmux/tmux), so your keys also pass tmux and a second small part of Leet. On a Mac, a small program looks at clicks first, for the buttons on the windows.
-
-Leet Terminal is not a new terminal and not a fork. [Ghostty](https://ghostty.org) draws the text, tabs and splits, fast, on Mac and Linux. On Windows, Windows Terminal does that, with fewer looks.
-
-**Can you trust it with your work?** More than 300 tests check it on Linux and macOS before a change reaches the version you download. Many use it as you would, in pretend terminals: they type, click, drag, close a window halfway and damage its files. And when one of its own files is damaged, Leet tells you (`leet check`) and keeps what was in it.
-
-## Pick up where you left off
-
-A new terminal shows your projects: what each one is, where you stopped and what comes next, as in the first picture. One click and you are back in that chat.
-
-## See which AI needs you
-
-Running several at once? They are all in one list. Answer the one that waits, read what another did, or stop it, without looking through your tabs. `leet agents`
+Every AI at work is in one list. Answer the one that waits, read what another did, or stop it, without looking for its tab. `leet agents`
 
 ![Five AIs in one list: one needs an answer, three are working, one has finished](docs/agents.jpg)
 
-## Undo what an AI changed
+### Undo what an AI changed
 
-Your project's files are remembered before each prompt, for 14 days, apart from your own git. What `.gitignore` leaves out is not. See before and now side by side, and put back one file or all of them. `leet review` · `leet undo`
+Leet remembers your project before each prompt, apart from your own git, for 14 days. So you can take back a change you never committed, and also what a command did that the AI ran. What `.gitignore` leaves out is not remembered. `leet review` · `leet undo`
 
-![Four files an AI changed, each with Keep and Undo, and one open to show before and now](docs/review.jpg)
+![A click opens a changed file to show before and now. Another puts it back, and then a deleted file comes back too](docs/undo.gif)
 
-## Get back a chat that was cut off
+### Pick up where you left off
+
+A new terminal shows your projects: what you did last, and what comes next. One click and you are back in that chat.
+
+![The start page: nine projects, the tools and the tool bar](docs/hero.jpg)
+
+### See what you did today
+
+What got done in each project, what is still open, and what to do tomorrow. Click a suggestion and it is in your text box. `leet today`
+
+![The day in short, what is done and open in two projects, and two suggestions for tomorrow](docs/today.jpg)
+
+### Get back a chat that was cut off
 
 After a crash or a closed window, go on where it stopped, with the words you hadn't sent. `leet recover`
 
 ![Three chats that were cut off, one with unsent words](docs/recover.jpg)
 
-## Search every chat
+### Search every chat
 
 Each AI keeps its chats in its own place. One search goes through all of them. `leet search WORDS`
 
 ![A search for two words finds three chats in three projects](docs/search.jpg)
 
-## Queue work for when your limit has room
+### Queue work for when your limit has room
 
 Line up jobs, and Claude does them one at a time while you do something else. `leet queue`
 
 ![The job queue: one job is working, two wait, one is done](docs/queue.jpg)
 
-## And also
+### And also
 
 - **Switch AIs halfway:** hand a chat to another AI with what it needs to know. `leet handover`
 - **Explain an error:** a command failed? Type `why`.
@@ -80,7 +82,54 @@ Line up jobs, and Claude does them one at a time while you do something else. `l
 
 ![The same start page, light](docs/steel.jpg)
 
-<sub>The projects in the pictures are invented.</sub>
+<sub>The projects in the pictures are invented. The pages are the real ones.</sub>
+
+## How it works
+
+### The idea
+
+**What you type takes the shortest road to the AI. Every feature stands beside that road, not in it.**
+
+![Two roads from you to the AI. In the first, every feature stands in the road, and your keys are stuck in front of a broken Undo. In the second, Leet Terminal's, the features stand beside the road: Undo is broken there too, and every key still reaches the AI.](docs/layout.svg)
+
+If you study computer science, you know these ideas already:
+
+| In class | In Leet Terminal |
+| --- | --- |
+| **Separation of concerns** | Each part has one job and its own file. Search knows nothing about Undo |
+| **Small trusted core** | Only one small part passes on what you type, so there is little that can go wrong there |
+| **Fault isolation** | A feature that crashes or is too slow is switched off. The chat goes on |
+| **Loose coupling** | A helper leaves its news in a small file. Whoever needs it reads it, and nobody waits |
+
+### What happens when you ask an AI something
+
+1. **You type.** Ghostty draws the window and sends each key on. Leet's core, [`relay.py`](src/blocks/relay.py), runs the AI in a *pseudo-terminal*: to the AI it looks like an ordinary terminal. The core passes your keys in and the AI's text back out.
+2. **You press Return.** The core says "a question was sent". Undo, [`snap.py`](src/blocks/snap.py), now remembers your project's files in a git store of its own. It never touches the project's git. Then your question goes on to the AI.
+3. **The AI works.** Helpers note what each AI is doing: *working*, *waiting for you* or *finished*. Claude reports this itself ([`beside.py`](src/blocks/beside.py)); for the others, Leet watches the terminal and the chats they save ([`watch.py`](src/blocks/watch.py)). It is written in one small file for each terminal ([`states.py`](src/blocks/states.py)).
+4. **You look up.** The tool bar, the alerts and the list of agents all read those small files. None of them has to ask the AI, or slow it down.
+5. **Something goes wrong.** For each open chat there is a small journal with your last question and the words you hadn't sent. A chat that ends normally removes it. One that is left over was cut off, and [`recover.py`](src/blocks/recover.py) offers it to you.
+
+### What if a feature breaks?
+
+The core asks each helper through a guard. All helpers together may hold a key for about a second; sending a question may take two more, while Undo copies your files. A helper that fails, or keeps being slow, is switched off. The tab shows a ⚠, `leet check` says why, and **you keep typing**.
+
+You can also go without Leet at any time: your AIs and their chats stay as they are.
+
+### What it is made of
+
+| Part | Made with |
+| --- | --- |
+| Window, text, tabs and splits | [Ghostty](https://ghostty.org) on Mac and Linux, Windows Terminal on Windows. Leet is not a fork of either |
+| The core and the pages | Python and its standard library, no packages |
+| The buttons on the window, on a Mac | A small Swift program |
+| Blocks and tabs on Linux and Windows | [tmux](https://github.com/tmux/tmux) |
+| What it remembers | Small files on your own computer, and one SQLite index for search |
+
+Two additions, to be exact. On Linux and Windows your keys also pass tmux and a second small part of Leet. On a Mac, the Swift program looks at clicks first, for the buttons on the window.
+
+### How it is tested
+
+More than 300 tests must pass on Linux and macOS before a change reaches the version you download. Many use it as you would, in pretend terminals: they type, click, drag, close a window halfway and damage its files. When one of its own files is damaged, Leet tells you and keeps what was in it.
 
 ## Install
 
