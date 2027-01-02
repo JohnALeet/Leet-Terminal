@@ -92,9 +92,7 @@ Line up jobs, and Claude does them one at a time while you do something else. `l
 
 ![Two roads from you to the AI. In the first, every feature stands in the road, and your keys are stuck in front of a broken Undo. In the second, Leet Terminal's, the features stand beside the road: Undo is broken there too, and every key still reaches the AI.](docs/layout.svg)
 
-If you study computer science, you know these ideas already:
-
-| In class | In Leet Terminal |
+| Principle | In Leet Terminal |
 | --- | --- |
 | **Separation of concerns** | Each part has one job and its own file. Search knows nothing about Undo |
 | **Small trusted core** | Only one small part passes on what you type, so there is little that can go wrong there |
@@ -109,7 +107,9 @@ If you study computer science, you know these ideas already:
 4. **You look up.** The tool bar, the alerts and the list of agents all read those small files. None of them has to ask the AI, or slow it down.
 5. **Something goes wrong.** For each open chat there is a small journal with your last question and the words you hadn't sent. A chat that ends normally removes it. One that is left over was cut off, and [`recover.py`](src/blocks/recover.py) offers it to you.
 
-### What if a feature breaks?
+### Inside the core, and what happens if a feature breaks
+
+![relay.py reads each key, asks the helpers through a guard with a one-second stopwatch, and passes the key on to the AI. The AI's text comes back the same way. If a helper is slow or crashes, your key still goes on.](docs/relay.svg)
 
 The core asks each helper through a guard. All helpers together may hold a key for about a second; sending a question may take two more, while Undo copies your files. A helper that fails, or keeps being slow, is switched off. The tab shows a ⚠, `leet check` says why, and **you keep typing**.
 

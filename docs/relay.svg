@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1090" width="1400" height="1090" role="img" aria-label="relay.py reads each key, asks the helpers through a guard with a one-second stopwatch, and passes the key on to the AI. Text comes back the same way. If a helper is slow or crashes, the key still goes on." font-family="-apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"><defs><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#f4f7fa"/></marker><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#a9b8c6"/></marker><marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#7fe06a"/></marker></defs><rect width="1400" height="1090" rx="16" fill="#10161b"/><text x="40" y="58" font-size="36" fill="#f4f7fa" font-weight="700" text-anchor="start">How relay.py works</text>
+<text x="40" y="92" font-size="20.5" fill="#a9b8c6" font-weight="400" text-anchor="start">It is a messenger between you and the AI: keys go in, text comes out. The helpers may look, but they can’t hold anything up for long.</text>
+<rect x="40" y="140" width="230" height="290" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="155" y="196" font-size="26" fill="#f4f7fa" font-weight="700" text-anchor="middle">You</text>
+<text x="155" y="226" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="middle">in the Ghostty window</text>
+<rect x="1130" y="140" width="230" height="290" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="1245" y="196" font-size="26" fill="#f4f7fa" font-weight="700" text-anchor="middle">The AI</text>
+<text x="1245" y="226" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="middle">Claude, Codex…</text>
+<text x="1245" y="384" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="middle">sees an ordinary</text>
+<text x="1245" y="408" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="middle">terminal</text>
+<text x="155" y="384" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="middle">see the answer</text>
+<text x="155" y="408" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="middle">and type</text>
+<rect x="370" y="120" width="660" height="330" rx="12" fill="#14271a" stroke="#7fe06a" stroke-width="3"/>
+<text x="394" y="158" font-size="25" fill="#7fe06a" font-weight="700" text-anchor="start">relay.py</text>
+<text x="508" y="158" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">one small program, about 350 lines</text>
+<rect x="394" y="190" width="150" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="469.0" y="225" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">1  Read</text>
+<text x="469.0" y="253" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">the key</text>
+<rect x="612" y="190" width="176" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="700.0" y="225" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">2  Ask</text>
+<text x="700.0" y="253" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">the helpers</text>
+<rect x="856" y="190" width="150" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="931.0" y="225" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">3  Pass it on</text>
+<text x="931.0" y="253" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">to the AI</text>
+<path d="M276 232H386" fill="none" stroke="#f4f7fa" stroke-width="3"  marker-end="url(#w)" />
+<path d="M548 232H604" fill="none" stroke="#f4f7fa" stroke-width="3"  marker-end="url(#w)" />
+<path d="M792 232H848" fill="none" stroke="#f4f7fa" stroke-width="3"  marker-end="url(#w)" />
+<path d="M1010 232H1122" fill="none" stroke="#f4f7fa" stroke-width="3"  marker-end="url(#w)" />
+<rect x="305" y="183" width="34" height="34" rx="7" fill="#f4f7fa" stroke="#7fe06a" stroke-width="3"/>
+<text x="322" y="207" font-size="20" fill="#10161b" font-weight="700" text-anchor="middle">h</text>
+<rect x="1047" y="183" width="34" height="34" rx="7" fill="#f4f7fa" stroke="#7fe06a" stroke-width="3"/>
+<text x="1064" y="207" font-size="20" fill="#10161b" font-weight="700" text-anchor="middle">h</text>
+<rect x="856" y="324" width="150" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="931.0" y="359" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">1  Read</text>
+<text x="931.0" y="387" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">the AI’s text</text>
+<rect x="612" y="324" width="176" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="700.0" y="359" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">2  Ask</text>
+<text x="700.0" y="387" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">the helpers</text>
+<rect x="394" y="324" width="150" height="84" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="469.0" y="359" font-size="20.5" fill="#f4f7fa" font-weight="600" text-anchor="middle">3  Draw it</text>
+<text x="469.0" y="387" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">in your window</text>
+<path d="M1126 366H1016" fill="none" stroke="#a9b8c6" stroke-width="3"  marker-end="url(#m)" />
+<path d="M852 366H798" fill="none" stroke="#a9b8c6" stroke-width="3"  marker-end="url(#m)" />
+<path d="M608 366H554" fill="none" stroke="#a9b8c6" stroke-width="3"  marker-end="url(#m)" />
+<path d="M390 366H278" fill="none" stroke="#a9b8c6" stroke-width="3"  marker-end="url(#m)" />
+<text x="1068" y="352" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">text</text>
+<text x="326" y="352" font-size="18.5" fill="#a9b8c6" font-weight="400" text-anchor="middle">text</text>
+<path d="M700 462V506" fill="none" stroke="#7fe06a" stroke-width="3" stroke-dasharray='3 8' stroke-linecap='round' marker-end="url(#g)" marker-start='url(#g)'/>
+<text x="722" y="491" font-size="18.5" fill="#7fe06a" font-weight="400" text-anchor="start">“A key came.”  “Text came.”</text>
+<rect x="370" y="518" width="660" height="70" rx="12" fill="#1b242c" stroke="#7fe06a" stroke-width="2"/>
+<text x="394" y="561" font-size="23" fill="#7fe06a" font-weight="700" text-anchor="start">The guard</text>
+<text x="520" y="561" font-size="20" fill="#f4f7fa" font-weight="400" text-anchor="start">holds a stopwatch: 1 second for all helpers together</text>
+<path d="M530 598V638" fill="none" stroke="#7fe06a" stroke-width="3" stroke-dasharray='3 8' stroke-linecap='round' marker-end="url(#g)" marker-start='url(#g)'/>
+<path d="M870 598V638" fill="none" stroke="#7fe06a" stroke-width="3" stroke-dasharray='3 8' stroke-linecap='round' marker-end="url(#g)" marker-start='url(#g)'/>
+<rect x="370" y="650" width="320" height="122" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="390" y="686" font-size="22" fill="#f4f7fa" font-weight="700" text-anchor="start">Text box</text>
+<text x="488" y="686" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="start">extras.py</text>
+<text x="390" y="718" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">paperclip, select all,</text>
+<text x="390" y="745" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">clicks in what you type</text>
+<rect x="710" y="650" width="320" height="122" rx="12" fill="#1b242c" stroke="#5d6f7f" stroke-width="1.5"/>
+<text x="730" y="686" font-size="22" fill="#f4f7fa" font-weight="700" text-anchor="start">Watch</text>
+<text x="806" y="686" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="start">watch.py</text>
+<text x="730" y="718" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">undo, alerts, tab names,</text>
+<text x="730" y="745" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">your unsent words</text>
+<text x="40" y="556" font-size="21" fill="#f4f7fa" font-weight="700" text-anchor="start">Why a guard?</text>
+<text x="40" y="586" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">The helpers do clever</text>
+<text x="40" y="612" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">things, and clever things</text>
+<text x="40" y="638" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">can break. Relay does</text>
+<text x="40" y="664" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">one simple thing, so it</text>
+<text x="40" y="690" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">can go on without them.</text>
+<text x="1070" y="556" font-size="21" fill="#e3b56e" font-weight="700" text-anchor="start">One exception</text>
+<text x="1070" y="586" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">When you press Return,</text>
+<text x="1070" y="612" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">Undo gets up to 2 seconds</text>
+<text x="1070" y="638" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">more, to copy your files</text>
+<text x="1070" y="664" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">before the AI can change</text>
+<text x="1070" y="690" font-size="19" fill="#a9b8c6" font-weight="400" text-anchor="start">them.</text>
+<text x="40" y="832" font-size="25" fill="#f4f7fa" font-weight="700" text-anchor="start">What if a helper…</text>
+<rect x="40" y="854" width="426" height="176" rx="12" fill="#1b242c" stroke="#7fe06a" stroke-width="2"/>
+<text x="62" y="892" font-size="22" fill="#7fe06a" font-weight="700" text-anchor="start">…answers in time?</text>
+<text x="62" y="926" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">It does its work. Only a key that is</text>
+<text x="62" y="953" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">meant for it, like select all, stops there.</text>
+<path d="M62 972H444" stroke="#5d6f7f"/>
+<rect x="63" y="985" width="34" height="34" rx="7" fill="#f4f7fa" stroke="#7fe06a" stroke-width="3"/>
+<text x="80" y="1009" font-size="20" fill="#10161b" font-weight="700" text-anchor="middle">h</text>
+<path d="M108 1002H152" fill="none" stroke="#7fe06a" stroke-width="3"  marker-end="url(#g)" />
+<text x="170" y="1009" font-size="20.5" fill="#7fe06a" font-weight="700" text-anchor="start">All other keys go on</text>
+<rect x="487" y="854" width="426" height="176" rx="12" fill="#1b242c" stroke="#e3b56e" stroke-width="2"/>
+<text x="509" y="892" font-size="22" fill="#e3b56e" font-weight="700" text-anchor="start">…is too slow?</text>
+<text x="509" y="926" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">Relay stops waiting for it. Slow again</text>
+<text x="509" y="953" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">within 10 minutes: it is switched off.</text>
+<path d="M509 972H891" stroke="#5d6f7f"/>
+<rect x="510" y="985" width="34" height="34" rx="7" fill="#f4f7fa" stroke="#7fe06a" stroke-width="3"/>
+<text x="527" y="1009" font-size="20" fill="#10161b" font-weight="700" text-anchor="middle">h</text>
+<path d="M555 1002H599" fill="none" stroke="#7fe06a" stroke-width="3"  marker-end="url(#g)" />
+<text x="617" y="1009" font-size="20.5" fill="#7fe06a" font-weight="700" text-anchor="start">Your key goes on to the AI</text>
+<rect x="934" y="854" width="426" height="176" rx="12" fill="#1b242c" stroke="#ff7b72" stroke-width="2"/>
+<text x="956" y="892" font-size="22" fill="#ff7b72" font-weight="700" text-anchor="start">…crashes?</text>
+<text x="956" y="926" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">It is switched off at once. The tab</text>
+<text x="956" y="953" font-size="19.5" fill="#a9b8c6" font-weight="400" text-anchor="start">shows ⚠ and leet check says why.</text>
+<path d="M956 972H1338" stroke="#5d6f7f"/>
+<rect x="957" y="985" width="34" height="34" rx="7" fill="#f4f7fa" stroke="#7fe06a" stroke-width="3"/>
+<text x="974" y="1009" font-size="20" fill="#10161b" font-weight="700" text-anchor="middle">h</text>
+<path d="M1002 1002H1046" fill="none" stroke="#7fe06a" stroke-width="3"  marker-end="url(#g)" />
+<text x="1064" y="1009" font-size="20.5" fill="#7fe06a" font-weight="700" text-anchor="start">Your key goes on to the AI</text>
+<text x="700" y="1070" font-size="18" fill="#a9b8c6" font-weight="400" text-anchor="middle">On Linux and Windows, tmux stands between the window and relay.</text></svg>
